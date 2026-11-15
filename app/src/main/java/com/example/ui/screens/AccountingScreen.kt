@@ -1,0 +1,1844 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.BankAccount
+import com.example.data.local.Cheque
+import com.example.data.local.ChequeBook
+import com.example.data.local.ChequeStatus
+import com.example.data.local.ChequeType
+import com.example.data.local.FinancialTransaction
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.NavyLight
+import com.example.ui.theme.RoseExpense
+import com.example.ui.viewmodel.BusinessViewModel
+import com.example.util.CurrencyFormatter
+import com.example.util.PersianDateHelper
+
+@Composable
+fun AccountingScreen(viewModel: BusinessViewModel) {
+    val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val receivableCheques by viewModel.receivableCheques.collectAsStateWithLifecycle()
+    val payableCheques by viewModel.payableCheques.collectAsStateWithLifecycle()
+    val pendingChequeCount by viewModel.pendingChequeCount.collectAsStateWithLifecycle()
+    val totalPendingAmount by viewModel.totalPendingAmount.collectAsStateWithLifecycle()
+    val pendingPayableChequeCount by viewModel.pendingPayableChequeCount.collectAsStateWithLifecycle()
+    val totalPendingPayableAmount by viewModel.totalPendingPayableAmount.collectAsStateWithLifecycle()
+    val chequeBooks by viewModel.chequeBooks.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val currency = settings?.currency ?: "تومان"
+
+    var selectedTab by remember { mutableStateOf(0) } // 0: تراکنش‌ها, 1: حساب‌ها, 2: چک‌های دریافتی, 3: چک‌های پرداختی, 4: دسته‌چک‌ها
+    var chequeFilter by remember { mutableStateOf("همه") }
+    var payableChequeFilter by remember { mutableStateOf("همه") }
+    var transferTargetCheque by remember { mutableStateOf<Cheque?>(null) }
+    var transferRecipient by remember { mutableStateOf("") }
+    var transferDate by remember { mutableStateOf(PersianDateHelper.getTodayPersianString()) }
+    var transferNotes by remember { mutableStateOf("") }
+
+    val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
+    val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
+    val showTransferDialog by viewModel.showTransferDialog.collectAsStateWithLifecycle()
+    val editingAccount by viewModel.editingAccount.collectAsStateWithLifecycle()
+    val editingCheque by viewModel.editingCheque.collectAsStateWithLifecycle()
+    val clearingCheque by viewModel.clearingCheque.collectAsStateWithLifecycle()
+    val bouncingCheque by viewModel.bouncingCheque.collectAsStateWithLifecycle()
+    val editingChequeBook by viewModel.editingChequeBook.collectAsStateWithLifecycle()
+
+    val totalCashAndBank = remember(accounts) {
+        accounts.sumOf { it.currentBalance }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp)
+    ) {
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Total Balances Banner
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "مجموع موجودی نقد و بانک‌ها",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    text = CurrencyFormatter.formatAmount(totalCashAndBank, currency),
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Action Buttons Grid
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { viewModel.openTransactionDialog("هزینه") },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseExpense),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).testTag("record_expense_button")
+                ) {
+                    Icon(Icons.Default.MoneyOff, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("ثبت هزینه", fontSize = 12.sp)
+                }
+
+                Button(
+                    onClick = { viewModel.openTransactionDialog("دریافت_از_مشتری") },
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("دریافت وجه", fontSize = 12.sp)
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.openTransferDialog() },
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.SyncAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("انتقال وجه", fontSize = 12.sp)
+                }
+
+                Button(
+                    onClick = { viewModel.openAccountDialog(null) },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f).testTag("add_bank_account_button")
+                ) {
+                    Icon(Icons.Default.AccountBalance, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("+ حساب / بانک جدید", fontSize = 12.sp)
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Tab Selector: Transactions, Accounts, Receivable Cheques, Payable Cheques
+        ScrollableTabRow(selectedTabIndex = selectedTab) {
+            Tab(
+                selected = selectedTab == 0,
+                onClick = { selectedTab = 0 },
+                text = { Text("تراکنش‌ها") }
+            )
+            Tab(
+                selected = selectedTab == 1,
+                onClick = { selectedTab = 1 },
+                text = { Text("صندوق و بانک‌ها") }
+            )
+            Tab(
+                selected = selectedTab == 2,
+                onClick = { selectedTab = 2 },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("چک‌های دریافتی")
+                        if (pendingChequeCount > 0) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Badge(containerColor = Color(0xFFD97706)) {
+                                Text(PersianDateHelper.toPersianDigits(pendingChequeCount.toString()))
+                            }
+                        }
+                    }
+                }
+            )
+            Tab(
+                selected = selectedTab == 3,
+                onClick = { selectedTab = 3 },
+                text = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("چک‌های پرداختی")
+                        if (pendingPayableChequeCount > 0) {
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Badge(containerColor = RoseExpense) {
+                                Text(PersianDateHelper.toPersianDigits(pendingPayableChequeCount.toString()))
+                            }
+                        }
+                    }
+                }
+            )
+            Tab(
+                selected = selectedTab == 4,
+                onClick = { selectedTab = 4 },
+                text = { Text("دسته‌چک‌ها") }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        when (selectedTab) {
+            0 -> {
+                // Transactions List
+                if (transactions.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("هیچ تراکنش مالی ثبت نشده است.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(transactions) { tx ->
+                            TransactionItemCard(tx = tx, currency = currency)
+                        }
+                    }
+                }
+            }
+            1 -> {
+                // Bank Accounts & Cash Drawer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("حساب‌های بانکی، کارتخوان‌ها و صندوق‌ها", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val activeCount = accounts.count { it.isActive }
+                        Text(
+                            "${PersianDateHelper.toPersianDigits(activeCount.toString())} حساب فعال از مجموع ${PersianDateHelper.toPersianDigits(accounts.size.toString())} حساب",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Button(
+                        onClick = { viewModel.openAccountDialog(null) },
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("افزودن حساب / بانک", fontSize = 11.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                if (accounts.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("هیچ حساب بانکی یا صندوقی ثبت نشده است.", style = MaterialTheme.typography.bodyMedium)
+                    }
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 80.dp)
+                    ) {
+                        items(accounts) { account ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (account.isActive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            val icon = when (account.type) {
+                                                "صندوق" -> Icons.Default.Savings
+                                                "کارتخوان" -> Icons.Default.CreditCard
+                                                else -> Icons.Default.AccountBalance
+                                            }
+                                            Icon(
+                                                imageVector = icon,
+                                                contentDescription = account.type,
+                                                tint = if (account.isActive) MaterialTheme.colorScheme.primary else Color.Gray,
+                                                modifier = Modifier.size(24.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Column {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = account.title,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = if (account.isActive) MaterialTheme.colorScheme.onSurface else Color.Gray
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    // Active / Inactive Badge
+                                                    Surface(
+                                                        shape = RoundedCornerShape(6.dp),
+                                                        color = if (account.isActive) EmeraldSuccess.copy(alpha = 0.15f) else Color.Gray.copy(alpha = 0.2f)
+                                                    ) {
+                                                        Text(
+                                                            text = if (account.isActive) "فعال" else "غیرفعال",
+                                                            color = if (account.isActive) EmeraldSuccess else Color.Gray,
+                                                            fontSize = 10.sp,
+                                                            fontWeight = FontWeight.Bold,
+                                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                        )
+                                                    }
+                                                }
+                                                if (account.bankName.isNotBlank()) {
+                                                    Text(
+                                                        text = "بانک: ${account.bankName} (${account.type})",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                } else {
+                                                    Text(
+                                                        text = "نوع: ${account.type}",
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Text(
+                                            text = CurrencyFormatter.formatAmount(account.currentBalance, currency),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (account.isActive) MaterialTheme.colorScheme.primary else Color.Gray
+                                        )
+                                    }
+
+                                    // Account Numbers & Details if present
+                                    if (account.accountNumber.isNotBlank() || account.cardNumber.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                                        Spacer(modifier = Modifier.height(6.dp))
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                        ) {
+                                            if (account.accountNumber.isNotBlank()) {
+                                                Text(
+                                                    text = "حساب: ${PersianDateHelper.toPersianDigits(account.accountNumber)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                            if (account.cardNumber.isNotBlank()) {
+                                                Text(
+                                                    text = "کارت: ${PersianDateHelper.toPersianDigits(account.cardNumber)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.height(8.dp))
+
+                                    // Actions: Active Switch + Edit + Delete
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Switch(
+                                                checked = account.isActive,
+                                                onCheckedChange = { viewModel.toggleAccountActiveStatus(account) },
+                                                modifier = Modifier.height(28.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = if (account.isActive) "حساب فعال است" else "حساب غیرفعال است",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (account.isActive) EmeraldSuccess else Color.Gray
+                                            )
+                                        }
+
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { viewModel.openAccountDialog(account) },
+                                                modifier = Modifier.size(32.dp)
+                                            ) {
+                                                Icon(Icons.Default.Edit, contentDescription = "Edit Account", modifier = Modifier.size(18.dp))
+                                            }
+                                            if (accounts.size > 1) {
+                                                IconButton(
+                                                    onClick = { viewModel.deleteAccount(account) },
+                                                    modifier = Modifier.size(32.dp)
+                                                ) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Account", tint = RoseExpense, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            2 -> {
+                // Cheque Management Cartable
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    // Pending Summary Banner
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)) // Light Amber
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = "مجموع چک‌های در انتظار وصول",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF92400E)
+                                )
+                                Text(
+                                    text = "${CurrencyFormatter.formatAmount(totalPendingAmount, currency)} (${PersianDateHelper.toPersianDigits(pendingChequeCount.toString())} فقره)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E)
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.openChequeDialog(null) },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ثبت چک جدید", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Status Filters
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            Pair("همه", "همه"),
+                            Pair("در_انتظار_وصول", "در انتظار وصول"),
+                            Pair("وصول_شده", "وصول شده"),
+                            Pair("برگشتی", "برگشتی"),
+                            Pair(ChequeStatus.TRANSFERRED, "واگذارشده")
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = chequeFilter == key,
+                                onClick = { chequeFilter = key },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    val filteredCheques = remember(receivableCheques, chequeFilter) {
+                        if (chequeFilter == "همه") receivableCheques else receivableCheques.filter { it.status == chequeFilter }
+                    }
+
+                    if (filteredCheques.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("هیچ چکی در این وضعیت ثبت نشده است.", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 80.dp)
+                        ) {
+                            items(filteredCheques) { ch ->
+                                ChequeCard(
+                                    cheque = ch,
+                                    currency = currency,
+                                    onClear = { viewModel.openClearChequeDialog(ch) },
+                                    onBounce = { viewModel.openBounceChequeDialog(ch) },
+                                    onDelete = { viewModel.deleteCheque(ch) },
+                                    onTransfer = { transferTargetCheque = ch; transferRecipient = ""; transferDate = PersianDateHelper.getTodayPersianString(); transferNotes = "" }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            3 -> {
+                // Payable Cheques: outgoing cheques issued to suppliers
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.10f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "مجموع چک‌های پرداختی در انتظار کسر از حساب",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = RoseExpense
+                                )
+                                Text(
+                                    text = "${CurrencyFormatter.formatAmount(totalPendingPayableAmount, currency)} (${PersianDateHelper.toPersianDigits(pendingPayableChequeCount.toString())} فقره)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = RoseExpense
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.openChequeDialog(null, defaultType = ChequeType.PAYABLE) },
+                                shape = RoundedCornerShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = RoseExpense),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("ثبت چک پرداختی", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            Pair("همه", "همه"),
+                            Pair(ChequeStatus.PENDING, "در انتظار"),
+                            Pair(ChequeStatus.CLEARED, "وصول شده"),
+                            Pair(ChequeStatus.BOUNCED, "برگشتی"),
+                            Pair(ChequeStatus.VOIDED, "باطل")
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = payableChequeFilter == key,
+                                onClick = { payableChequeFilter = key },
+                                label = { Text(label, fontSize = 10.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    val filteredPayableCheques = remember(payableCheques, payableChequeFilter) {
+                        if (payableChequeFilter == "همه") payableCheques
+                        else payableCheques.filter { it.status == payableChequeFilter }
+                    }
+                    if (filteredPayableCheques.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("چک پرداختی در این وضعیت ثبت نشده است.", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 80.dp)
+                        ) {
+                            items(filteredPayableCheques) { ch ->
+                                ChequeCard(
+                                    cheque = ch,
+                                    currency = currency,
+                                    onClear = { viewModel.openClearChequeDialog(ch) },
+                                    onBounce = { viewModel.openBounceChequeDialog(ch) },
+                                    onDelete = { viewModel.deleteCheque(ch) },
+                                    onVoid = { viewModel.voidCheque(ch.id, "ابطال چک صادره توسط کاربر") }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            4 -> {
+                // Cheque Books (دسته‌چک‌ها)
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "مدیریت و کنترل برگه‌های دسته‌چک صیادی",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                val activeChequeBooks = chequeBooks.count { it.isActive }
+                                Text(
+                                    text = "${PersianDateHelper.toPersianDigits(activeChequeBooks.toString())} دسته‌چک فعال (${PersianDateHelper.toPersianDigits(chequeBooks.size.toString())} کل)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Button(
+                                onClick = { viewModel.openChequeBookDialog(null) },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("افزودن دسته‌چک", fontSize = 11.sp)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    if (chequeBooks.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("هیچ دسته‌چکی تعریف نشده است.", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    } else {
+                        LazyColumn(
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 80.dp)
+                        ) {
+                            items(chequeBooks) { cb ->
+                                ChequeBookCard(
+                                    chequeBook = cb,
+                                    issuedCheques = payableCheques.filter { it.chequeBookId == cb.id },
+                                    onEdit = { viewModel.openChequeBookDialog(cb) },
+                                    onDelete = { viewModel.deleteChequeBook(cb) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    transferTargetCheque?.let { selectedCheque ->
+        AlertDialog(
+            onDismissRequest = { transferTargetCheque = null },
+            title = { Text("واگذاری چک به شخص دیگر") },
+            text = {
+                Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("چک ${PersianDateHelper.toPersianDigits(selectedCheque.chequeNumber)} • ${CurrencyFormatter.formatAmount(selectedCheque.amount, currency)}")
+                    Text("واگذارکننده: ${selectedCheque.customerName}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(transferRecipient, { transferRecipient = it }, label = { Text("نام شخص دریافت‌کننده *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(transferDate, { transferDate = it }, label = { Text("تاریخ واگذاری شمسی") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(transferNotes, { transferNotes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
+                    Text("چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                }
+            },
+            confirmButton = {
+                Button(enabled = transferRecipient.isNotBlank() && transferDate.isNotBlank(), onClick = {
+                    viewModel.transferReceivableCheque(selectedCheque, transferRecipient, transferDate, transferNotes)
+                    transferTargetCheque = null
+                }) { Text("ثبت واگذاری") }
+            },
+            dismissButton = { TextButton(onClick = { transferTargetCheque = null }) { Text("انصراف") } }
+        )
+    }
+
+    // Record Transaction Dialog
+    if (showTransactionDialog) {
+        RecordTransactionDialog(
+            type = transactionDialogType,
+            accounts = accounts,
+            currency = currency,
+            onDismiss = { viewModel.closeTransactionDialog() },
+            onSave = { tx -> viewModel.saveTransaction(tx) }
+        )
+    }
+
+    // Transfer Dialog
+    if (showTransferDialog) {
+        TransferDialog(
+            accounts = accounts,
+            currency = currency,
+            onDismiss = { viewModel.closeTransferDialog() },
+            onTransfer = { fromId, toId, amount, desc ->
+                viewModel.transferBetweenAccounts(fromId, toId, amount, desc)
+            }
+        )
+    }
+
+    // Unified Bank Account Add / Edit Dialog
+    if (editingAccount != null) {
+        val acc = editingAccount!!
+        var title by remember(acc) { mutableStateOf(acc.title) }
+        var type by remember(acc) { mutableStateOf(acc.type) }
+        var bankName by remember(acc) { mutableStateOf(acc.bankName) }
+        var accountNumber by remember(acc) { mutableStateOf(acc.accountNumber) }
+        var cardNumber by remember(acc) { mutableStateOf(acc.cardNumber) }
+        var balanceInput by remember(acc) { mutableStateOf(CurrencyFormatter.formatInput(acc.currentBalance.toString())) }
+        var isActive by remember(acc) { mutableStateOf(acc.isActive) }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.closeAccountDialog() },
+            title = { Text(if (acc.id == 0L) "افزودن حساب یا بانک جدید" else "ویرایش اطلاعات حساب") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("صندوق", "بانک", "کارتخوان").forEach { t ->
+                            FilterChip(
+                                selected = type == t,
+                                onClick = { type = t },
+                                label = { Text(t) }
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("عنوان حساب / صندوق (مثال: حساب جاری ملت، صندوق مرکزی) *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    if (type != "صندوق") {
+                        OutlinedTextField(
+                            value = bankName,
+                            onValueChange = { bankName = it },
+                            label = { Text("نام بانک (مثال: بانک ملت، ملی، صادرات، سامان)") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = accountNumber,
+                            onValueChange = { accountNumber = it },
+                            label = { Text("شماره حساب") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = cardNumber,
+                            onValueChange = { cardNumber = it },
+                            label = { Text("شماره ۱۶ رقمی کارت") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = balanceInput,
+                        onValueChange = { balanceInput = CurrencyFormatter.formatInput(it) },
+                        label = { Text("موجودی ($currency)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+
+                    // Active / Inactive Switch
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isActive) "وضعیت حساب: فعال" else "وضعیت حساب: غیرفعال",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActive) EmeraldSuccess else RoseExpense
+                        )
+                        Switch(
+                            checked = isActive,
+                            onCheckedChange = { isActive = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    if (title.isNotBlank()) {
+                        viewModel.saveAccount(
+                            acc.copy(
+                                title = title.trim(),
+                                type = type,
+                                bankName = bankName.trim(),
+                                accountNumber = accountNumber.trim(),
+                                cardNumber = cardNumber.trim(),
+                                currentBalance = CurrencyFormatter.parseLongInput(balanceInput) ?: 0L,
+                                isActive = isActive
+                            )
+                        )
+                    }
+                }) {
+                    Text("ذخیره حساب")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeAccountDialog() }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Clear Cheque Dialog (Deposits or Deducts according to ChequeType)
+    if (clearingCheque != null) {
+        val ch = clearingCheque!!
+        val isPayable = ch.type == ChequeType.PAYABLE
+        var selectedBankId by remember { mutableStateOf(ch.depositedBankAccountId ?: accounts.firstOrNull()?.id ?: 0L) }
+        var clearDateShamsi by remember { mutableStateOf(PersianDateHelper.getTodayPersianString()) }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.closeClearChequeDialog() },
+            title = { Text(if (isPayable) "وصول چک پرداختی (کسر از حساب)" else "وصول چک دریافتی (واریز به حساب)") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "مبلغ چک: ${CurrencyFormatter.formatAmount(ch.amount, currency)}",
+                        fontWeight = FontWeight.Bold,
+                        color = if (isPayable) RoseExpense else MaterialTheme.colorScheme.primary
+                    )
+                    Text("شماره چک: ${ch.chequeNumber} (${ch.bankName})", style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (isPayable) "صادرکننده: ${ch.drawerName} • در وجه: ${ch.customerName}"
+                        else "صاحب چک: ${ch.drawerName}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        if (isPayable) "وجه از کدام حساب بانکی کسر شود؟"
+                        else "واریز به کدام حساب / بانک انجام شود؟",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    accounts.forEach { acc ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedBankId = acc.id }
+                                .padding(vertical = 4.dp)
+                        ) {
+                            RadioButton(selected = selectedBankId == acc.id, onClick = { selectedBankId = acc.id })
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("${acc.title} (${acc.type}) • موجودی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = clearDateShamsi,
+                        onValueChange = { clearDateShamsi = it },
+                        label = { Text("تاریخ وصول شمسی") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (selectedBankId > 0) {
+                            viewModel.clearCheque(ch.id, selectedBankId, clearDateShamsi)
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = if (isPayable) RoseExpense else EmeraldSuccess)
+                ) {
+                    Text(if (isPayable) "تأیید وصول و کسر از موجودی" else "تأیید وصول و افزایش موجودی")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeClearChequeDialog() }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Bounce Cheque Dialog
+    if (bouncingCheque != null) {
+        val ch = bouncingCheque!!
+        var reasonInput by remember { mutableStateOf("کسری موجودی در حساب صادرکننده") }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.closeBounceChequeDialog() },
+            title = { Text("برگشت زدن چک") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "شماره چک: ${ch.chequeNumber} - مبلغ: ${CurrencyFormatter.formatAmount(ch.amount, currency)}",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = reasonInput,
+                        onValueChange = { reasonInput = it },
+                        label = { Text("علت برگشت چک") },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.bounceCheque(ch.id, reasonInput)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = RoseExpense)
+                ) {
+                    Text("تأیید برگشت چک")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeBounceChequeDialog() }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Add / Edit Manual Cheque Dialog
+    if (editingCheque != null) {
+        val ch = editingCheque!!
+        var chequeNumber by remember(ch) { mutableStateOf(ch.chequeNumber) }
+        var amountInput by remember(ch) { mutableStateOf(if (ch.amount > 0) CurrencyFormatter.formatInput(ch.amount.toString()) else "") }
+        var bankName by remember(ch) { mutableStateOf(ch.bankName) }
+        var branchName by remember(ch) { mutableStateOf(ch.branchName) }
+        var drawerName by remember(ch) { mutableStateOf(ch.drawerName) }
+        var dueDateShamsi by remember(ch) { mutableStateOf(ch.dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
+        var notes by remember(ch) { mutableStateOf(ch.notes) }
+        var selectedChequeBookId by remember(ch) { mutableStateOf(ch.chequeBookId) }
+        val selectableBooks = remember(chequeBooks) {
+            chequeBooks.filter { it.isActive && it.usedLeaves < it.totalLeaves }
+        }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.closeChequeDialog() },
+            title = {
+                Text(
+                    if (ch.id == 0L) {
+                        if (ch.type == ChequeType.PAYABLE) "ثبت چک پرداختی جدید" else "ثبت چک دریافتی جدید"
+                    } else {
+                        if (ch.type == ChequeType.PAYABLE) "ویرایش چک پرداختی" else "ویرایش چک دریافتی"
+                    }
+                )
+            },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (ch.id == 0L && ch.type == ChequeType.PAYABLE && selectableBooks.isNotEmpty()) {
+                        Text("صدور از دسته‌چک (اختیاری):", style = MaterialTheme.typography.labelSmall)
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChip(
+                                selected = selectedChequeBookId == null,
+                                onClick = { selectedChequeBookId = null },
+                                label = { Text("ثبت آزاد", fontSize = 11.sp) }
+                            )
+                            selectableBooks.forEach { book ->
+                                FilterChip(
+                                    selected = selectedChequeBookId == book.id,
+                                    onClick = {
+                                        selectedChequeBookId = book.id
+                                        if (bankName.isBlank()) bankName = book.bankTitle
+                                        if (chequeNumber.isBlank()) {
+                                            chequeNumber = (book.startNumber + book.usedLeaves)
+                                                .coerceAtMost(book.endNumber)
+                                                .toString()
+                                        }
+                                    },
+                                    label = {
+                                        Text(
+                                            "${book.bankTitle} (${PersianDateHelper.toPersianDigits(book.remainingLeaves.toString())} برگ)",
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = chequeNumber,
+                        onValueChange = { chequeNumber = it },
+                        label = { Text("شماره چک / شناسه صیادی *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = amountInput,
+                        onValueChange = { amountInput = CurrencyFormatter.formatInput(it) },
+                        label = { Text("مبلغ چک ($currency) *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = bankName,
+                        onValueChange = { bankName = it },
+                        label = { Text(if (ch.type == ChequeType.PAYABLE) "نام بانک حساب جاری *" else "نام بانک صادرکننده *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = branchName,
+                        onValueChange = { branchName = it },
+                        label = { Text("نام یا کد شعبه") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = drawerName,
+                        onValueChange = { drawerName = it },
+                        label = { Text(if (ch.type == ChequeType.PAYABLE) "نام صادرکننده / امضاکننده" else "نام صاحب چک") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = dueDateShamsi,
+                        onValueChange = { dueDateShamsi = it },
+                        label = { Text("تاریخ سررسید شمسی *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("توضیحات یا بابت") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
+                        if (chequeNumber.isNotBlank() && amt > 0) {
+                            val bookAccId = chequeBooks.find { it.id == selectedChequeBookId }?.bankAccountId
+                            viewModel.saveCheque(
+                                ch.copy(
+                                    chequeNumber = chequeNumber.trim(),
+                                    amount = amt,
+                                    bankName = bankName.trim(),
+                                    branchName = branchName.trim(),
+                                    drawerName = drawerName.trim(),
+                                    dueDateShamsi = dueDateShamsi.trim(),
+                                    notes = notes.trim(),
+                                    chequeBookId = selectedChequeBookId,
+                                    depositedBankAccountId = ch.depositedBankAccountId ?: bookAccId,
+                                    dateShamsi = PersianDateHelper.getTodayPersianString()
+                                )
+                            )
+                        }
+                    }
+                ) {
+                    Text("ذخیره چک")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeChequeDialog() }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Add / Edit ChequeBook Dialog
+    if (editingChequeBook != null) {
+        val book = editingChequeBook!!
+        var bankTitle by remember(book) { mutableStateOf(book.bankTitle) }
+        var selectedAccountId by remember(book) { mutableStateOf(book.bankAccountId) }
+        var seriesNumber by remember(book) { mutableStateOf(book.seriesNumber) }
+        var startNumberInput by remember(book) { mutableStateOf(if (book.startNumber > 0) book.startNumber.toString() else "") }
+        var endNumberInput by remember(book) { mutableStateOf(if (book.endNumber > 0) book.endNumber.toString() else "") }
+        var totalLeavesInput by remember(book) { mutableStateOf(if (book.totalLeaves > 0) book.totalLeaves.toString() else "") }
+        var issueDateShamsi by remember(book) { mutableStateOf(book.issueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
+        var notes by remember(book) { mutableStateOf(book.notes) }
+        var isActive by remember(book) { mutableStateOf(book.isActive) }
+
+        AlertDialog(
+            onDismissRequest = { viewModel.closeChequeBookDialog() },
+            title = { Text(if (book.id == 0L) "تعریف دسته‌چک جدید" else "ویرایش دسته‌چک") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = bankTitle,
+                        onValueChange = { bankTitle = it },
+                        label = { Text("عنوان بانک و حساب جاری *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = seriesNumber,
+                        onValueChange = { seriesNumber = it },
+                        label = { Text("سریال یا شناسه صیادی دسته‌چک *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = startNumberInput,
+                            onValueChange = {
+                                startNumberInput = it
+                                val s = CurrencyFormatter.parseLongInput(it)
+                                val e = CurrencyFormatter.parseLongInput(endNumberInput)
+                                if (s != null && e != null && e >= s) {
+                                    totalLeavesInput = (e - s + 1).toString()
+                                }
+                            },
+                            label = { Text("از شماره *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                        OutlinedTextField(
+                            value = endNumberInput,
+                            onValueChange = {
+                                endNumberInput = it
+                                val s = CurrencyFormatter.parseLongInput(startNumberInput)
+                                val e = CurrencyFormatter.parseLongInput(it)
+                                if (s != null && e != null && e >= s) {
+                                    totalLeavesInput = (e - s + 1).toString()
+                                }
+                            },
+                            label = { Text("تا شماره *") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.weight(1f),
+                            singleLine = true
+                        )
+                    }
+                    OutlinedTextField(
+                        value = totalLeavesInput,
+                        onValueChange = { totalLeavesInput = it },
+                        label = { Text("تعداد کل برگه‌ها *") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = issueDateShamsi,
+                        onValueChange = { issueDateShamsi = it },
+                        label = { Text("تاریخ دریافت از بانک") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = notes,
+                        onValueChange = { notes = it },
+                        label = { Text("یادداشت و توضیحات") },
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 2
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isActive) "وضعیت دسته‌چک: فعال" else "وضعیت دسته‌چک: غیرفعال / بایگانی",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isActive) EmeraldSuccess else RoseExpense
+                        )
+                        Switch(
+                            checked = isActive,
+                            onCheckedChange = { isActive = it }
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val sNum = CurrencyFormatter.parseLongInput(startNumberInput) ?: 1L
+                        val eNum = CurrencyFormatter.parseLongInput(endNumberInput) ?: sNum
+                        val total = PersianDateHelper.toEnglishDigits(totalLeavesInput).trim().toIntOrNull()
+                            ?: maxOf(1, (eNum - sNum + 1).toInt())
+                        if (bankTitle.isNotBlank() && seriesNumber.isNotBlank()) {
+                            viewModel.saveChequeBook(
+                                book.copy(
+                                    bankTitle = bankTitle.trim(),
+                                    bankAccountId = selectedAccountId,
+                                    seriesNumber = seriesNumber.trim(),
+                                    startNumber = sNum,
+                                    endNumber = eNum,
+                                    totalLeaves = total,
+                                    issueDateShamsi = issueDateShamsi.trim(),
+                                    notes = notes.trim(),
+                                    isActive = isActive
+                                )
+                            )
+                        }
+                    }
+                ) {
+                    Text("ذخیره دسته‌چک")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.closeChequeBookDialog() }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun ChequeBookCard(
+    chequeBook: ChequeBook,
+    issuedCheques: List<Cheque> = emptyList(),
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (chequeBook.isActive) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        )
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                    Icon(
+                        Icons.Default.MenuBook,
+                        contentDescription = null,
+                        tint = if (chequeBook.isActive) MaterialTheme.colorScheme.primary else Color.Gray,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = chequeBook.bankTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "سریال/شناسه: ${chequeBook.seriesNumber}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = onEdit, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense, modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Leaf numbers range and usage
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "از شماره ${PersianDateHelper.toPersianDigits(chequeBook.startNumber.toString())} تا ${PersianDateHelper.toPersianDigits(chequeBook.endNumber.toString())}",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
+                    text = "${PersianDateHelper.toPersianDigits(chequeBook.usedLeaves.toString())} مصرف‌شده از ${PersianDateHelper.toPersianDigits(chequeBook.totalLeaves.toString())} برگ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            val issuedCount = issuedCheques.size
+            val clearedCount = issuedCheques.count { it.status == ChequeStatus.CLEARED }
+            val pendingCount = issuedCheques.count { it.status == ChequeStatus.PENDING }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("صادرشده: ${PersianDateHelper.toPersianDigits(issuedCount.toString())}", style = MaterialTheme.typography.labelSmall)
+                Text("وصول‌شده: ${PersianDateHelper.toPersianDigits(clearedCount.toString())}", style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
+                Text("در انتظار: ${PersianDateHelper.toPersianDigits(pendingCount.toString())}", style = MaterialTheme.typography.labelSmall, color = RoseExpense)
+            }
+
+            val progress = if (chequeBook.totalLeaves > 0) {
+                (chequeBook.usedLeaves.toFloat() / chequeBook.totalLeaves.toFloat()).coerceIn(0f, 1f)
+            } else 0f
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = if (progress > 0.8f) RoseExpense else MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "باقی‌مانده: ${PersianDateHelper.toPersianDigits(chequeBook.remainingLeaves.toString())} برگ",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (chequeBook.remainingLeaves == 0) RoseExpense else EmeraldSuccess
+                )
+                if (chequeBook.issueDateShamsi.isNotBlank()) {
+                    Text(
+                        text = "تاریخ صدور: ${PersianDateHelper.toPersianDigits(chequeBook.issueDateShamsi)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.Gray
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
+    val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده")
+    val isIncome = tx.type in listOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                val readableType = when (tx.type) {
+                    "هزینه" -> "هزینه (${tx.category})"
+                    "دریافت_از_مشتری" -> "دریافت از مشتری: ${tx.customerName}"
+                    "پرداخت_به_تأمین_کننده" -> "پرداخت به تأمین‌کننده: ${tx.customerName}"
+                    "درآمد_متفرقه" -> "درآمد متفرقه"
+                    "انتقال_حساب" -> "انتقال وجه"
+                    else -> tx.type.replace("_", " ")
+                }
+                Text(readableType, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(2.dp))
+                val subtitle = buildString {
+                    append(PersianDateHelper.toPersianDigits(tx.dateShamsi))
+                    if (tx.bankAccountName.isNotBlank()) append(" • حساب: ${tx.bankAccountName}")
+                    if (tx.description.isNotBlank()) append(" • ${tx.description}")
+                }
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            Text(
+                text = (if (isExpense) "- " else "+ ") + CurrencyFormatter.formatAmount(tx.amount, currency),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = when {
+                    isExpense -> RoseExpense
+                    isIncome -> EmeraldSuccess
+                    else -> MaterialTheme.colorScheme.primary
+                }
+            )
+        }
+    }
+}
+
+@Composable
+fun RecordTransactionDialog(
+    type: String,
+    accounts: List<BankAccount>,
+    currency: String,
+    onDismiss: () -> Unit,
+    onSave: (FinancialTransaction) -> Unit
+) {
+    var amountInput by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("اجاره") }
+    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var paymentMethod by remember { mutableStateOf("نقدی") }
+    var description by remember { mutableStateOf("") }
+
+    val expenseCategories = listOf("اجاره", "حقوق و دستمزد", "قبوض آب/برق/گاز", "تبلیغات و بازاریابی", "حمل و نقل", "تعمیرات", "متفرقه")
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(when (type) {
+            "هزینه" -> "ثبت هزینه جدید"
+            "دریافت_از_مشتری" -> "ثبت دریافت وجه"
+            "پرداخت_به_تأمین_کننده" -> "ثبت پرداخت وجه"
+            else -> "ثبت درآمد متفرقه"
+        }) },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = CurrencyFormatter.formatInput(it) },
+                    label = { Text("مبلغ ($currency) *") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                if (type == "هزینه") {
+                    Text("دسته‌بندی هزینه:", style = MaterialTheme.typography.labelMedium)
+                    LazyColumn(modifier = Modifier.heightIn(max = 140.dp)) {
+                        items(expenseCategories) { cat ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                RadioButton(
+                                    selected = selectedCategory == cat,
+                                    onClick = { selectedCategory = cat }
+                                )
+                                Text(cat, fontSize = 13.sp)
+                            }
+                        }
+                    }
+                }
+
+                val activeAccountsList = remember(accounts) { accounts.filter { it.isActive } }
+                val displayAccounts = if (activeAccountsList.isNotEmpty()) activeAccountsList else accounts
+                if (displayAccounts.isNotEmpty()) {
+                    Text("پرداخت از / واریز به حساب:", style = MaterialTheme.typography.labelMedium)
+                    displayAccounts.forEach { acc ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedAccountId = acc.id }
+                                .padding(vertical = 3.dp)
+                        ) {
+                            RadioButton(
+                                selected = selectedAccountId == acc.id,
+                                onClick = { selectedAccountId = acc.id }
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            val bankDetail = if (acc.bankName.isNotBlank()) " - ${acc.bankName}" else " (${acc.type})"
+                            Text(
+                                text = "${acc.title}$bankDetail • موجودی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}",
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("توضیحات و بابت") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 2
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
+                if (amt > 0) {
+                    val acc = accounts.find { it.id == selectedAccountId }
+                    onSave(
+                        FinancialTransaction(
+                            type = type,
+                            amount = amt,
+                            bankAccountId = selectedAccountId,
+                            bankAccountName = acc?.title ?: "صندوق",
+                            category = if (type == "هزینه") selectedCategory else "",
+                            paymentMethod = paymentMethod,
+                            description = description.trim(),
+                            timestamp = System.currentTimeMillis(),
+                            dateShamsi = PersianDateHelper.getTodayPersianString()
+                        )
+                    )
+                }
+            }) {
+                Text("ثبت")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف")
+            }
+        }
+    )
+}
+
+@Composable
+fun TransferDialog(
+    accounts: List<BankAccount>,
+    currency: String,
+    onDismiss: () -> Unit,
+    onTransfer: (fromId: Long, toId: Long, amount: Long, description: String) -> Unit
+) {
+    val activeAccounts = remember(accounts) { accounts.filter { it.isActive } }
+    val displayAccounts = if (activeAccounts.isNotEmpty()) activeAccounts else accounts
+    var fromAccountId by remember { mutableStateOf(displayAccounts.firstOrNull()?.id ?: 0L) }
+    var toAccountId by remember { mutableStateOf(displayAccounts.getOrNull(1)?.id ?: 0L) }
+    var amountInput by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("انتقال وجه بین حساب‌ها") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("از حساب (مبدأ):", style = MaterialTheme.typography.labelMedium)
+                displayAccounts.forEach { acc ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { fromAccountId = acc.id }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        RadioButton(selected = fromAccountId == acc.id, onClick = { fromAccountId = acc.id })
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val bankInfo = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                        Text("${acc.title}$bankInfo • ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", fontSize = 12.sp)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(4.dp))
+                Text("به حساب (مقصد):", style = MaterialTheme.typography.labelMedium)
+                displayAccounts.forEach { acc ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { toAccountId = acc.id }
+                            .padding(vertical = 2.dp)
+                    ) {
+                        RadioButton(selected = toAccountId == acc.id, onClick = { toAccountId = acc.id })
+                        Spacer(modifier = Modifier.width(4.dp))
+                        val bankInfo = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                        Text("${acc.title}$bankInfo • ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", fontSize = 12.sp)
+                    }
+                }
+
+                OutlinedTextField(
+                    value = amountInput,
+                    onValueChange = { amountInput = CurrencyFormatter.formatInput(it) },
+                    label = { Text("مبلغ انتقال ($currency)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("توضیحات انتقال") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
+                if (amt > 0 && fromAccountId != toAccountId && fromAccountId > 0 && toAccountId > 0) {
+                    onTransfer(fromAccountId, toAccountId, amt, description)
+                }
+            }) {
+                Text("انتقال")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("انصراف")
+            }
+        }
+    )
+}
+
+@Composable
+fun ChequeCard(
+    cheque: Cheque,
+    currency: String,
+    onClear: () -> Unit,
+    onBounce: () -> Unit,
+    onDelete: () -> Unit,
+    onVoid: (() -> Unit)? = null,
+    onTransfer: (() -> Unit)? = null
+) {
+    val isPayable = cheque.type == ChequeType.PAYABLE
+
+    val (statusLabel, statusColor, statusBg) = when (cheque.status) {
+        ChequeStatus.PENDING -> Triple("در انتظار وصول", Color(0xFFD97706), Color(0xFFFEF3C7))
+        ChequeStatus.CLEARED -> Triple(if (isPayable) "وصول و کسر از حساب" else "وصول و واریز شده", EmeraldSuccess, EmeraldSuccess.copy(alpha = 0.12f))
+        ChequeStatus.BOUNCED -> Triple("برگشتی", RoseExpense, RoseExpense.copy(alpha = 0.12f))
+        ChequeStatus.REFUNDED -> Triple("مسترد شده", Color(0xFF6B7280), Color(0xFFF3F4F6))
+        ChequeStatus.VOIDED -> Triple("باطل شده", Color(0xFF9CA3AF), Color(0xFFF3F4F6))
+        ChequeStatus.TRANSFERRED -> Triple("واگذارشده", NavyLight, NavyLight.copy(alpha = 0.12f))
+        else -> Triple(cheque.status, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.ReceiptLong,
+                        contentDescription = null,
+                        tint = statusColor,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "${if (isPayable) "چک صادره" else "چک دریافتی"} ${cheque.bankName} - ${PersianDateHelper.toPersianDigits(cheque.chequeNumber)}",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+
+                Surface(
+                    color = statusBg,
+                    shape = RoundedCornerShape(6.dp)
+                ) {
+                    Text(
+                        text = statusLabel,
+                        color = statusColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column {
+                    if (cheque.drawerName.isNotBlank()) {
+                        Text(
+                            text = if (isPayable) "صادرکننده / امضاکننده: ${cheque.drawerName}" else "صاحب چک: ${cheque.drawerName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (cheque.customerName.isNotBlank()) {
+                        Text(
+                            text = if (isPayable) "در وجه تأمین‌کننده: ${cheque.customerName}" else "واگذارکننده: ${cheque.customerName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        text = "سررسید: ${PersianDateHelper.toPersianDigits(cheque.dueDateShamsi)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (cheque.invoiceNumber.isNotBlank()) {
+                        Text(
+                            text = "مربوط به فاکتور: ${PersianDateHelper.toPersianDigits(cheque.invoiceNumber)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    if (cheque.transferredToName.isNotBlank()) {
+                        Text("واگذار شده به: ${cheque.transferredToName}", style = MaterialTheme.typography.bodySmall, color = NavyLight)
+                        Text("تاریخ واگذاری: ${PersianDateHelper.toPersianDigits(cheque.transferredDateShamsi)}", style = MaterialTheme.typography.labelSmall, color = NavyLight)
+                        if (cheque.transferNotes.isNotBlank()) Text(cheque.transferNotes, style = MaterialTheme.typography.labelSmall)
+                    }
+                    if (cheque.notes.isNotBlank()) {
+                        Text(
+                            text = cheque.notes,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    text = CurrencyFormatter.formatAmount(cheque.amount, currency),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = if (isPayable) RoseExpense else MaterialTheme.colorScheme.primary
+                )
+            }
+
+            if (cheque.status == ChequeStatus.PENDING) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Divider()
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            Icons.Default.DeleteOutline,
+                            contentDescription = "Delete",
+                            tint = RoseExpense,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    if (!isPayable && onTransfer != null) {
+                        OutlinedButton(onClick = onTransfer, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
+                            Text("خرج کردن به شخص دیگر", fontSize = 10.sp)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    if (onVoid != null) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        OutlinedButton(
+                            onClick = onVoid,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.Gray),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("ابطال چک", fontSize = 11.sp)
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    OutlinedButton(
+                        onClick = onBounce,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseExpense),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Text("اعلام برگشت", fontSize = 11.sp)
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Button(
+                        onClick = onClear,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isPayable) "وصول از حساب" else "وصول به حساب", fontSize = 11.sp)
+                    }
+                }
+            } else if (cheque.status == ChequeStatus.CLEARED && cheque.clearedDateShamsi.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "تاریخ وصول: ${PersianDateHelper.toPersianDigits(cheque.clearedDateShamsi)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = EmeraldSuccess
+                )
+            }
+        }
+    }
+}

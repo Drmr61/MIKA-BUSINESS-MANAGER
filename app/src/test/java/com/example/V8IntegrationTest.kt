@@ -1,0 +1,512 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.*
+import com.example.data.repository.BusinessRepository
+import com.example.util.BackupHelper
+import com.example.util.CurrencyFormatter
+import com.example.util.PersianDateHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class V8IntegrationTest {
+
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var repository: BusinessRepository
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        repository = BusinessRepository(db)
+    }
+
+    @After
+    fun tearDown() {
+        db.close()
+    }
+
+    @Test
+    fun `persian and arabic digit conversion and decimal parsing work consistently`() {
+        assertEquals("10345764908", PersianDateHelper.toEnglishDigits("۱۰۳۴۵۷۶۴۹۰۸"))
+        assertEquals("1405/08/25", PersianDateHelper.toEnglishDigits("١٤٠٥/٠٨/٢٥"))
+        assertEquals("۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("10345764908"))
+        assertEquals(10345764908L, CurrencyFormatter.parseLongInput("۱۰.۳۴۵.۷۶۴.۹۰۸"))
+        assertEquals(9.5, CurrencyFormatter.parseDoubleInput("۹.۵")!!, 0.001)
+        assertEquals(12.25, CurrencyFormatter.parseDoubleInput("۱۲٫۲۵")!!, 0.001)
+        // Non-amount identifiers should retain Persian digits without 3-digit grouping dots
+        assertEquals("۰۹۱۲۳۴۵۶۷۸۹", PersianDateHelper.toPersianDigits("09123456789"))
+    }
+
+    @Test
+    fun `receivable cheque endorsement preserves history and blocks double spending or bank impact`() { runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "ملت", type = "بانک", currentBalance = 50_000_000L))
+        val custId = repository.saveCustomer(Customer(name = "فروشگاه آلفا", type = "مشتری"))
+
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "7788990011",
+                amount = 15_000_000L,
+                bankName = "تجارت",
+                drawerName = "آلفا",
+                customerId = custId,
+                customerName = "فروشگاه آلفا",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                status = ChequeStatus.PENDING,
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        repository.transferReceivableCheque(chequeId, "تأمین‌کننده بهار", "۱۴۰۵/۰۹/۰۵", "بابت خرید")
+
+        val endorsed = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, endorsed.status)
+        assertEquals("تأمین‌کننده بهار", endorsed.transferredToName)
+        assertEquals("۱۴۰۵/۰۹/۰۵", endorsed.transferredDateShamsi)
+        assertEquals("بابت خرید", endorsed.transferNotes)
+        assertEquals(15_000_000L, endorsed.amount)
+        assertEquals("فروشگاه آلفا", endorsed.customerName)
+
+        // Bank balance remains untouched when endorsing receivable cheque
+        assertEquals(50_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        // Forbid clearing, re-endorsing, or deleting an endorsed cheque
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.clearCheque(chequeId, bankId) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.transferReceivableCheque(chequeId, "شخص دوم", "۱۴۰۵/۰۹/۰۶") }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteCheque(endorsed) }
+        }
+    } }
+
+    @Test
+    fun `cheque book enforces used delete guard, range, normalized duplicate leaves, and purchase invoice linking`() { runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "جاری ملی", type = "بانک", currentBalance = 100_000_000L))
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده پارس", type = "تأمین‌کننده"))
+        val prodId = repository.saveProduct(Product(name = "کالا ۱", purchasePrice = 1_000_000L, salePrice = 1_500_000L, currentStock = 0.0))
+
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک ملی",
+                seriesNumber = "SR-100",
+                startNumber = 1001L,
+                endNumber = 1010L,
+                totalLeaves = 10
+            )
+        )
+
+        // 1. Out-of-range leaf rejected
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    Cheque(
+                        chequeNumber = "1050",
+                        amount = 2_000_000L,
+                        bankName = "بانک ملی",
+                        dueDateShamsi = "۱۴۰۵/۱۰/۱۰",
+                        type = ChequeType.PAYABLE,
+                        chequeBookId = bookId
+                    )
+                )
+            }
+        }
+
+        // 2. Manual payable cheque consumes 1 leaf
+        repository.saveCheque(
+            Cheque(
+                chequeNumber = "1001",
+                amount = 2_000_000L,
+                bankName = "بانک ملی",
+                dueDateShamsi = "۱۴۰۵/۱۰/۱۰",
+                type = ChequeType.PAYABLE,
+                chequeBookId = bookId
+            )
+        )
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+
+        // 3. Duplicate leaf with Persian digits is rejected
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    Cheque(
+                        chequeNumber = "۱۰۰۱",
+                        amount = 3_000_000L,
+                        bankName = "بانک ملی",
+                        dueDateShamsi = "۱۴۰۵/۱۰/۱۲",
+                        type = ChequeType.PAYABLE,
+                        chequeBookId = bookId
+                    )
+                )
+            }
+        }
+
+        // 4. Purchase invoice cheque linked to book consumes next leaf
+        val inv = Invoice(
+            invoiceNumber = "خ-05-0001",
+            type = "خرید",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده پارس",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 5_000_000L,
+            finalTotal = 5_000_000L,
+            paidAmount = 5_000_000L,
+            remainingBalance = 0L,
+            paymentMethod = PaymentMethod.CHEQUE,
+            bankAccountId = bankId
+        )
+        val item = InvoiceItem(productId = prodId, productName = "کالا ۱", quantity = 5.0, unitPrice = 1_000_000L, totalPrice = 5_000_000L)
+        val payment = InvoicePayment(
+            invoiceNumber = "خ-05-0001",
+            method = PaymentMethod.CHEQUE,
+            amount = 5_000_000L,
+            bankAccountId = bankId,
+            bankAccountTitle = "بانک ملی",
+            trackingNumber = "1002",
+            notes = "بانک: بانک ملی | صادرکننده: مدیریت | سررسید: ۱۴۰۵/۱۰/۱۵ | دسته‌چک: $bookId | توضیحات: خرید"
+        )
+        repository.saveInvoiceWithItems(inv, listOf(item), listOf(payment))
+
+        val bookAfter = repository.getChequeBookById(bookId)!!
+        assertEquals(2, bookAfter.usedLeaves)
+        assertEquals(8, bookAfter.remainingLeaves)
+
+        // 5. Used chequebook cannot be deleted
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteChequeBook(bookAfter) }
+        }
+
+        // 6. Unused chequebook CAN be deleted
+        val unusedBookId = repository.saveChequeBook(
+            ChequeBook(bankTitle = "صادرات", seriesNumber = "SR-200", startNumber = 2001L, endNumber = 2010L, totalLeaves = 10)
+        )
+        repository.deleteChequeBook(repository.getChequeBookById(unusedBookId)!!)
+        assertNull(repository.getChequeBookById(unusedBookId))
+    } }
+
+    @Test
+    fun `customer statement filters out invoice transactions while keeping direct transactions`() { runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "صندوق", type = "صندوق", currentBalance = 0L))
+        val custId = repository.saveCustomer(Customer(name = "رضا کریمی", type = "مشتری"))
+        val prodId = repository.saveProduct(Product(name = "موس", salePrice = 1_000_000L, currentStock = 20.0))
+
+        val inv = Invoice(
+            invoiceNumber = "ف-05-0001",
+            type = "فروش",
+            customerId = custId,
+            customerName = "رضا کریمی",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 3_000_000L,
+            finalTotal = 3_000_000L,
+            paidAmount = 2_000_000L,
+            remainingBalance = 1_000_000L,
+            paymentMethod = "ترکیبی_همزمان",
+            bankAccountId = bankId
+        )
+        val items = listOf(InvoiceItem(productId = prodId, productName = "موس", quantity = 3.0, unitPrice = 1_000_000L, totalPrice = 3_000_000L))
+        val payments = listOf(
+            InvoicePayment(invoiceNumber = "ف-05-0001", method = PaymentMethod.CASH, amount = 1_000_000L, bankAccountId = bankId, bankAccountTitle = "صندوق"),
+            InvoicePayment(invoiceNumber = "ف-05-0001", method = PaymentMethod.CHEQUE, amount = 1_000_000L, trackingNumber = "554433", bankAccountId = bankId)
+        )
+        repository.saveInvoiceWithItems(inv, items, payments)
+
+        // Direct standalone receipt from customer (not linked to any invoice)
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 500_000L,
+                customerId = custId,
+                customerName = "رضا کریمی",
+                bankAccountId = bankId,
+                bankAccountName = "صندوق",
+                description = "دریافت علی‌الحساب مستقل",
+                dateShamsi = "۱۴۰۵/۰۹/۰۲"
+            )
+        )
+
+        val customerInvoices = repository.getInvoicesByCustomer(custId).first()
+        val allCustomerTxs = repository.getTransactionsForCustomer(custId).first()
+        val directOnly = BusinessRepository.filterDirectCustomerTransactions(customerInvoices, allCustomerTxs)
+
+        // Raw DB has the invoice cash tx + direct tx (2 items); filtered list has ONLY the direct tx (1 item)
+        assertEquals(2, allCustomerTxs.size)
+        assertEquals(1, directOnly.size)
+        assertEquals("دریافت علی‌الحساب مستقل", directOnly.first().description)
+    } }
+
+    @Test
+    fun `editing finalized invoice does not duplicate invoice or break cleared cheque and restores customer balance correctly`() { runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "صندوق", type = "صندوق", currentBalance = 0L))
+        val custId = repository.saveCustomer(Customer(name = "سارا احمدی", type = "مشتری"))
+        val prodId = repository.saveProduct(Product(name = "کیبورد", salePrice = 2_000_000L, currentStock = 10.0))
+
+        val initialInvId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "ف-05-0010",
+                type = "فروش",
+                customerId = custId,
+                customerName = "سارا احمدی",
+                dateShamsi = "۱۴۰۵/۰۹/۰۱",
+                subtotal = 4_000_000L,
+                finalTotal = 4_000_000L,
+                paidAmount = 3_000_000L,
+                remainingBalance = 1_000_000L,
+                paymentMethod = "ترکیبی_همزمان",
+                bankAccountId = bankId
+            ),
+            listOf(InvoiceItem(productId = prodId, productName = "کیبورد", quantity = 2.0, unitPrice = 2_000_000L, totalPrice = 4_000_000L)),
+            listOf(
+                InvoicePayment(invoiceNumber = "ف-05-0010", method = PaymentMethod.CASH, amount = 1_000_000L, bankAccountId = bankId),
+                InvoicePayment(invoiceNumber = "ف-05-0010", method = PaymentMethod.CHEQUE, amount = 2_000_000L, trackingNumber = "881122", bankAccountId = bankId)
+            )
+        )
+
+        // Clear the cheque before editing the invoice
+        val initialCheque = db.chequeDao().getChequesForInvoiceDirect("ف-05-0010").single()
+        repository.clearCheque(initialCheque.id, bankId, "۱۴۰۵/۰۹/۰۳")
+        assertEquals(3_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance) // 1M cash + 2M cleared cheque
+
+        // Edit the invoice in-place (qty 2 -> 3, keep both cash and cleared cheque)
+        val loaded = repository.getInvoiceWithItemsDirect(initialInvId)!!
+        val updatedInvoice = loaded.invoice.copy(subtotal = 6_000_000L, finalTotal = 6_000_000L, remainingBalance = 3_000_000L)
+        val updatedItems = listOf(InvoiceItem(productId = prodId, productName = "کیبورد", quantity = 3.0, unitPrice = 2_000_000L, totalPrice = 6_000_000L))
+        val returnedId = repository.saveInvoiceWithItems(updatedInvoice, updatedItems, loaded.payments)
+
+        assertEquals(initialInvId, returnedId)
+        assertEquals(1, repository.allInvoices.first().size)
+        assertEquals(7.0, db.productDao().getProductByIdDirect(prodId)!!.currentStock, 0.001)
+        // Customer owes 6M - 3M = 3M; bank still has 3M (cleared cheque was preserved cleanly)
+        assertEquals(3_000_000L, db.customerDao().getCustomerByIdDirect(custId)!!.currentBalance)
+        assertEquals(3_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        val chequesAfter = db.chequeDao().getChequesForInvoiceDirect("ف-05-0010")
+        assertEquals(1, chequesAfter.size)
+        assertEquals(ChequeStatus.CLEARED, chequesAfter.first().status)
+
+        // Bounce cleared cheque -> reverses bank (3M -> 1M) & restores customer debt (3M -> 5M)
+        repository.bounceCheque(chequesAfter.first().id, "عدم موجودی")
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(5_000_000L, db.customerDao().getCustomerByIdDirect(custId)!!.currentBalance)
+        val bouncedInv = repository.getInvoiceWithItemsDirect(initialInvId)!!.invoice
+        assertEquals(1_000_000L, bouncedInv.paidAmount)
+        assertEquals(5_000_000L, bouncedInv.remainingBalance)
+    } }
+
+    @Test
+    fun `backup export and restore preserves endorsed cheques, notes, loans, installments and reads legacy v1 backup`() { runBlocking {
+        // 1. Seed V8 records
+        val loanId = repository.saveLoan(Loan(loanName = "وام تجهیز", bankName = "سپه", totalAmount = 200_000_000L))
+        repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵/۱۰/۰۱", amount = 20_000_000L, isPaid = true))
+        repository.saveNote(Note(title = "پیگیری چک", content = "تماس با مشتری", dateShamsi = "۱۴۰۵/۰۹/۰۱", dueDateShamsi = "۱۴۰۵/۰۹/۰۵", isPrivateReminder = true))
+        val chId = repository.saveCheque(Cheque(chequeNumber = "900111", amount = 10_000_000L, bankName = "صادرات", dueDateShamsi = "۱۴۰۵/۱۰/۰۱"))
+        repository.transferReceivableCheque(chId, "آقای تهرانی", "۱۴۰۵/۰۹/۰۲", "خرج چک")
+        repository.recordAudit("تست", "چک", chId, "گزارش تست", "۱۴۰۵/۰۹/۰۲")
+
+        val json = BackupHelper.createBackupJson(repository)
+
+        // Restore into brand-new clean database
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).allowMainThreadQueries().build()
+        val restoredRepo = BusinessRepository(restoredDb)
+        assertTrue(BackupHelper.restoreBackupFromJson(json, restoredRepo))
+
+        assertEquals(1, restoredDb.loanDao().getAllLoansDirect().size)
+        assertEquals(1, restoredDb.loanDao().getAllInstallmentsDirect().size)
+        assertTrue(restoredDb.loanDao().getAllInstallmentsDirect().first().isPaid)
+        assertEquals(1, restoredDb.noteDao().getAllNotesDirect().size)
+        assertTrue(restoredDb.noteDao().getAllNotesDirect().first().isPrivateReminder)
+        val restoredCheque = restoredDb.chequeDao().getAllChequesDirect().first()
+        assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
+        assertEquals("آقای تهرانی", restoredCheque.transferredToName)
+        assertEquals("۱۴۰۵/۰۹/۰۲", restoredCheque.transferredDateShamsi)
+        assertEquals(1, restoredDb.auditLogDao().getAllDirect().size)
+
+        // Restore legacy v1 backup missing notes/loans/installments/audit_logs/transferred* fields
+        val legacyJson = """
+            {
+              "version": 1,
+              "customers": [{"id": 50, "name": "مشتری قدیمی", "type": "مشتری", "currentBalance": 1200000}],
+              "cheques": [{"id": 70, "chequeNumber": "445566", "amount": 5000000, "bankName": "ملت", "dueDateShamsi": "۱۴۰۳/۰۵/۱۰", "status": "در_انتظار_وصول"}]
+            }
+        """.trimIndent()
+        assertTrue(BackupHelper.restoreBackupFromJson(legacyJson, restoredRepo))
+        assertNotNull(restoredDb.customerDao().getCustomerByIdDirect(50))
+        val legacyCheque = restoredDb.chequeDao().getChequeByIdDirect(70)!!
+        assertEquals("445566", legacyCheque.chequeNumber)
+        assertEquals("", legacyCheque.transferredToName)
+        restoredDb.close()
+    } }
+
+    @Test
+    fun `room sqlite migration from v7 to v8 and v6 to v8 preserves existing data cleanly`() {
+        val dbName = "migration_test_v7_v8.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(7) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `cheques` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `chequeNumber` TEXT NOT NULL,
+                                `amount` INTEGER NOT NULL,
+                                `bankName` TEXT NOT NULL,
+                                `branchName` TEXT NOT NULL,
+                                `drawerName` TEXT NOT NULL,
+                                `issueDateShamsi` TEXT NOT NULL,
+                                `dueDateShamsi` TEXT NOT NULL,
+                                `status` TEXT NOT NULL,
+                                `type` TEXT NOT NULL,
+                                `customerId` INTEGER,
+                                `customerName` TEXT NOT NULL,
+                                `invoiceNumber` TEXT NOT NULL,
+                                `invoiceId` INTEGER,
+                                `depositedBankAccountId` INTEGER,
+                                `clearedDateShamsi` TEXT NOT NULL,
+                                `notes` TEXT NOT NULL,
+                                `timestamp` INTEGER NOT NULL,
+                                `dateShamsi` TEXT NOT NULL,
+                                `chequeBookId` INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            "INSERT INTO cheques (id, chequeNumber, amount, bankName, branchName, drawerName, issueDateShamsi, dueDateShamsi, status, type, customerName, invoiceNumber, clearedDateShamsi, notes, timestamp, dateShamsi) VALUES (1, '98765', 5000000, 'ملت', '', 'مشتری', '', '۱۴۰۵/۱۰/۰۱', 'در_انتظار_وصول', 'دریافتی', 'مشتری', '', '', '', 1000, '۱۴۰۵/۰۸/۰۱')"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val sqliteDb = helper.writableDatabase
+        AppDatabase.MIGRATION_7_8.migrate(sqliteDb)
+
+        val pragmaCols = mutableSetOf<String>()
+        sqliteDb.query("PRAGMA table_info(`cheques`)").use { cursor ->
+            val idx = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) pragmaCols.add(cursor.getString(idx))
+        }
+        assertTrue(pragmaCols.containsAll(listOf("transferredToName", "transferredDateShamsi", "transferNotes")))
+
+        sqliteDb.query("SELECT chequeNumber, amount, transferredToName FROM cheques WHERE id = 1").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("98765", c.getString(0))
+            assertEquals(5_000_000L, c.getLong(1))
+            assertEquals("", c.getString(2))
+        }
+        helper.close()
+        context.deleteDatabase(dbName)
+
+        // Also test real SQLite MIGRATION_6_8 (notes + cheques + loans + loan_installments + audit_logs)
+        val dbName6 = "migration_test_v6_v8.db"
+        context.deleteDatabase(dbName6)
+        val helper6 = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName6)
+                .callback(object : SupportSQLiteOpenHelper.Callback(6) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `notes` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `title` TEXT NOT NULL,
+                                `content` TEXT NOT NULL,
+                                `dateShamsi` TEXT NOT NULL,
+                                `dueDateShamsi` TEXT NOT NULL,
+                                `timestamp` INTEGER NOT NULL,
+                                `isDone` INTEGER NOT NULL,
+                                `priority` TEXT NOT NULL,
+                                `isPinned` INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `cheques` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `chequeNumber` TEXT NOT NULL,
+                                `amount` INTEGER NOT NULL,
+                                `bankName` TEXT NOT NULL,
+                                `branchName` TEXT NOT NULL,
+                                `drawerName` TEXT NOT NULL,
+                                `issueDateShamsi` TEXT NOT NULL,
+                                `dueDateShamsi` TEXT NOT NULL,
+                                `status` TEXT NOT NULL,
+                                `type` TEXT NOT NULL,
+                                `customerId` INTEGER,
+                                `customerName` TEXT NOT NULL,
+                                `invoiceNumber` TEXT NOT NULL,
+                                `invoiceId` INTEGER,
+                                `depositedBankAccountId` INTEGER,
+                                `clearedDateShamsi` TEXT NOT NULL,
+                                `notes` TEXT NOT NULL,
+                                `timestamp` INTEGER NOT NULL,
+                                `dateShamsi` TEXT NOT NULL,
+                                `chequeBookId` INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("INSERT INTO notes (id, title, content, dateShamsi, dueDateShamsi, timestamp, isDone, priority, isPinned) VALUES (1, 'یادداشت قدیم', 'متن تست', '۱۴۰۵/۰۷/۰۱', '', 1000, 0, 'عادی', 1)")
+                        db.execSQL("INSERT INTO cheques (id, chequeNumber, amount, bankName, branchName, drawerName, issueDateShamsi, dueDateShamsi, status, type, customerName, invoiceNumber, clearedDateShamsi, notes, timestamp, dateShamsi) VALUES (2, '555444', 9000000, 'سپه', '', 'تست', '', '۱۴۰۵/۱۲/۰۱', 'در_انتظار_وصول', 'دریافتی', 'تست', '', '', '', 1000, '۱۴۰۵/۰۷/۰۱')")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val sqliteDb6 = helper6.writableDatabase
+        AppDatabase.MIGRATION_6_8.migrate(sqliteDb6)
+
+        val tables = mutableSetOf<String>()
+        sqliteDb6.query("SELECT name FROM sqlite_master WHERE type='table'").use { c ->
+            while (c.moveToNext()) tables.add(c.getString(0))
+        }
+        assertTrue(tables.containsAll(listOf("loans", "loan_installments", "audit_logs")))
+
+        sqliteDb6.query("SELECT title, isPrivateReminder FROM notes WHERE id = 1").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("یادداشت قدیم", c.getString(0))
+            assertEquals(0, c.getInt(1))
+        }
+        sqliteDb6.query("SELECT chequeNumber, transferredToName FROM cheques WHERE id = 2").use { c ->
+            assertTrue(c.moveToFirst())
+            assertEquals("555444", c.getString(0))
+            assertEquals("", c.getString(1))
+        }
+        helper6.close()
+        context.deleteDatabase(dbName6)
+    }
+
+    @Test
+    fun `generateInvoiceNumber avoids collision when earlier invoice was deleted`() { runBlocking {
+        repository.saveInvoiceWithItems(
+            Invoice(invoiceNumber = "ف-05-0001", type = "فروش", dateShamsi = "۱۴۰۵/۰۹/۰۱", subtotal = 100L, finalTotal = 100L),
+            emptyList(),
+            emptyList()
+        )
+        val nextNum = repository.generateInvoiceNumber("فروش")
+        assertNotEquals("ف-05-0001", nextNum)
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect(nextNum))
+    } }
+}

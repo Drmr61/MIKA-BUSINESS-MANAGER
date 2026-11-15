@@ -1,0 +1,251 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Assessment
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.RoseExpense
+import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.DateFilter
+import com.example.util.CurrencyFormatter
+import com.example.util.PersianDateHelper
+
+@Composable
+fun ReportsScreen(viewModel: BusinessViewModel) {
+    val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
+    val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
+    val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val currency = settings?.currency ?: "تومان"
+
+    val debtors = remember(customers) {
+        customers.filter { it.currentBalance > 0 }.sortedByDescending { it.currentBalance }
+    }
+
+    val expenseTransactions = remember(transactions, dateFilter) {
+        transactions.filter { tx ->
+            tx.type == "هزینه" && when (dateFilter) {
+                DateFilter.TODAY -> com.example.util.PersianDateHelper.isToday(tx.timestamp)
+                DateFilter.THIS_WEEK -> System.currentTimeMillis() >= tx.timestamp && System.currentTimeMillis() - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
+                DateFilter.THIS_MONTH -> com.example.util.PersianDateHelper.isThisMonth(tx.timestamp)
+                DateFilter.THIS_YEAR -> com.example.util.PersianDateHelper.isThisYear(tx.timestamp)
+                DateFilter.ALL -> true
+            }
+        }
+    }
+
+    val expensesByCategory = remember(expenseTransactions) {
+        expenseTransactions.groupBy { it.category.ifBlank { "متفرقه" } }
+            .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+            .toList()
+            .sortedByDescending { it.second }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(top = 16.dp, bottom = 80.dp)
+    ) {
+        // Date Filter
+        item {
+            Text("بازه زمانی گزارش:", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Spacer(modifier = Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(DateFilter.values()) { filter ->
+                    FilterChip(
+                        selected = dateFilter == filter,
+                        onClick = { viewModel.setDateFilter(filter) },
+                        label = { Text(filter.title) }
+                    )
+                }
+            }
+        }
+
+        // 1. Comprehensive Profit & Loss Statement (صورت سود و زیان)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "صورت سود و زیان جامع (${dateFilter.title})",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
+                    ReportLine(label = "۲. تخمین بهای تمام شده کالای فروش رفته", value = CurrencyFormatter.formatAmount((metrics.totalSales - metrics.grossProfit).coerceAtLeast(0L), currency))
+                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    ReportLine(label = "سود ناخالص تخمینی", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                    Text("توجه: این سود با فرض حاشیه ثابت ۲۵٪ فروش برآورد شده و سود حسابداری قطعی نیست.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
+                    ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
+                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    ReportLine(
+                        label = "سود خالص نهایی",
+                        value = CurrencyFormatter.formatAmount(metrics.netProfit, currency),
+                        isBold = true,
+                        color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
+                    )
+                }
+            }
+        }
+
+        // 2. Receivables & Payables Summary (بدهکاران و بستانکاران)
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "وضعیت مطالبات و بدهی‌ها",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    ReportLine(label = "کل مطالبات (طلب از مشتریان)", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                    ReportLine(label = "کل بدهی‌ها (بدهی به تأمین‌کنندگان)", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
+                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                    val netPosition = metrics.totalReceivables - metrics.totalPayables
+                    ReportLine(
+                        label = "تراز اعتباری خالص",
+                        value = CurrencyFormatter.formatAmount(netPosition, currency),
+                        isBold = true,
+                        color = if (netPosition >= 0) EmeraldSuccess else RoseExpense
+                    )
+                }
+            }
+        }
+
+        // 3. Top Debtors (بزرگترین بدهکاران)
+        if (debtors.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "لیست بدهکاران (پیگیری مطالبات)",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        for (d in debtors.take(5)) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("${d.name} (${d.phone.ifBlank { "بدون شماره" }})", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    CurrencyFormatter.formatAmount(d.currentBalance, currency),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = RoseExpense
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Expense Breakdown by Category
+        if (expensesByCategory.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "تفکیک هزینه‌ها بر اساس دسته‌بندی",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        for ((cat, total) in expensesByCategory) {
+                            ReportLine(label = cat, value = CurrencyFormatter.formatAmount(total, currency))
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("خلاصه وضعیت کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(8.dp))
+                    ReportLine(label = "موجودی نقد و بانک", value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency))
+                    ReportLine(label = "ارزش تقریبی موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
+                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = PersianDateHelper.toPersianDigits(metrics.unpaidInvoiceCount.toString()))
+                    ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString()))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ReportLine(
+    label: String,
+    value: String,
+    isBold: Boolean = false,
+    color: Color = MaterialTheme.colorScheme.onSurface
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = if (isBold) MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodyMedium,
+            color = if (isBold) color else MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = value,
+            style = if (isBold) MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold) else MaterialTheme.typography.bodyMedium,
+            color = color
+        )
+    }
+}

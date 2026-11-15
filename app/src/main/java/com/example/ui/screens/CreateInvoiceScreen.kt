@@ -1,0 +1,1523 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.*
+import com.example.ui.theme.EmeraldSuccess
+import com.example.ui.theme.NavyLight
+import com.example.ui.theme.RoseExpense
+import com.example.ui.viewmodel.BusinessViewModel
+import com.example.util.CurrencyFormatter
+import com.example.util.PersianDateHelper
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CreateInvoiceScreen(
+    viewModel: BusinessViewModel,
+    initialType: String = "فروش",
+    editingInvoice: InvoiceWithItems? = null,
+    onClose: () -> Unit
+) {
+    val coroutineScope = rememberCoroutineScope()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val products by viewModel.products.collectAsStateWithLifecycle()
+    val allAccounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val activeAccounts by viewModel.activeAccounts.collectAsStateWithLifecycle()
+    val accounts = remember(activeAccounts, allAccounts) {
+        if (activeAccounts.isNotEmpty()) activeAccounts else allAccounts
+    }
+    val chequeBooks by viewModel.activeChequeBooks.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val currency = settings?.currency ?: "تومان"
+
+    val editKey = editingInvoice?.invoice?.id ?: 0L
+    val initialTaxPct = remember(editKey, settings) {
+        val inv = editingInvoice?.invoice
+        if (inv != null && inv.taxAmount > 0L) {
+            val base = (inv.subtotal - inv.discountAmount).coerceAtLeast(1L)
+            val pct = (inv.taxAmount * 100.0) / base
+            String.format(java.util.Locale.US, "%.1f", pct).removeSuffix(".0")
+        } else {
+            val defaultPct = settings?.taxPercent ?: 10.0
+            if (defaultPct == defaultPct.toLong().toDouble()) defaultPct.toLong().toString() else defaultPct.toString()
+        }
+    }
+
+    var invoiceType by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.type ?: initialType) }
+    var invoiceNumber by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.invoiceNumber ?: "") }
+    var dateShamsi by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.dateShamsi ?: PersianDateHelper.getTodayPersianString()) }
+    var dueDateShamsi by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.dueDateShamsi ?: "") }
+
+    var selectedCustomer by remember(editKey) {
+        mutableStateOf<Customer?>(
+            editingInvoice?.invoice?.let { inv ->
+                customers.find { it.id == inv.customerId } ?: Customer(
+                    id = inv.customerId,
+                    name = inv.customerName
+                )
+            }
+        )
+    }
+    LaunchedEffect(customers, editKey) {
+        val inv = editingInvoice?.invoice
+        if (inv != null && inv.customerId > 0L) {
+            val matched = customers.find { it.id == inv.customerId }
+            if (matched != null) selectedCustomer = matched
+        }
+    }
+    var showCustomerPicker by remember { mutableStateOf(false) }
+    var customerSearchQuery by remember { mutableStateOf("") }
+
+    // Items in the invoice
+    val invoiceItems = remember(editKey) {
+        mutableStateListOf<InvoiceItem>().apply {
+            if (editingInvoice != null) {
+                addAll(editingInvoice.items)
+            }
+        }
+    }
+    var showAddProductDialog by remember { mutableStateOf(false) }
+
+    // Overall discount and tax
+    var discountInput by remember(editKey) { mutableStateOf(CurrencyFormatter.formatInput((editingInvoice?.invoice?.discountAmount ?: 0L).toString())) }
+    var isTaxEnabled by remember(editKey) { mutableStateOf((editingInvoice?.invoice?.taxAmount ?: 0L) > 0L) }
+    var taxPercentInput by remember(editKey) { mutableStateOf(initialTaxPct) }
+
+    // Multi-Payment List (Simultaneous Payments: Cash, POS, Transfer, Cheque)
+    val paymentDrafts = remember(editKey) { mutableStateListOf<InvoicePaymentDraft>() }
+    var showAddPaymentDialog by remember { mutableStateOf(false) }
+    var selectedAccountId by remember(editKey) { mutableStateOf<Long?>(editingInvoice?.invoice?.bankAccountId) }
+    var notes by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.notes ?: "") }
+
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    // Load existing payments for editing invoice
+    LaunchedEffect(editingInvoice) {
+        if (editingInvoice != null) {
+            val payments = viewModel.repository.getPaymentsForInvoiceDirect(editingInvoice.invoice.id)
+            paymentDrafts.clear()
+            paymentDrafts.addAll(payments.map { p ->
+                InvoicePaymentDraft(
+                    method = p.method,
+                    amount = p.amount,
+                    bankAccountId = p.bankAccountId,
+                    bankAccountTitle = p.bankAccountTitle,
+                    trackingNumber = p.trackingNumber,
+                    chequeBankName = if (p.method == "چک") p.bankAccountTitle else "",
+                    chequeDrawerName = extractChequeNoteValue(p.notes, "صادرکننده"),
+                    chequeDueDate = extractChequeNoteValue(p.notes, "سررسید"),
+                    chequeBookId = extractChequeNoteValue(p.notes, "دسته‌چک").toLongOrNull(),
+                    existingChequeId = p.chequeId,
+                    notes = if (p.method == "چک") extractChequeNoteValue(p.notes, "توضیحات") else p.notes
+                )
+            })
+        }
+    }
+
+    // Auto-generate invoice number initially or when type changes (only in create mode)
+    LaunchedEffect(invoiceType, editKey) {
+        if (editingInvoice == null) {
+            invoiceNumber = viewModel.repository.generateInvoiceNumber(invoiceType)
+        }
+    }
+
+    // Set default bank account / cash box from active accounts
+    LaunchedEffect(accounts) {
+        if (selectedAccountId == null && accounts.isNotEmpty()) {
+            selectedAccountId = accounts.first().id
+        }
+    }
+
+    // Calculations
+    val subtotal = remember(invoiceItems.toList()) {
+        invoiceItems.sumOf { it.totalPrice }
+    }
+    val discount = CurrencyFormatter.parseLongInput(discountInput) ?: 0L
+    val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
+    val taxRate = (CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0) / 100.0
+    val taxAmount = if (isTaxEnabled) (afterDiscount * taxRate).toLong() else 0L
+    val finalTotal = afterDiscount + taxAmount
+
+    // Total paid from all simultaneous payments
+    val totalPaid = remember(paymentDrafts.toList()) {
+        paymentDrafts.sumOf { it.amount }
+    }
+    val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        if (editingInvoice != null) "ویرایش فاکتور (${PersianDateHelper.toPersianDigits(editingInvoice.invoice.invoiceNumber)})"
+                        else if (invoiceType == "فروش") "ثبت فاکتور فروش"
+                        else "ثبت فاکتور خرید"
+                    )
+                },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.Default.ArrowForward, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    TextButton(
+                        onClick = {
+                            if (invoiceItems.isEmpty()) {
+                                errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید."
+                                return@TextButton
+                            }
+                            if (selectedCustomer == null) {
+                                errorMessage = "لطفاً طرف حساب (مشتری یا تأمین‌کننده) را مشخص کنید."
+                                return@TextButton
+                            }
+
+                            // Prevent accidental over-settlement: it would inflate cash/bank balances.
+                            if (totalPaid > finalTotal) {
+                                errorMessage = "مجموع پرداخت‌ها/دریافت‌ها نباید از مبلغ نهایی فاکتور بیشتر باشد."
+                                return@TextButton
+                            }
+
+                            // Stock validation check if sales invoice
+                            if (invoiceType == "فروش" && (settings?.preventNegativeStock == true)) {
+                                for (item in invoiceItems) {
+                                    val prod = products.find { it.id == item.productId }
+                                    if (prod != null && !prod.isService && item.quantity > prod.currentStock) {
+                                        errorMessage = "موجودی کالای «${prod.name}» کافی نیست (موجودی: ${prod.currentStock} ${prod.unit}، درخواست: ${item.quantity} ${prod.unit}). طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست."
+                                        return@TextButton
+                                    }
+                                }
+                            }
+
+                            coroutineScope.launch {
+                                try {
+                                    val determinedMethod = when {
+                                        paymentDrafts.isEmpty() -> "نسیه"
+                                        paymentDrafts.size == 1 -> paymentDrafts.first().method
+                                        else -> "ترکیبی_همزمان"
+                                    }
+
+                                    val effectiveDueDate = when {
+                                        dueDateShamsi.isNotBlank() -> dueDateShamsi
+                                        paymentDrafts.any { it.method == "چک" && it.chequeDueDate.isNotBlank() } ->
+                                            paymentDrafts.first { it.method == "چک" && it.chequeDueDate.isNotBlank() }.chequeDueDate
+                                        else -> ""
+                                    }
+
+                                    val invoice = Invoice(
+                                        id = editingInvoice?.invoice?.id ?: 0L,
+                                        invoiceNumber = editingInvoice?.invoice?.invoiceNumber ?: invoiceNumber,
+                                        type = invoiceType,
+                                        customerId = selectedCustomer?.id ?: 0L,
+                                        customerName = selectedCustomer?.name ?: "مشتری متفرقه",
+                                        dateShamsi = dateShamsi,
+                                        dueDateShamsi = effectiveDueDate,
+                                        subtotal = subtotal,
+                                        discountAmount = discount,
+                                        taxAmount = taxAmount,
+                                        finalTotal = finalTotal,
+                                        paidAmount = totalPaid,
+                                        remainingBalance = remainingBalance,
+                                        paymentMethod = determinedMethod,
+                                        bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
+                                        status = "قطعی",
+                                        notes = notes
+                                    )
+
+                                    val paymentsToSave = paymentDrafts.map { draft ->
+                                        val isSaleInvoice = invoice.type == "فروش"
+                                        val chequeBookPart = if (!isSaleInvoice && draft.chequeBookId != null) " | دسته‌چک: ${draft.chequeBookId}" else ""
+                                        InvoicePayment(
+                                            invoiceId = 0L,
+                                            invoiceNumber = invoice.invoiceNumber,
+                                            method = draft.method,
+                                            amount = draft.amount,
+                                            bankAccountId = draft.bankAccountId,
+                                            bankAccountTitle = if (draft.method == "چک") draft.chequeBankName.ifBlank { "بانک صادرکننده" } else draft.bankAccountTitle,
+                                            trackingNumber = draft.trackingNumber,
+                                            chequeId = draft.existingChequeId,
+                                            notes = if (draft.method == "چک") {
+                                                "بانک: ${draft.chequeBankName} | صادرکننده: ${draft.chequeDrawerName} | سررسید: ${draft.chequeDueDate}$chequeBookPart | توضیحات: ${draft.notes}".trim()
+                                            } else {
+                                                draft.notes
+                                            }
+                                        )
+                                    }
+
+                                    val savedInvoiceId = viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
+                                    viewModel.recordAuditEvent(if (invoice.id == 0L) "ثبت فاکتور" else "ویرایش فاکتور", "فاکتور", savedInvoiceId, "${invoice.type} شماره ${invoice.invoiceNumber} ثبت شد")
+                                    onClose()
+                                } catch (e: Exception) {
+                                    errorMessage = e.message ?: "خطا در ثبت فاکتور"
+                                }
+                            }
+                        },
+                        modifier = Modifier.testTag("save_invoice_button")
+                    ) {
+                        Text("ثبت قطعی", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            )
+        }
+    ) { paddingValues ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .padding(horizontal = 16.dp)
+                .imePadding(),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+        ) {
+            // Error banner if any
+            if (errorMessage != null) {
+                item {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.15f)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Error, contentDescription = null, tint = RoseExpense)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(errorMessage!!, color = RoseExpense, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
+            // 1. Invoice Type Selector & Numbers
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = invoiceType == "فروش",
+                        enabled = editingInvoice == null,
+                        onClick = { invoiceType = "فروش" },
+                        label = { Text("فاکتور فروش") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = invoiceType == "خرید",
+                        enabled = editingInvoice == null,
+                        onClick = { invoiceType = "خرید" },
+                        label = { Text("فاکتور خرید") },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = invoiceNumber,
+                        onValueChange = { if (editingInvoice == null) invoiceNumber = it },
+                        readOnly = editingInvoice != null,
+                        label = { Text("شماره فاکتور") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = dateShamsi,
+                        onValueChange = { dateShamsi = it },
+                        label = { Text("تاریخ شمسی") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                }
+            }
+
+            // 2. Customer / Supplier Selection
+            item {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { customerSearchQuery = ""; showCustomerPicker = true },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            val partyTitle = if (invoiceType == "فروش") "مشتری (خریدار)" else "تأمین‌کننده (فروشنده)"
+                            Text(
+                                text = partyTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = selectedCustomer?.name ?: "برای انتخاب طرف حساب کلیک کنید...",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = if (selectedCustomer != null) FontWeight.Bold else FontWeight.Normal,
+                                color = if (selectedCustomer != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            if (selectedCustomer != null && selectedCustomer!!.phone.isNotBlank()) {
+                                Text(
+                                    text = "تلفن: ${selectedCustomer!!.phone}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(Icons.Default.PersonSearch, contentDescription = "Select Party")
+                    }
+                }
+            }
+
+            // 3. Invoice Items Header & Add Button
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "اقلام فاکتور (${PersianDateHelper.toPersianDigits(invoiceItems.size.toString())} ردیف)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Button(
+                        onClick = { showAddProductDialog = true },
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.testTag("add_item_to_invoice_button")
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("افزودن کالا/خدمت", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            // List of added items
+            if (invoiceItems.isEmpty()) {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "هیچ کالایی اضافه نشده است. دکمه «افزودن کالا/خدمت» را بزنید.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            } else {
+                itemsIndexed(invoiceItems) { index, item ->
+                    val linkedProduct = products.find { it.id == item.productId }
+                    val isShortage = invoiceType == "فروش" && linkedProduct != null && !linkedProduct.isService && item.quantity > linkedProduct.currentStock
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(10.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isShortage) RoseExpense.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${PersianDateHelper.toPersianDigits((index + 1).toString())}. ${item.productName}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = "${CurrencyFormatter.formatQuantity(item.quantity, item.unit)} × ${CurrencyFormatter.formatAmount(item.unitPrice, currency)}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (isShortage) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "⚠️ هشدار: کسری موجودی انبار (موجودی فعلی: ${linkedProduct?.currentStock} ${linkedProduct?.unit})",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = RoseExpense,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                if (item.discount > 0) {
+                                    Text(
+                                        text = "تخفیف ردیف: ${CurrencyFormatter.formatAmount(item.discount, currency)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = RoseExpense
+                                    )
+                                }
+                            }
+
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = CurrencyFormatter.formatAmount(item.totalPrice, currency),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                IconButton(onClick = { invoiceItems.removeAt(index) }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 4. Discounts, Taxes & Financial Summary Card
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            text = "محاسبات مالی و تخفیف",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Discount & Tax inputs
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = discountInput,
+                                onValueChange = { discountInput = CurrencyFormatter.formatInput(it) },
+                                label = { Text("تخفیف کل ($currency)") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = isTaxEnabled,
+                                        onCheckedChange = { isTaxEnabled = it }
+                                    )
+                                    Text("مالیات ارزش افزوده", style = MaterialTheme.typography.labelMedium)
+                                }
+                                if (isTaxEnabled) {
+                                    OutlinedTextField(
+                                        value = taxPercentInput,
+                                        onValueChange = { taxPercentInput = it },
+                                        label = { Text("درصد مالیات %") },
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                        singleLine = true
+                                    )
+                                }
+                            }
+                        }
+
+                        Divider(modifier = Modifier.padding(vertical = 12.dp))
+
+                        // Summary lines
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("جمع اقلام:", style = MaterialTheme.typography.bodyMedium)
+                            Text(CurrencyFormatter.formatAmount(subtotal, currency), style = MaterialTheme.typography.bodyMedium)
+                        }
+
+                        if (discount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("تخفیف کلی:", style = MaterialTheme.typography.bodyMedium, color = RoseExpense)
+                                Text("- " + CurrencyFormatter.formatAmount(discount, currency), style = MaterialTheme.typography.bodyMedium, color = RoseExpense)
+                            }
+                        }
+
+                        if (taxAmount > 0) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("مالیات:", style = MaterialTheme.typography.bodyMedium)
+                                Text("+ " + CurrencyFormatter.formatAmount(taxAmount, currency), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                "مبلغ نهایی قابل پرداخت:",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                CurrencyFormatter.formatAmount(finalTotal, currency),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 5. Multi-Payment Details Card (Simultaneous Payment Methods: Cash, POS, Transfer, Cheque)
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        val isSale = invoiceType == "فروش"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = if (isSale) "روش‌های دریافت وجه و تسویه (همزمان)" else "روش‌های پرداخت وجه و تسویه فاکتور (همزمان)",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = if (isSale) "ثبت همزمان نقد، پوز، حواله و چک صیادی دریافتی" else "ثبت همزمان نقد، پوز، حواله و چک صیادی صادره/پرداختی",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Button(
+                                onClick = { showAddPaymentDialog = true },
+                                shape = RoundedCornerShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(if (isSale) "افزودن دریافت +" else "افزودن پرداخت +", fontSize = 12.sp)
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Added Payments List
+                        if (paymentDrafts.isEmpty()) {
+                            Card(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isSale) "هیچ دریافتی ثبت نشده است. کل مبلغ فاکتور به صورت نسیه ثبت خواهد شد."
+                                        else "هیچ پرداختی ثبت نشده است. کل فاکتور خرید به صورت بستانکاری تأمین‌کننده منظور خواهد شد.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                paymentDrafts.forEachIndexed { index, draft ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(8.dp),
+                                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.weight(1f),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                val (icon, color) = when (draft.method) {
+                                                    "نقدی" -> Pair(Icons.Default.Money, EmeraldSuccess)
+                                                    "کارتخوان" -> Pair(Icons.Default.CreditCard, MaterialTheme.colorScheme.primary)
+                                                    "حواله_بانکی" -> Pair(Icons.Default.AccountBalance, NavyLight)
+                                                    "چک" -> Pair(Icons.Default.ReceiptLong, Color(0xFFD97706))
+                                                    else -> Pair(Icons.Default.Payments, EmeraldSuccess)
+                                                }
+                                                Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Column {
+                                                    val methodTitle = when (draft.method) {
+                                                        "نقدی" -> if (isSale) "دریافت نقدی" else "پرداخت نقدی"
+                                                        "کارتخوان" -> "کارتخوان (${draft.bankAccountTitle})"
+                                                        "حواله_بانکی" -> "حواله / انتقال بانکی (${draft.bankAccountTitle})"
+                                                        "چک" -> if (isSale) "چک صیادی دریافتی (${draft.chequeBankName})" else "چک صیادی صادره/پرداختی (${draft.chequeBankName})"
+                                                        else -> draft.method
+                                                    }
+                                                    Text(methodTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
+
+                                                    val subInfo = when (draft.method) {
+                                                        "چک" -> "سررسید: ${draft.chequeDueDate} | صیادی: ${draft.trackingNumber} | طرف حساب: ${draft.chequeDrawerName}"
+                                                        "کارتخوان", "حواله_بانکی" -> if (draft.trackingNumber.isNotBlank()) "پیگیری: ${draft.trackingNumber}" else ""
+                                                        else -> draft.notes
+                                                    }
+                                                    if (subInfo.isNotBlank()) {
+                                                        Text(subInfo, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                }
+                                            }
+
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Text(
+                                                    text = CurrencyFormatter.formatAmount(draft.amount, currency),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = EmeraldSuccess
+                                                )
+                                                IconButton(onClick = { paymentDrafts.removeAt(index) }) {
+                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Quick fill buttons
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (remainingBalance > 0) {
+                                        val defaultAcc = accounts.firstOrNull { it.type == "صندوق" } ?: accounts.firstOrNull()
+                                        paymentDrafts.add(
+                                            InvoicePaymentDraft(
+                                                method = "نقدی",
+                                                amount = remainingBalance,
+                                                bankAccountId = defaultAcc?.id,
+                                                bankAccountTitle = defaultAcc?.title ?: "صندوق نقدی"
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (isSale) "تسویه نقد" else "پرداخت نقد", fontSize = 11.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (remainingBalance > 0) {
+                                        val posAcc = accounts.firstOrNull { it.type in listOf("کارتخوان", "بانک") } ?: accounts.firstOrNull()
+                                        paymentDrafts.add(
+                                            InvoicePaymentDraft(
+                                                method = "کارتخوان",
+                                                amount = remainingBalance,
+                                                bankAccountId = posAcc?.id,
+                                                bankAccountTitle = posAcc?.title ?: "کارتخوان",
+                                                trackingNumber = "POS-${System.currentTimeMillis() % 100000}"
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (isSale) "تسویه پوز" else "پرداخت پوز", fontSize = 11.sp)
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    if (remainingBalance > 0) {
+                                        val bankAcc = accounts.firstOrNull { it.type == "بانک" } ?: accounts.firstOrNull()
+                                        paymentDrafts.add(
+                                            InvoicePaymentDraft(
+                                                method = "حواله_بانکی",
+                                                amount = remainingBalance,
+                                                bankAccountId = bankAcc?.id,
+                                                bankAccountTitle = bankAcc?.title ?: "بانک",
+                                                trackingNumber = "TRF-${System.currentTimeMillis() % 100000}"
+                                            )
+                                        )
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                            ) {
+                                Text(if (isSale) "تسویه حواله" else "پرداخت حواله", fontSize = 11.sp)
+                            }
+
+                            if (paymentDrafts.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { paymentDrafts.clear() },
+                                    modifier = Modifier.weight(0.9f),
+                                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
+                                ) {
+                                    Text("نسیه کامل", fontSize = 11.sp, color = RoseExpense)
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Divider()
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Summary: Total paid and remaining balance
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(if (isSale) "مجموع دریافتی‌های همزمان:" else "مجموع پرداختی‌های همزمان:", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                CurrencyFormatter.formatAmount(totalPaid, currency),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = EmeraldSuccess
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(if (isSale) "مانده طلب / نسیه:" else "مانده بدهی به تأمین‌کننده:", style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                CurrencyFormatter.formatAmount(remainingBalance, currency),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (remainingBalance > 0) RoseExpense else EmeraldSuccess
+                            )
+                        }
+
+                        if (totalPaid > finalTotal) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.12f)),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Text(
+                                    text = "توجه: مجموع پرداخت‌ها/دریافت‌ها بیشتر از مبلغ فاکتور است (${CurrencyFormatter.formatAmount(totalPaid - finalTotal, currency)} مازاد).",
+                                    color = RoseExpense,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.padding(8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 6. Notes
+            item {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("توضیحات و شرایط فاکتور") },
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 3
+                )
+            }
+        }
+    }
+
+    // Customer Selection Dialog
+    if (showCustomerPicker) {
+        val filteredCustomers = remember(customers, customerSearchQuery, invoiceType) {
+            // Normalize Persian/Arabic characters and zero-width non-joiners used by older records.
+            fun normalizeFa(value: String): String = value
+                .replace('ي', 'ی')
+                .replace('ك', 'ک')
+                .replace("\u200c", "")
+                .replace(" ", "")
+                .trim()
+
+            val query = normalizeFa(customerSearchQuery)
+            customers.filter { customer ->
+                val type = normalizeFa(customer.type)
+                val roleMatches = if (invoiceType == "فروش") {
+                    type in setOf("مشتری", "هردو", "مشتریوتأمینکننده")
+                } else {
+                    // Purchase invoices must also find counterparties created in older versions
+                    // as customers rather than suppliers.
+                    true
+                }
+                val searchMatches = query.isBlank() ||
+                    normalizeFa(customer.name).contains(query) ||
+                    normalizeFa(customer.phone).contains(query) ||
+                    normalizeFa(customer.code).contains(query)
+                roleMatches && searchMatches
+            }.sortedWith(
+                compareBy<Customer> {
+                    if (invoiceType == "خرید" &&
+                        normalizeFa(it.type) in setOf("تأمینکننده", "تامینکننده", "تأمینکنده")) 0 else 1
+                }.thenBy { it.name }
+            )
+        }
+
+        AlertDialog(
+            onDismissRequest = { showCustomerPicker = false },
+            title = { Text(if (invoiceType == "فروش") "انتخاب مشتری" else "انتخاب تأمین‌کننده یا طرف حساب") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = customerSearchQuery,
+                        onValueChange = { customerSearchQuery = it },
+                        placeholder = { Text("جستجوی نام یا تلفن...") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 280.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(filteredCustomers.size) { idx ->
+                            val c = filteredCustomers[idx]
+                            Card(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedCustomer = c
+                                        showCustomerPicker = false
+                                    },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(c.name, fontWeight = FontWeight.Bold)
+                                        if (c.phone.isNotBlank()) {
+                                            Text(c.phone, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (invoiceType == "خرید") {
+                                            Text(
+                                                "نوع ثبت‌شده: ${c.type}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                    if (c.currentBalance != 0L) {
+                                        Text(
+                                            text = if (c.currentBalance > 0) "بدهکار" else "بستانکار",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (c.currentBalance > 0) RoseExpense else EmeraldSuccess
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showCustomerPicker = false
+                    viewModel.openCustomerDialog(Customer(type = if (invoiceType == "فروش") "مشتری" else "تأمین‌کننده"))
+                }) {
+                    Text("+ تعریف طرف حساب جدید")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCustomerPicker = false }) {
+                    Text("بستن")
+                }
+            }
+        )
+    }
+
+    // Add Product Item Dialog
+    if (showAddProductDialog) {
+        var selectedProduct by remember { mutableStateOf<Product?>(null) }
+        var productSearch by remember { mutableStateOf("") }
+        var quantityInput by remember { mutableStateOf("1") }
+        var unitPriceInput by remember { mutableStateOf(CurrencyFormatter.formatInput("0")) }
+        var discountItemInput by remember { mutableStateOf(CurrencyFormatter.formatInput("0")) }
+
+        val filteredProducts = remember(products, productSearch) {
+            products.filter {
+                productSearch.isBlank() || it.name.contains(productSearch, ignoreCase = true) || it.code.contains(productSearch)
+            }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddProductDialog = false },
+            title = { Text("افزودن کالا یا خدمت به فاکتور") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    if (selectedProduct == null) {
+                        OutlinedTextField(
+                            value = productSearch,
+                            onValueChange = { productSearch = it },
+                            placeholder = { Text("جستجوی نام کالا یا کد...") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 240.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(filteredProducts.size) { idx ->
+                                val p = filteredProducts[idx]
+                                Card(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            selectedProduct = p
+                                            unitPriceInput = CurrencyFormatter.formatInput(if (invoiceType == "فروش") p.salePrice.toString() else p.purchasePrice.toString())
+                                        },
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(10.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column {
+                                            Text(p.name, fontWeight = FontWeight.Bold)
+                                            val priceLabel = if (invoiceType == "فروش") "فروش: ${CurrencyFormatter.formatAmount(p.salePrice, currency)}" else "خرید: ${CurrencyFormatter.formatAmount(p.purchasePrice, currency)}"
+                                            Text(priceLabel, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        if (!p.isService) {
+                                            Text(
+                                                "موجودی: ${CurrencyFormatter.formatQuantity(p.currentStock, p.unit)}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (p.isLowStock) RoseExpense else EmeraldSuccess
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        // Product configured, edit qty and price
+                        Text(
+                            text = "کالای انتخابی: ${selectedProduct!!.name}",
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = quantityInput,
+                                onValueChange = { quantityInput = it },
+                                label = { Text("تعداد (${selectedProduct!!.unit})") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = unitPriceInput,
+                                onValueChange = { unitPriceInput = CurrencyFormatter.formatInput(it) },
+                                label = { Text("قیمت واحد") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.weight(1.2f),
+                                singleLine = true
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = discountItemInput,
+                            onValueChange = { discountItemInput = CurrencyFormatter.formatInput(it) },
+                            label = { Text("تخفیف این ردیف ($currency)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
+                        val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
+                        val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
+                        val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+
+                        val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
+                        val preventNegative = settings?.preventNegativeStock ?: false
+
+                        if (isStockInsufficient) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.12f)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Warning, contentDescription = null, tint = RoseExpense, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (preventNegative) {
+                                            "⚠️ کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است. طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست!"
+                                        } else {
+                                            "⚠️ هشدار کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است و کمتر از مقدار درخواستی (${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)}) می‌باشد!"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = RoseExpense,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
+
+                        Text(
+                            text = "جمع این ردیف: ${CurrencyFormatter.formatAmount(rowTotal, currency)}",
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleMedium
+                        )
+
+                        TextButton(onClick = { selectedProduct = null }) {
+                            Text("انتخاب کالای دیگر")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (selectedProduct != null) {
+                    val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
+                    val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
+                    val preventNegative = settings?.preventNegativeStock ?: false
+                    val canAdd = !(preventNegative && isStockInsufficient)
+
+                    Button(
+                        onClick = {
+                            if (!canAdd) return@Button
+                            val prod = selectedProduct!!
+                            val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
+                            val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
+                            val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+
+                            invoiceItems.add(
+                                InvoiceItem(
+                                    productId = prod.id,
+                                    productName = prod.name,
+                                    unit = prod.unit,
+                                    quantity = qty,
+                                    unitPrice = prc,
+                                    discount = disc,
+                                    totalPrice = rowTotal
+                                )
+                            )
+                            showAddProductDialog = false
+                        },
+                        enabled = canAdd
+                    ) {
+                        Text(if (canAdd) "افزودن به فاکتور" else "عدم موجودی کافی")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProductDialog = false }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Multi-Payment Dialog (Cash, POS, Transfer, Cheque)
+    if (showAddPaymentDialog) {
+        val isSale = invoiceType == "فروش"
+        var paymentMethodChoice by remember { mutableStateOf("نقدی") }
+        var paymentAmountInput by remember { mutableStateOf(CurrencyFormatter.formatInput(remainingBalance.toString())) }
+        var selectedBankAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+        var trackingInput by remember { mutableStateOf("") }
+        var notesInput by remember { mutableStateOf("") }
+
+        // Cheque specific fields
+        var chequeNumberInput by remember { mutableStateOf("") }
+        var chequeBankNameInput by remember { mutableStateOf("") }
+        var chequeDrawerNameInput by remember {
+            mutableStateOf(if (isSale) (selectedCustomer?.name ?: "") else (settings?.ownerName ?: "مدیریت"))
+        }
+        var chequeDueDateInput by remember { mutableStateOf(dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
+        var selectedChequeBookId by remember { mutableStateOf<Long?>(null) }
+        val selectableBooks = remember(chequeBooks) {
+            chequeBooks.filter { it.isActive && it.usedLeaves < it.totalLeaves }
+        }
+
+        AlertDialog(
+            onDismissRequest = { showAddPaymentDialog = false },
+            title = { Text(if (isSale) "افزودن روش دریافت وجه (همزمان)" else "افزودن روش پرداخت وجه فاکتور (همزمان)") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .imePadding()
+                ) {
+                    Text(if (isSale) "روش دریافت:" else "روش پرداخت:", style = MaterialTheme.typography.labelMedium)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک").forEach { m ->
+                            val label = when (m) {
+                                "نقدی" -> "نقد"
+                                "کارتخوان" -> "پوز"
+                                "حواله_بانکی" -> "حواله"
+                                "چک" -> if (isSale) "چک دریافتی" else "چک صادره"
+                                else -> m
+                            }
+                            FilterChip(
+                                selected = paymentMethodChoice == m,
+                                onClick = {
+                                    paymentMethodChoice = m
+                                    if (m == "کارتخوان" && trackingInput.isBlank()) {
+                                        trackingInput = "POS-${System.currentTimeMillis() % 100000}"
+                                    }
+                                },
+                                label = { Text(label, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = paymentAmountInput,
+                        onValueChange = { paymentAmountInput = CurrencyFormatter.formatInput(it) },
+                        label = { Text(if (isSale) "مبلغ دریافتی ($currency)" else "مبلغ پرداختی ($currency)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+
+                    when (paymentMethodChoice) {
+                        "نقدی" -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(if (isSale) "صندوق / حساب واریز نقدی:" else "صندوق / حساب پرداخت نقدی:", style = MaterialTheme.typography.labelSmall)
+                            accounts.forEach { acc ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedBankAccountId = acc.id }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectedBankAccountId == acc.id,
+                                        onClick = { selectedBankAccountId = acc.id }
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val bankDetail = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                                    Text("${acc.title}$bankDetail • موجودی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        "کارتخوان" -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(if (isSale) "دستگاه کارتخوان متصل به حساب:" else "کارتخوان / کارت پرداخت:", style = MaterialTheme.typography.labelSmall)
+                            accounts.forEach { acc ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedBankAccountId = acc.id }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectedBankAccountId == acc.id,
+                                        onClick = { selectedBankAccountId = acc.id }
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val bankDetail = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                                    Text("${acc.title}$bankDetail • موجودی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = trackingInput,
+                                onValueChange = { trackingInput = it },
+                                label = { Text("شماره ارجاع / پیگیری پوز") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                        }
+                        "حواله_بانکی" -> {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(if (isSale) "حساب بانکی مقصد (دریافت):" else "حساب بانکی مبدأ (پرداخت):", style = MaterialTheme.typography.labelSmall)
+                            accounts.forEach { acc ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedBankAccountId = acc.id }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectedBankAccountId == acc.id,
+                                        onClick = { selectedBankAccountId = acc.id }
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val bankDetail = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                                    Text("${acc.title}$bankDetail • موجودی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = trackingInput,
+                                onValueChange = { trackingInput = it },
+                                label = { Text("شماره پیگیری فیش / انتقال") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                        }
+                        "چک" -> {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            if (!isSale && selectableBooks.isNotEmpty()) {
+                                Text("صدور از دسته‌چک (اختیاری):", style = MaterialTheme.typography.labelSmall)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    FilterChip(
+                                        selected = selectedChequeBookId == null,
+                                        onClick = { selectedChequeBookId = null },
+                                        label = { Text("ثبت آزاد", fontSize = 11.sp) }
+                                    )
+                                    selectableBooks.forEach { book ->
+                                        FilterChip(
+                                            selected = selectedChequeBookId == book.id,
+                                            onClick = {
+                                                selectedChequeBookId = book.id
+                                                if (chequeBankNameInput.isBlank()) chequeBankNameInput = book.bankTitle
+                                                if (chequeNumberInput.isBlank()) {
+                                                    chequeNumberInput = (book.startNumber + book.usedLeaves)
+                                                        .coerceAtMost(book.endNumber)
+                                                        .toString()
+                                                }
+                                                if (book.bankAccountId != null) {
+                                                    selectedBankAccountId = book.bankAccountId
+                                                }
+                                            },
+                                            label = {
+                                                Text(
+                                                    "${book.bankTitle} (${PersianDateHelper.toPersianDigits(book.remainingLeaves.toString())} برگ)",
+                                                    fontSize = 11.sp
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(6.dp))
+                            }
+                            OutlinedTextField(
+                                value = chequeNumberInput,
+                                onValueChange = { chequeNumberInput = it },
+                                label = { Text(if (isSale) "شماره چک صیادی مشتری *" else "شماره چک صیادی دسته‌چک ما *") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = chequeBankNameInput,
+                                onValueChange = { chequeBankNameInput = it },
+                                label = { Text(if (isSale) "نام بانک صادرکننده مشتری (صادرات، ملت...) *" else "نام بانک دسته‌چک ما (ملت، ملی...) *") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = chequeDrawerNameInput,
+                                onValueChange = { chequeDrawerNameInput = it },
+                                label = { Text(if (isSale) "نام صاحب یا صادرکننده چک" else "نام امضاکننده / صاحب حساب") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            OutlinedTextField(
+                                value = chequeDueDateInput,
+                                onValueChange = { chequeDueDateInput = it },
+                                label = { Text("تاریخ سررسید شمسی (مثلاً ۱۴۰۳/۱۰/۲۰) *") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                if (isSale) "پس از وصول، وجه به کدام حساب واریز شود؟" else "چک از کدام حساب بانکی ما صادر می‌شود؟",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            accounts.forEach { acc ->
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { selectedBankAccountId = acc.id }
+                                        .padding(vertical = 3.dp)
+                                ) {
+                                    RadioButton(
+                                        selected = selectedBankAccountId == acc.id,
+                                        onClick = { selectedBankAccountId = acc.id }
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    val bankDetail = if (acc.bankName.isNotBlank()) " (${acc.bankName})" else ""
+                                    Text("${acc.title}$bankDetail", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = notesInput,
+                        onValueChange = { notesInput = it },
+                        label = { Text("توضیحات (اختیاری)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amount = CurrencyFormatter.parseLongInput(paymentAmountInput) ?: 0L
+                        if (amount <= 0) return@Button
+
+                        val trackingVal = if (paymentMethodChoice == "چک") chequeNumberInput.trim() else trackingInput.trim()
+                        // Prevent duplicate tracking / cheque number within the invoice payments
+                        if (trackingVal.isNotBlank() && paymentDrafts.any { it.method == paymentMethodChoice && it.trackingNumber == trackingVal }) {
+                            errorMessage = "یک پرداخت دیگر با همین شماره پیگیری یا چک در این فاکتور ثبت شده است."
+                            return@Button
+                        }
+
+                        val targetAcc = accounts.find { it.id == selectedBankAccountId } ?: accounts.firstOrNull()
+
+                        paymentDrafts.add(
+                            InvoicePaymentDraft(
+                                method = paymentMethodChoice,
+                                amount = amount,
+                                bankAccountId = targetAcc?.id,
+                                bankAccountTitle = if (paymentMethodChoice == "چک") chequeBankNameInput.ifBlank { targetAcc?.bankName ?: "بانک" } else (targetAcc?.title ?: ""),
+                                trackingNumber = trackingVal,
+                                chequeBankName = chequeBankNameInput.trim().ifBlank { targetAcc?.bankName ?: "بانک" },
+                                chequeDrawerName = chequeDrawerNameInput.trim().ifBlank {
+                                    if (isSale) (selectedCustomer?.name ?: "مشتری") else (settings?.ownerName ?: "مدیریت")
+                                },
+                                chequeDueDate = chequeDueDateInput.trim().ifBlank { PersianDateHelper.getTodayPersianString() },
+                                chequeBookId = if (paymentMethodChoice == "چک" && !isSale) selectedChequeBookId else null,
+                                notes = notesInput.trim()
+                            )
+                        )
+                        showAddPaymentDialog = false
+                    }
+                ) {
+                    Text("ثبت در فاکتور")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddPaymentDialog = false }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+}
+
+private fun extractChequeNoteValue(notes: String, label: String): String {
+    val escapedLabel = Regex.escape(label)
+    return Regex("$escapedLabel\\s*:\\s*([^|]+)")
+        .find(notes)
+        ?.groupValues
+        ?.getOrNull(1)
+        ?.trim()
+        .orEmpty()
+}
+
+data class InvoicePaymentDraft(
+    val id: Long = System.currentTimeMillis() + (0..1000).random(),
+    var method: String,
+    var amount: Long,
+    var bankAccountId: Long? = null,
+    var bankAccountTitle: String = "",
+    var trackingNumber: String = "",
+    var chequeBankName: String = "",
+    var chequeDrawerName: String = "",
+    var chequeDueDate: String = "",
+    var chequeBookId: Long? = null,
+    var existingChequeId: Long? = null,
+    var notes: String = ""
+)

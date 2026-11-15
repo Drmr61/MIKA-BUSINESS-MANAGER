@@ -1,0 +1,223 @@
+package com.example.data.local
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+
+data class InvoiceWithItems(
+    val invoice: Invoice,
+    val items: List<InvoiceItem>,
+    val payments: List<InvoicePayment> = emptyList()
+)
+
+@Dao
+interface InvoiceDao {
+    @Query("SELECT * FROM invoices ORDER BY timestamp DESC")
+    fun getAllInvoices(): Flow<List<Invoice>>
+
+    @Query("SELECT * FROM invoices ORDER BY id ASC")
+    suspend fun getAllInvoicesDirect(): List<Invoice>
+
+    @Query("SELECT * FROM invoices WHERE id = :id")
+    fun getInvoiceById(id: Long): Flow<Invoice?>
+
+    @Query("SELECT * FROM invoices WHERE id = :id")
+    suspend fun getInvoiceByIdDirect(id: Long): Invoice?
+
+    @Query("SELECT * FROM invoices WHERE invoiceNumber = :invoiceNumber LIMIT 1")
+    suspend fun getInvoiceByNumberDirect(invoiceNumber: String): Invoice?
+
+    @Query("SELECT * FROM invoices WHERE type = :type ORDER BY timestamp DESC")
+    fun getInvoicesByType(type: String): Flow<List<Invoice>>
+
+    @Query("SELECT * FROM invoices WHERE customerId = :customerId ORDER BY timestamp DESC")
+    fun getInvoicesByCustomer(customerId: Long): Flow<List<Invoice>>
+
+    @Query("SELECT * FROM invoices ORDER BY timestamp DESC LIMIT :limit")
+    fun getRecentInvoices(limit: Int = 10): Flow<List<Invoice>>
+
+    @Query("SELECT * FROM invoices WHERE remainingBalance > 0 AND status = 'قطعی' ORDER BY timestamp DESC")
+    fun getUnpaidInvoices(): Flow<List<Invoice>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoice(invoice: Invoice): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoices(invoices: List<Invoice>)
+
+    @Update
+    suspend fun updateInvoice(invoice: Invoice)
+
+    @Delete
+    suspend fun deleteInvoice(invoice: Invoice)
+
+    // Items
+    @Query("SELECT * FROM invoice_items ORDER BY id ASC")
+    suspend fun getAllInvoiceItemsDirect(): List<InvoiceItem>
+
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    fun getItemsForInvoice(invoiceId: Long): Flow<List<InvoiceItem>>
+
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoiceItems(items: List<InvoiceItem>)
+
+    @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
+    suspend fun deleteItemsForInvoice(invoiceId: Long)
+
+    // Multi Payments
+    @Query("SELECT * FROM invoice_payments ORDER BY id ASC")
+    fun getAllInvoicePayments(): Flow<List<InvoicePayment>>
+
+    @Query("SELECT * FROM invoice_payments ORDER BY id ASC")
+    suspend fun getAllInvoicePaymentsDirect(): List<InvoicePayment>
+
+    @Query("SELECT * FROM invoice_payments WHERE invoiceId = :invoiceId")
+    fun getPaymentsForInvoice(invoiceId: Long): Flow<List<InvoicePayment>>
+
+    @Query("SELECT * FROM invoice_payments WHERE invoiceId = :invoiceId")
+    suspend fun getPaymentsForInvoiceDirect(invoiceId: Long): List<InvoicePayment>
+
+    @Query("SELECT * FROM invoice_payments WHERE id = :id")
+    suspend fun getPaymentByIdDirect(id: Long): InvoicePayment?
+
+    @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId LIMIT 1")
+    suspend fun getPaymentByChequeIdDirect(chequeId: Long): InvoicePayment?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoicePayment(payment: InvoicePayment): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertInvoicePayments(payments: List<InvoicePayment>): List<Long>
+
+    @Update
+    suspend fun updatePayment(payment: InvoicePayment)
+
+    @Delete
+    suspend fun deletePayment(payment: InvoicePayment)
+
+    @Query("DELETE FROM invoice_payments WHERE invoiceId = :invoiceId")
+    suspend fun deletePaymentsForInvoice(invoiceId: Long)
+
+    @Query("UPDATE invoices SET paidAmount = :paidAmount, remainingBalance = :remainingBalance WHERE id = :id")
+    suspend fun updateInvoiceFinancials(id: Long, paidAmount: Long, remainingBalance: Long)
+
+    @Query("SELECT COUNT(*) FROM invoices WHERE type = :type")
+    suspend fun getInvoiceCountByType(type: String): Int
+}
+
+@Dao
+interface StockDao {
+    @Query("SELECT * FROM stock_movements ORDER BY timestamp DESC")
+    fun getAllMovements(): Flow<List<StockMovement>>
+
+    @Query("SELECT * FROM stock_movements ORDER BY id ASC")
+    suspend fun getAllMovementsDirect(): List<StockMovement>
+
+    @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY timestamp DESC")
+    fun getMovementsForProduct(productId: Long): Flow<List<StockMovement>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMovement(movement: StockMovement): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertMovements(movements: List<StockMovement>)
+
+    @Query("DELETE FROM stock_movements WHERE referenceInvoiceNumber = :invoiceNumber")
+    suspend fun deleteMovementsForInvoice(invoiceNumber: String)
+}
+
+@Dao
+interface TransactionDao {
+    @Query("SELECT * FROM financial_transactions ORDER BY timestamp DESC")
+    fun getAllTransactions(): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT * FROM financial_transactions ORDER BY id ASC")
+    suspend fun getAllTransactionsDirect(): List<FinancialTransaction>
+
+    @Query("SELECT * FROM financial_transactions ORDER BY timestamp DESC LIMIT :limit")
+    fun getRecentTransactions(limit: Int = 10): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT * FROM financial_transactions WHERE customerId = :customerId ORDER BY timestamp DESC")
+    fun getTransactionsForCustomer(customerId: Long): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    fun getTransactionsForAccount(bankAccountId: Long): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    suspend fun getTransactionsForAccountDirect(bankAccountId: Long): List<FinancialTransaction>
+
+    @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
+    fun getTransactionsForInvoice(invoiceNumber: String): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
+    suspend fun getTransactionsForInvoiceDirect(invoiceNumber: String): List<FinancialTransaction>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransaction(transaction: FinancialTransaction): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertTransactions(transactions: List<FinancialTransaction>)
+
+    @Delete
+    suspend fun deleteTransaction(transaction: FinancialTransaction)
+
+    @Query("DELETE FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber")
+    suspend fun deleteTransactionsForInvoice(invoiceNumber: String)
+}
+
+@Dao
+interface AccountAndSettingsDao {
+    @Query("SELECT * FROM bank_accounts ORDER BY id ASC")
+    fun getAllAccounts(): Flow<List<BankAccount>>
+
+    @Query("SELECT * FROM bank_accounts ORDER BY id ASC")
+    suspend fun getAllAccountsDirect(): List<BankAccount>
+
+    @Query("SELECT * FROM bank_accounts WHERE isActive = 1 ORDER BY id ASC")
+    fun getActiveAccounts(): Flow<List<BankAccount>>
+
+    @Query("SELECT * FROM bank_accounts WHERE isActive = 1 ORDER BY id ASC")
+    suspend fun getActiveAccountsDirect(): List<BankAccount>
+
+    @Query("SELECT * FROM bank_accounts WHERE id = :id")
+    fun getAccountById(id: Long): Flow<BankAccount?>
+
+    @Query("SELECT * FROM bank_accounts WHERE id = :id")
+    suspend fun getAccountByIdDirect(id: Long): BankAccount?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAccount(account: BankAccount): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAccounts(accounts: List<BankAccount>)
+
+    @Update
+    suspend fun updateAccount(account: BankAccount)
+
+    @Delete
+    suspend fun deleteAccount(account: BankAccount)
+
+    @Query("UPDATE bank_accounts SET currentBalance = currentBalance + :delta WHERE id = :id")
+    suspend fun adjustAccountBalance(id: Long, delta: Long)
+
+    @Query("UPDATE bank_accounts SET isActive = :isActive WHERE id = :id")
+    suspend fun setAccountActiveStatus(id: Long, isActive: Boolean)
+
+    // Settings
+    @Query("SELECT * FROM business_settings WHERE id = 1")
+    fun getSettings(): Flow<BusinessSettings?>
+
+    @Query("SELECT * FROM business_settings WHERE id = 1")
+    suspend fun getSettingsDirect(): BusinessSettings?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdateSettings(settings: BusinessSettings)
+}
