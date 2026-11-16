@@ -58,6 +58,53 @@ object PersianDateHelper {
         return String(chars)
     }
 
+    /** Normalize Persian/Arabic/English digits to YYYY/MM/DD while typing. */
+    fun formatDateInput(input: String): String {
+        val digits = toEnglishDigits(input).filter { it in '0'..'9' }.take(8)
+        return when {
+            digits.length <= 4 -> digits
+            digits.length <= 6 -> digits.substring(0, 4) + "/" + digits.substring(4)
+            else -> digits.substring(0, 4) + "/" + digits.substring(4, 6) + "/" + digits.substring(6)
+        }
+    }
+
+    /** Strict Solar Hijri date validation, including month lengths and leap years. */
+    fun isValidPersianDate(input: String): Boolean {
+        val normalized = formatDateInput(input)
+        if (normalized.length != 10 || !Regex("^[0-9]{4}/[0-9]{2}/[0-9]{2}$").matches(normalized)) return false
+        val parts = normalized.split("/")
+        val year = parts[0].toIntOrNull() ?: return false
+        val month = parts[1].toIntOrNull() ?: return false
+        val day = parts[2].toIntOrNull() ?: return false
+        if (year !in 1..3177 || month !in 1..12 || day < 1) return false
+        val maxDay = when (month) {
+            in 1..6 -> 31
+            in 7..11 -> 30
+            else -> if (isPersianLeapYear(year)) 30 else 29
+        }
+        return day <= maxDay
+    }
+
+    private fun isPersianLeapYear(year: Int): Boolean {
+        val breaks = intArrayOf(-61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181, 1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394, 2456, 3178)
+        if (year < breaks.first() || year >= breaks.last()) return false
+        var jp = breaks[0]
+        var jump = 0
+        for (i in 1 until breaks.size) {
+            val jm = breaks[i]
+            jump = jm - jp
+            if (year < jm) break
+            jp = jm
+        }
+        var n = year - jp
+        if (jump - n < 6) n = n - jump + ((jump + 4) / 33) * 33
+        var leap = (n + 1) % 33
+        if (leap < 0) leap += 33
+        leap = (leap - 1) % 4
+        if (leap < 0) leap += 4
+        return leap == 0
+    }
+
     fun getTodayPersianDate(): PersianDate {
         return gregorianToPersian(Calendar.getInstance())
     }
