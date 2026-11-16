@@ -465,7 +465,6 @@ fun NoteEditDialog(
                         errorMessage = "عنوان یادداشت الزامی است."
                         return@Button
                     }
-                    val normalizedReminderDate = PersianDateHelper.toEnglishDigits(dueDateShamsi.trim()).replace('-', '/').replace('.', '/')
                     if (dueDateShamsi.isNotBlank() && !PersianDateHelper.isValidPersianDate(dueDateShamsi)) {
                         errorMessage = "تاریخ یادآوری را به شکل سال/ماه/روز وارد کنید."
                         return@Button
