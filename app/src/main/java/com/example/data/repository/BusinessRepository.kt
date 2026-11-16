@@ -70,7 +70,13 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteCustomer(customer: Customer) {
+    suspend fun deleteCustomer(customer: Customer) = database.withTransaction {
+        val invoiceCount = invoiceDao.countInvoicesForCustomer(customer.id)
+        val transactionCount = transactionDao.countTransactionsForCustomer(customer.id)
+        val chequeCount = chequeDao.countChequesForCustomer(customer.id)
+        require(invoiceCount == 0 && transactionCount == 0 && chequeCount == 0) {
+            "این طرف حساب دارای سابقه مالی است (فاکتور: $invoiceCount، تراکنش: $transactionCount، چک: $chequeCount) و قابل حذف نیست. برای حفظ سوابق، آن را حذف نکنید."
+        }
         customerDao.deleteCustomer(customer)
     }
 
@@ -84,7 +90,12 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteProduct(product: Product) {
+    suspend fun deleteProduct(product: Product) = database.withTransaction {
+        val invoiceItemCount = productDao.countInvoiceItemsForProduct(product.id)
+        val movementCount = stockDao.countMovementsForProduct(product.id)
+        require(invoiceItemCount == 0 && movementCount == 0) {
+            "این کالا در سوابق فاکتور یا گردش انبار استفاده شده است (ردیف فاکتور: $invoiceItemCount، گردش انبار: $movementCount) و قابل حذف نیست."
+        }
         productDao.deleteProduct(product)
     }
 
@@ -98,7 +109,13 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteAccount(account: BankAccount) {
+    suspend fun deleteAccount(account: BankAccount) = database.withTransaction {
+        val transactionCount = transactionDao.countTransactionsForAccount(account.id)
+        val paymentCount = invoiceDao.countPaymentsForAccount(account.id)
+        val chequeCount = chequeDao.countChequesForAccount(account.id)
+        require(transactionCount == 0 && paymentCount == 0 && chequeCount == 0 && account.currentBalance == 0L) {
+            "این حساب دارای سابقه یا مانده مالی است (تراکنش: $transactionCount، پرداخت فاکتور: $paymentCount، چک: $chequeCount، مانده: ${account.currentBalance}) و قابل حذف نیست. ابتدا آن را غیرفعال کنید."
+        }
         accountAndSettingsDao.deleteAccount(account)
     }
 
