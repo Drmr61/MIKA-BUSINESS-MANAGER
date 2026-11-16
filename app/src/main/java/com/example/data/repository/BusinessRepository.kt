@@ -262,6 +262,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val isPurchase = invoice.type == "خرید"
         val isReturnSale = invoice.type == "برگشت_فروش"
         val isReturnPurchase = invoice.type == "برگشت_خرید"
+        val isIncomingCash = isSale || isReturnPurchase
 
         require(invoice.paidAmount >= 0L && invoice.paidAmount <= invoice.finalTotal) {
             "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد."
@@ -322,8 +323,8 @@ class BusinessRepository(private val database: AppDatabase) {
             val balanceDelta = when {
                 isSale -> invoice.finalTotal - invoice.paidAmount // مثبت: افزایش بدهکاری مشتری (طلب ما)
                 isPurchase -> -(invoice.finalTotal - invoice.paidAmount) // منفی: بدهی ما به تأمین‌کننده
-                isReturnSale -> -invoice.finalTotal
-                isReturnPurchase -> invoice.finalTotal
+                isReturnSale -> -invoice.finalTotal + invoice.paidAmount
+                isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
             customerDao.adjustCustomerBalance(invoice.customerId, balanceDelta)
@@ -347,7 +348,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
                         transactionDao.insertTransaction(
                             FinancialTransaction(
-                                type = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده",
+                                type = when (invoice.type) { "فروش" -> "دریافت_از_مشتری"; "برگشت_خرید" -> "دریافت_از_تأمین_کننده"; "برگشت_فروش" -> "پرداخت_به_مشتری"; else -> "پرداخت_به_تأمین_کننده" },
                                 amount = payment.amount,
                                 customerId = if (invoice.customerId > 0) invoice.customerId else null,
                                 customerName = invoice.customerName,
@@ -362,7 +363,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             )
                         )
                         payment.bankAccountId?.let { accId ->
-                            val delta = if (isSale) payment.amount else -payment.amount
+                            val delta = if (isIncomingCash) payment.amount else -payment.amount
                             accountAndSettingsDao.adjustAccountBalance(accId, delta)
                         }
                     }
@@ -373,7 +374,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
                         transactionDao.insertTransaction(
                             FinancialTransaction(
-                                type = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده",
+                                type = when (invoice.type) { "فروش" -> "دریافت_از_مشتری"; "برگشت_خرید" -> "دریافت_از_تأمین_کننده"; "برگشت_فروش" -> "پرداخت_به_مشتری"; else -> "پرداخت_به_تأمین_کننده" },
                                 amount = payment.amount,
                                 customerId = if (invoice.customerId > 0) invoice.customerId else null,
                                 customerName = invoice.customerName,
@@ -389,7 +390,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             )
                         )
                         payment.bankAccountId?.let { accId ->
-                            val delta = if (isSale) payment.amount else -payment.amount
+                            val delta = if (isIncomingCash) payment.amount else -payment.amount
                             accountAndSettingsDao.adjustAccountBalance(accId, delta)
                         }
                     }
@@ -400,7 +401,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
                         transactionDao.insertTransaction(
                             FinancialTransaction(
-                                type = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده",
+                                type = when (invoice.type) { "فروش" -> "دریافت_از_مشتری"; "برگشت_خرید" -> "دریافت_از_تأمین_کننده"; "برگشت_فروش" -> "پرداخت_به_مشتری"; else -> "پرداخت_به_تأمین_کننده" },
                                 amount = payment.amount,
                                 customerId = if (invoice.customerId > 0) invoice.customerId else null,
                                 customerName = invoice.customerName,
@@ -416,7 +417,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             )
                         )
                         payment.bankAccountId?.let { accId ->
-                            val delta = if (isSale) payment.amount else -payment.amount
+                            val delta = if (isIncomingCash) payment.amount else -payment.amount
                             accountAndSettingsDao.adjustAccountBalance(accId, delta)
                         }
                     }
@@ -426,7 +427,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             // Cleared cheque was preserved in its account and status across invoice edit.
                             continue
                         }
-                        val chequeType = if (isSale) ChequeType.RECEIVABLE else ChequeType.PAYABLE
+                        val chequeType = if (isIncomingCash) ChequeType.RECEIVABLE else ChequeType.PAYABLE
                         val initialStatus = ChequeStatus.PENDING
                         val drawerFromPayment = Regex("صادرکننده\\s*:\\s*([^|]+)")
                             .find(payment.notes)
@@ -434,7 +435,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             ?.getOrNull(1)
                             ?.trim()
                             .orEmpty()
-                        val defaultDrawer = if (isSale) {
+                        val defaultDrawer = if (isIncomingCash && !isReturnPurchase) {
                             invoice.customerName.ifBlank { "مشتری" }
                         } else {
                             // In purchase invoice, the drawer is our business / owner.
@@ -444,7 +445,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         val drawer = drawerFromPayment.ifBlank { defaultDrawer }
                         val payeeCustomerName = invoice.customerName
                         val defaultBankName = payment.bankAccountTitle.ifBlank {
-                            if (isSale) "بانک صادرکننده" else "بانک جاری"
+                            if (isIncomingCash) "بانک صادرکننده" else "بانک جاری"
                         }
                         // The invoice payment form stores the cheque's own due date in a labeled
                         // note; prefer it over the invoice-wide due date.
@@ -456,7 +457,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             ?.takeIf { it.isNotBlank() }
                             ?: invoice.dueDateShamsi.ifBlank { invoice.dateShamsi }
 
-                        val chequeBookId = if (!isSale) {
+                        val chequeBookId = if (!isIncomingCash) {
                             Regex("دسته‌چک\\s*:\\s*(\\d+)")
                                 .find(PersianDateHelper.toEnglishDigits(payment.notes))
                                 ?.groupValues
@@ -480,8 +481,8 @@ class BusinessRepository(private val database: AppDatabase) {
                             depositedBankAccountId = payment.bankAccountId,
                             chequeBookId = chequeBookId,
                             notes = payment.notes.ifBlank {
-                                if (isSale) "چک دریافتی بابت فاکتور ${invoice.invoiceNumber}"
-                                else "چک پرداختی به تأمین‌کننده بابت فاکتور خرید ${invoice.invoiceNumber}"
+                                if (isIncomingCash) "چک دریافتی بابت فاکتور ${invoice.invoiceNumber}"
+                                else "چک پرداختی بابت فاکتور ${invoice.invoiceNumber}"
                             },
                             timestamp = invoice.timestamp,
                             dateShamsi = invoice.dateShamsi
@@ -500,7 +501,7 @@ class BusinessRepository(private val database: AppDatabase) {
             }
         } else if (invoice.paidAmount > 0) {
             // Fallback for single payment mode (backward compatibility)
-            val txType = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده"
+            val txType = when (invoice.type) { "فروش" -> "دریافت_از_مشتری"; "برگشت_خرید" -> "دریافت_از_تأمین_کننده"; "برگشت_فروش" -> "پرداخت_به_مشتری"; else -> "پرداخت_به_تأمین_کننده" }
             val accountTitle = invoice.bankAccountId?.let { accId ->
                 accountAndSettingsDao.getAccountByIdDirect(accId)?.title
             } ?: "صندوق نقدی"
@@ -523,7 +524,7 @@ class BusinessRepository(private val database: AppDatabase) {
             )
 
             invoice.bankAccountId?.let { accId ->
-                val accDelta = if (isSale) invoice.paidAmount else -invoice.paidAmount
+                val accDelta = if (isIncomingCash) invoice.paidAmount else -invoice.paidAmount
                 accountAndSettingsDao.adjustAccountBalance(accId, accDelta)
             }
         }
