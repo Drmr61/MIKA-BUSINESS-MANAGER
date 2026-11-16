@@ -548,6 +548,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val isPurchase = invoice.type == "خرید"
         val isReturnSale = invoice.type == "برگشت_فروش"
         val isReturnPurchase = invoice.type == "برگشت_خرید"
+        val isIncomingCash = isSale || isReturnPurchase
 
         // 1. Reverse Inventory Changes
         for (item in items) {
@@ -586,8 +587,8 @@ class BusinessRepository(private val database: AppDatabase) {
             val originalDelta = when {
                 isSale -> invoice.finalTotal - invoice.paidAmount
                 isPurchase -> -(invoice.finalTotal - invoice.paidAmount)
-                isReturnSale -> -invoice.finalTotal
-                isReturnPurchase -> invoice.finalTotal
+                isReturnSale -> -invoice.finalTotal + invoice.paidAmount
+                isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
             customerDao.adjustCustomerBalance(invoice.customerId, -originalDelta)
@@ -596,13 +597,13 @@ class BusinessRepository(private val database: AppDatabase) {
         // 3. Reverse bank/cash effects exactly once
         val payments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
         if (payments.isEmpty() && invoice.paidAmount > 0 && invoice.bankAccountId != null) {
-            val accDelta = if (isSale) -invoice.paidAmount else invoice.paidAmount
+            val accDelta = if (isIncomingCash) -invoice.paidAmount else invoice.paidAmount
             accountAndSettingsDao.adjustAccountBalance(invoice.bankAccountId, accDelta)
         }
 
         for (pay in payments) {
             if (pay.bankAccountId != null && (pay.method == "نقدی" || pay.method == "کارتخوان" || pay.method == "حواله_بانکی")) {
-                val delta = if (isSale) -pay.amount else pay.amount
+                val delta = if (isIncomingCash) -pay.amount else pay.amount
                 accountAndSettingsDao.adjustAccountBalance(pay.bankAccountId, delta)
             }
         }
@@ -1193,6 +1194,7 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         val isSale = invoice.type == "فروش"
+        val isIncomingCash = isSale || invoice.type == "برگشت_خرید"
         var linkedChequeId: Long? = payment.chequeId
 
         // پردازش بر اساس روش دریافت
@@ -1201,8 +1203,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 // دریافت چک یا صدور چک نباید به اشتباه معادل وجه نقد وصول شده بلافاصله در بانک منظور شود
                 // چک با وضعیت "در انتظار وصول" ثبت می‌شود و موجودی حساب بانکی فعلاً کسر یا اضافه نمی‌شود
                 val chequeNumber = payment.trackingNumber.ifBlank { "چک-${invoice.invoiceNumber}-${System.currentTimeMillis()}" }
-                val chequeType = if (isSale) ChequeType.RECEIVABLE else ChequeType.PAYABLE
-                val drawer = if (isSale) {
+                val chequeType = if (isIncomingCash) ChequeType.RECEIVABLE else ChequeType.PAYABLE
+                val drawer = if (isIncomingCash) {
                     invoice.customerName.ifBlank { "مشتری" }
                 } else {
                     val owner = accountAndSettingsDao.getSettingsDirect()?.ownerName
@@ -1212,7 +1214,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 val newCheque = Cheque(
                     chequeNumber = chequeNumber,
                     amount = payment.amount,
-                    bankName = payment.bankAccountTitle.ifBlank { if (isSale) "بانک صادرکننده" else "بانک جاری" },
+                    bankName = payment.bankAccountTitle.ifBlank { if (isIncomingCash) "بانک صادرکننده" else "بانک جاری" },
                     drawerName = drawer,
                     dueDateShamsi = dueDateShamsi.ifBlank { invoice.dueDateShamsi.ifBlank { paymentDateShamsi } },
                     status = ChequeStatus.PENDING,
@@ -1234,7 +1236,7 @@ class BusinessRepository(private val database: AppDatabase) {
             PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER -> {
                 // دریافت‌های نقدی، کارتخوان یا حواله بلافاصله حساب مقصد را به‌روزرسانی می‌کنند
                 payment.bankAccountId?.let { accId ->
-                    val delta = if (isSale) payment.amount else -payment.amount
+                    val delta = if (isIncomingCash) payment.amount else -payment.amount
                     accountAndSettingsDao.adjustAccountBalance(accId, delta)
                 }
 
@@ -1244,7 +1246,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
                 transactionDao.insertTransaction(
                     FinancialTransaction(
-                        type = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده",
+                        type = when (invoice.type) { "فروش" -> "دریافت_از_مشتری"; "برگشت_خرید" -> "دریافت_از_تأمین_کننده"; "برگشت_فروش" -> "پرداخت_به_مشتری"; else -> "پرداخت_به_تأمین_کننده" },
                         amount = payment.amount,
                         customerId = if (invoice.customerId > 0) invoice.customerId else null,
                         customerName = invoice.customerName,
@@ -1272,7 +1274,13 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // به‌روزرسانی مانده حساب مشتری
         if (invoice.customerId > 0) {
-            val customerDelta = if (isSale) -payment.amount else payment.amount
+            val customerDelta = when (invoice.type) {
+                "فروش" -> -payment.amount
+                "خرید" -> payment.amount
+                "برگشت_فروش" -> payment.amount
+                "برگشت_خرید" -> -payment.amount
+                else -> 0L
+            }
             customerDao.adjustCustomerBalance(invoice.customerId, customerDelta)
         }
 
