@@ -185,6 +185,10 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
+                            if (!PersianDateHelper.isValidPersianDate(dateShamsi) || (dueDateShamsi.isNotBlank() && !PersianDateHelper.isValidPersianDate(dueDateShamsi))) {
+                                errorMessage = "تاریخ فاکتور یا سررسید معتبر نیست. تاریخ را به شکل سال/ماه/روز وارد کنید."
+                                return@TextButton
+                            }
                             if (invoiceItems.isEmpty()) {
                                 errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید."
                                 return@TextButton
@@ -341,7 +345,8 @@ fun CreateInvoiceScreen(
                     )
                     OutlinedTextField(
                         value = dateShamsi,
-                        onValueChange = { dateShamsi = it },
+                        onValueChange = { dateShamsi = PersianDateHelper.formatDateInput(it) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ شمسی") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
