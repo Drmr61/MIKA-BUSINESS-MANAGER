@@ -985,6 +985,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         var branchName by remember(ch) { mutableStateOf(ch.branchName) }
         var drawerName by remember(ch) { mutableStateOf(ch.drawerName) }
         var dueDateShamsi by remember(ch) { mutableStateOf(ch.dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
+        var dueDateError by remember(ch) { mutableStateOf(false) }
         var notes by remember(ch) { mutableStateOf(ch.notes) }
         var selectedChequeBookId by remember(ch) { mutableStateOf(ch.chequeBookId) }
         val selectableBooks = remember(chequeBooks) {
@@ -1080,11 +1081,13 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     )
                     OutlinedTextField(
                         value = dueDateShamsi,
-                        onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
+                        onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it); dueDateError = false },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ سررسید شمسی *") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        isError = dueDateError,
+                        supportingText = { if (dueDateError) Text("تاریخ شمسی معتبر نیست؛ روز و ماه را بررسی کنید.") }
                     )
                     OutlinedTextField(
                         value = notes,
@@ -1099,7 +1102,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 Button(
                     onClick = {
                         val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
-                        if (chequeNumber.isNotBlank() && amt > 0 && PersianDateHelper.isValidPersianDate(dueDateShamsi)) {
+                        if (!PersianDateHelper.isValidPersianDate(dueDateShamsi)) {
+                            dueDateError = true
+                        } else if (chequeNumber.isNotBlank() && amt > 0) {
                             val bookAccId = chequeBooks.find { it.id == selectedChequeBookId }?.bankAccountId
                             viewModel.saveCheque(
                                 ch.copy(
