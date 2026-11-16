@@ -1109,8 +1109,6 @@ fun CreateInvoiceScreen(
                         val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                        val preventNegative = settings?.preventNegativeStock ?: false
-
                         if (isStockInsufficient) {
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.12f)),
@@ -1151,9 +1149,6 @@ fun CreateInvoiceScreen(
             confirmButton = {
                 if (selectedProduct != null) {
                     val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
-                    val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                    val canAdd = true
-
                     Button(
                         onClick = {
                             val prod = selectedProduct!!
