@@ -82,6 +82,9 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE name LIKE '%' || :query || '%' OR code LIKE '%' || :query || '%' OR barcode LIKE '%' || :query || '%'")
     fun searchProducts(query: String): Flow<List<Product>>
 
+    @Query("SELECT COUNT(*) FROM invoice_items WHERE productId = :productId")
+    suspend fun countInvoiceItemsForProduct(productId: Long): Int
+
     @Query("SELECT COUNT(*) FROM products")
     suspend fun getProductCount(): Int
 }
