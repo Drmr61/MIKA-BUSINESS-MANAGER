@@ -43,10 +43,15 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForegrounded()
+    }
+
     override fun onStop() {
         super.onStop()
-        // Lock app upon exiting or returning to background
-        viewModel.lockApp()
+        // Respect the configured background lock delay (0 means immediate lock).
+        viewModel.onAppBackgrounded()
     }
 }
 
