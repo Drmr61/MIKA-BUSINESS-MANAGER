@@ -28,6 +28,12 @@ interface ChequeDao {
     @Query("SELECT * FROM cheques WHERE customerId = :customerId ORDER BY dueDateShamsi ASC")
     fun getChequesForCustomer(customerId: Long): Flow<List<Cheque>>
 
+    @Query("SELECT COUNT(*) FROM cheques WHERE customerId = :customerId")
+    suspend fun countChequesForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM cheques WHERE depositedBankAccountId = :accountId")
+    suspend fun countChequesForAccount(accountId: Long): Int
+
     @Query("SELECT * FROM cheques WHERE invoiceNumber = :invoiceNumber")
     suspend fun getChequesForInvoiceDirect(invoiceNumber: String): List<Cheque>
 
