@@ -16,6 +16,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -393,7 +395,8 @@ fun NoteEditDialog(
 
                 OutlinedTextField(
                     value = dueDateShamsi,
-                    onValueChange = { dueDateShamsi = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } },
+                    onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     label = { Text("تاریخ سررسید یا یادآوری شمسی (سال/ماه/روز)") },
                     modifier = Modifier.fillMaxWidth().testTag("note_reminder_date"),
                     singleLine = true,
@@ -463,7 +466,7 @@ fun NoteEditDialog(
                         return@Button
                     }
                     val normalizedReminderDate = PersianDateHelper.toEnglishDigits(dueDateShamsi.trim()).replace('-', '/').replace('.', '/')
-                    if (dueDateShamsi.isNotBlank() && !normalizedReminderDate.matches(Regex("\\d{4}/\\d{1,2}/\\d{1,2}"))) {
+                    if (dueDateShamsi.isNotBlank() && !PersianDateHelper.isValidPersianDate(dueDateShamsi)) {
                         errorMessage = "تاریخ یادآوری را به شکل سال/ماه/روز وارد کنید."
                         return@Button
                     }
