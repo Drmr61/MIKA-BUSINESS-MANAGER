@@ -1,6 +1,7 @@
 package com.example.util
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.biometric.BiometricManager
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -20,11 +21,29 @@ object SecurityHelper {
     private const val SALT_LENGTH = 16
     private const val VERSION = "v1"
 
-    // In-memory lockout protection
+    // Persist failed attempts so restarting the app cannot reset the lockout.
+    private var preferences: SharedPreferences? = null
     private var failedAttempts = 0
     private var lockoutUntilTimestamp = 0L
+    private const val PREFS_NAME = "mika_security_lockout"
+    private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+    private const val KEY_LOCKOUT_UNTIL = "lockout_until"
     private const val MAX_FAILED_ATTEMPTS = 5
     private const val LOCKOUT_DURATION_MS = 30_000L // 30 seconds
+
+    @Synchronized
+    fun initialize(context: Context) {
+        preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        failedAttempts = preferences?.getInt(KEY_FAILED_ATTEMPTS, 0) ?: 0
+        lockoutUntilTimestamp = preferences?.getLong(KEY_LOCKOUT_UNTIL, 0L) ?: 0L
+    }
+
+    private fun persistLockoutState() {
+        preferences?.edit()
+            ?.putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
+            ?.putLong(KEY_LOCKOUT_UNTIL, lockoutUntilTimestamp)
+            ?.apply()
+    }
 
     /**
      * Hashes a password using PBKDF2-HMAC-SHA256 with a cryptographically secure random salt.
@@ -79,6 +98,8 @@ object SecurityHelper {
      */
     @Synchronized
     fun isLockedOut(): Boolean {
+        failedAttempts = preferences?.getInt(KEY_FAILED_ATTEMPTS, failedAttempts) ?: failedAttempts
+        lockoutUntilTimestamp = preferences?.getLong(KEY_LOCKOUT_UNTIL, lockoutUntilTimestamp) ?: lockoutUntilTimestamp
         val now = System.currentTimeMillis()
         if (now < lockoutUntilTimestamp) {
             return true
@@ -87,12 +108,14 @@ object SecurityHelper {
             // Lockout period expired
             failedAttempts = 0
             lockoutUntilTimestamp = 0L
+            persistLockoutState()
         }
         return false
     }
 
     @Synchronized
     fun getRemainingLockoutSeconds(): Long {
+        lockoutUntilTimestamp = preferences?.getLong(KEY_LOCKOUT_UNTIL, lockoutUntilTimestamp) ?: lockoutUntilTimestamp
         val now = System.currentTimeMillis()
         val remainingMs = lockoutUntilTimestamp - now
         return if (remainingMs > 0) (remainingMs / 1000) + 1 else 0L
@@ -100,11 +123,13 @@ object SecurityHelper {
 
     @Synchronized
     fun recordFailedAttempt(): Long {
-        failedAttempts++
+        failedAttempts = (preferences?.getInt(KEY_FAILED_ATTEMPTS, failedAttempts) ?: failedAttempts) + 1
         if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
             lockoutUntilTimestamp = System.currentTimeMillis() + LOCKOUT_DURATION_MS
+            persistLockoutState()
             return LOCKOUT_DURATION_MS / 1000
         }
+        persistLockoutState()
         return 0L
     }
 
@@ -112,6 +137,7 @@ object SecurityHelper {
     fun recordSuccessfulAttempt() {
         failedAttempts = 0
         lockoutUntilTimestamp = 0L
+        persistLockoutState()
     }
 
     @Synchronized
@@ -120,7 +146,7 @@ object SecurityHelper {
     }
 
     @Synchronized
-    fun getFailedAttempts(): Int = failedAttempts
+    fun getFailedAttempts(): Int = preferences?.getInt(KEY_FAILED_ATTEMPTS, failedAttempts) ?: failedAttempts
 
     /**
      * Checks biometric availability on the device using AndroidX BiometricManager.
