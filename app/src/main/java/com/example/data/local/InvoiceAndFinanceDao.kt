@@ -109,6 +109,12 @@ interface InvoiceDao {
     @Query("UPDATE invoices SET paidAmount = :paidAmount, remainingBalance = :remainingBalance WHERE id = :id")
     suspend fun updateInvoiceFinancials(id: Long, paidAmount: Long, remainingBalance: Long)
 
+    @Query("SELECT COUNT(*) FROM invoices WHERE customerId = :customerId")
+    suspend fun countInvoicesForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM invoice_payments WHERE bankAccountId = :accountId")
+    suspend fun countPaymentsForAccount(accountId: Long): Int
+
     @Query("SELECT COUNT(*) FROM invoices WHERE type = :type")
     suspend fun getInvoiceCountByType(type: String): Int
 }
@@ -130,6 +136,9 @@ interface StockDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMovements(movements: List<StockMovement>)
 
+    @Query("SELECT COUNT(*) FROM stock_movements WHERE productId = :productId")
+    suspend fun countMovementsForProduct(productId: Long): Int
+
     @Query("DELETE FROM stock_movements WHERE referenceInvoiceNumber = :invoiceNumber")
     suspend fun deleteMovementsForInvoice(invoiceNumber: String)
 }
@@ -147,6 +156,12 @@ interface TransactionDao {
 
     @Query("SELECT * FROM financial_transactions WHERE customerId = :customerId ORDER BY timestamp DESC")
     fun getTransactionsForCustomer(customerId: Long): Flow<List<FinancialTransaction>>
+
+    @Query("SELECT COUNT(*) FROM financial_transactions WHERE customerId = :customerId")
+    suspend fun countTransactionsForCustomer(customerId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM financial_transactions WHERE bankAccountId = :accountId")
+    suspend fun countTransactionsForAccount(accountId: Long): Int
 
     @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
     fun getTransactionsForAccount(bankAccountId: Long): Flow<List<FinancialTransaction>>
