@@ -215,6 +215,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
+        SecurityHelper.initialize(application)
         viewModelScope.launch {
             settings.collect { s ->
                 if (s != null) {
