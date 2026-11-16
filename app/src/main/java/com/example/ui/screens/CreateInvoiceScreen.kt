@@ -200,16 +200,7 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // Stock validation check if sales invoice
-                            if (invoiceType == "فروش" && (settings?.preventNegativeStock == true)) {
-                                for (item in invoiceItems) {
-                                    val prod = products.find { it.id == item.productId }
-                                    if (prod != null && !prod.isService && item.quantity > prod.currentStock) {
-                                        errorMessage = "موجودی کالای «${prod.name}» کافی نیست (موجودی: ${prod.currentStock} ${prod.unit}، درخواست: ${item.quantity} ${prod.unit}). طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست."
-                                        return@TextButton
-                                    }
-                                }
-                            }
+                            // Negative stock is permitted; shortage is displayed as a warning.
 
                             coroutineScope.launch {
                                 try {
@@ -1130,11 +1121,7 @@ fun CreateInvoiceScreen(
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = RoseExpense, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (preventNegative) {
-                                            "⚠️ کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است. طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست!"
-                                        } else {
-                                            "⚠️ هشدار کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است و کمتر از مقدار درخواستی (${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)}) می‌باشد!"
-                                        },
+                                        text = "⚠️ هشدار: موجودی کالا منفی می‌شود. موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} و مقدار فاکتور ${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)} است.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = RoseExpense,
                                         fontWeight = FontWeight.Bold
@@ -1160,12 +1147,10 @@ fun CreateInvoiceScreen(
                 if (selectedProduct != null) {
                     val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                    val preventNegative = settings?.preventNegativeStock ?: false
-                    val canAdd = !(preventNegative && isStockInsufficient)
+                    val canAdd = true
 
                     Button(
                         onClick = {
-                            if (!canAdd) return@Button
                             val prod = selectedProduct!!
                             val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                             val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
@@ -1184,9 +1169,8 @@ fun CreateInvoiceScreen(
                             )
                             showAddProductDialog = false
                         },
-                        enabled = canAdd
                     ) {
-                        Text(if (canAdd) "افزودن به فاکتور" else "عدم موجودی کافی")
+                        Text("افزودن به فاکتور")
                     }
                 }
             },
@@ -1411,7 +1395,8 @@ fun CreateInvoiceScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = chequeDueDateInput,
-                                onValueChange = { chequeDueDateInput = it },
+                                onValueChange = { chequeDueDateInput = PersianDateHelper.formatDateInput(it) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 label = { Text("تاریخ سررسید شمسی (مثلاً ۱۴۰۳/۱۰/۲۰) *") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
@@ -1456,6 +1441,10 @@ fun CreateInvoiceScreen(
                     onClick = {
                         val amount = CurrencyFormatter.parseLongInput(paymentAmountInput) ?: 0L
                         if (amount <= 0) return@Button
+                        if (paymentMethodChoice == "چک" && !PersianDateHelper.isValidPersianDate(chequeDueDateInput)) {
+                            errorMessage = "تاریخ سررسید چک معتبر نیست. تاریخ را به شکل سال/ماه/روز وارد کنید؛ مثلاً ۱۴۰۵/۱۰/۳۰."
+                            return@Button
+                        }
 
                         val trackingVal = if (paymentMethodChoice == "چک") chequeNumberInput.trim() else trackingInput.trim()
                         // Prevent duplicate tracking / cheque number within the invoice payments
