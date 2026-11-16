@@ -1225,8 +1225,8 @@ class BusinessRepository(private val database: AppDatabase) {
                     invoiceId = invoice.id,
                     depositedBankAccountId = payment.bankAccountId,
                     notes = payment.notes.ifBlank {
-                        if (isSale) "دریافت چک بابت فاکتور ${invoice.invoiceNumber}"
-                        else "صدور چک به تأمین‌کننده بابت فاکتور خرید ${invoice.invoiceNumber}"
+                        if (isIncomingCash) "دریافت چک بابت فاکتور ${invoice.invoiceNumber}"
+                        else "صدور چک بابت فاکتور ${invoice.invoiceNumber}"
                     },
                     timestamp = System.currentTimeMillis(),
                     dateShamsi = paymentDateShamsi
