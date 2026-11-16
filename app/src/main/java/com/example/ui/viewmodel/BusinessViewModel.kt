@@ -12,6 +12,8 @@ import com.example.util.CurrencyFormatter
 import com.example.util.SecurityHelper
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import java.util.Calendar
 import java.io.File
 
@@ -74,6 +76,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     // App Security Lock
+    private var backgroundLockJob: Job? = null
     private val _isUnlocked = MutableStateFlow(true)
     val isUnlocked: StateFlow<Boolean> = _isUnlocked.asStateFlow()
 
@@ -341,9 +344,30 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun lockApp() {
         val s = settings.value
-        if (s != null && s.isPinLockEnabled) {
+        if (s.isPinLockEnabled) {
             _isUnlocked.value = false
         }
+    }
+
+    fun onAppBackgrounded() {
+        backgroundLockJob?.cancel()
+        val currentSettings = settings.value
+        if (!currentSettings.isPinLockEnabled) return
+        val timeoutMinutes = currentSettings.lockTimeoutMinutes.coerceAtLeast(0)
+        if (timeoutMinutes == 0) {
+            lockApp()
+        } else {
+            backgroundLockJob = viewModelScope.launch {
+                delay(timeoutMinutes * 60_000L)
+                lockApp()
+                backgroundLockJob = null
+            }
+        }
+    }
+
+    fun onAppForegrounded() {
+        backgroundLockJob?.cancel()
+        backgroundLockJob = null
     }
 
     // Computed Dashboard Metrics based on DateFilter
