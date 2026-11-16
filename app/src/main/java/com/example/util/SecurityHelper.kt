@@ -42,12 +42,12 @@ object SecurityHelper {
         preferences?.edit()
             ?.putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
             ?.putLong(KEY_LOCKOUT_UNTIL, lockoutUntilTimestamp)
-            ?.apply()
+            ?.commit()
     }
 
     /**
      * Hashes a password using PBKDF2-HMAC-SHA256 with a cryptographically secure random salt.
-     * Output format: v1:12000:<saltHex>:<hashHex>
+     * Output format: v1:<iterations>:<saltHex>:<hashHex>
      */
     fun hashPassword(password: String): String {
         require(password.length in 4..32) { "طول رمز عبور باید بین ۴ تا ۳۲ کاراکتر باشد." }
