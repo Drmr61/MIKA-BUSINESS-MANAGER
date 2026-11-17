@@ -1057,16 +1057,38 @@ class BusinessRepository(private val database: AppDatabase) {
         accountAndSettingsDao.adjustAccountBalance(toAccountId, amount)
 
         val todayShamsi = PersianDateHelper.getTodayPersianString()
-        transactionDao.insertTransaction(
-            FinancialTransaction(
-                type = "انتقال_حساب",
-                amount = amount,
-                bankAccountId = fromAccountId,
-                bankAccountName = fromAccount.title,
-                category = "انتقال بین حساب‌ها",
-                description = "انتقال وجه از [${fromAccount.title}] به [${toAccount.title}]: $description",
-                timestamp = System.currentTimeMillis(),
-                dateShamsi = todayShamsi
+        val transferTimestamp = System.currentTimeMillis()
+        val transferDescription = description.trim()
+        // Keep a balanced ledger entry on BOTH accounts. The shared type keeps
+        // transfers out of income/expense totals; descriptions distinguish each side.
+        transactionDao.insertTransactions(
+            listOf(
+                FinancialTransaction(
+                    type = "انتقال_حساب",
+                    amount = amount,
+                    bankAccountId = fromAccountId,
+                    bankAccountName = fromAccount.title,
+                    category = "انتقال بین حساب‌ها",
+                    description = buildString {
+                        append("برداشت از حساب [${fromAccount.title}] به [${toAccount.title}]")
+                        if (transferDescription.isNotBlank()) append(": $transferDescription")
+                    },
+                    timestamp = transferTimestamp,
+                    dateShamsi = todayShamsi
+                ),
+                FinancialTransaction(
+                    type = "انتقال_حساب",
+                    amount = amount,
+                    bankAccountId = toAccountId,
+                    bankAccountName = toAccount.title,
+                    category = "انتقال بین حساب‌ها",
+                    description = buildString {
+                        append("واریز به حساب [${toAccount.title}] از [${fromAccount.title}]")
+                        if (transferDescription.isNotBlank()) append(": $transferDescription")
+                    },
+                    timestamp = transferTimestamp,
+                    dateShamsi = todayShamsi
+                )
             )
         )
     }
