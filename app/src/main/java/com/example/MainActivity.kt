@@ -132,72 +132,66 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
         topBar = {
             TopAppBar(
                 title = {
-                    Column {
-                        Text(
-                            text = when (currentTab) {
-                                ScreenTab.DASHBOARD -> settings?.businessName ?: "مدیریت کسب و کار میکا"
-                                ScreenTab.INVOICES -> "مدیریت فاکتورها"
-                                ScreenTab.PRODUCTS -> "کالاها، خدمات و انبار"
-                                ScreenTab.CUSTOMERS -> "طرف‌های حساب و اشخاص"
-                                ScreenTab.ACCOUNTING -> "امور مالی و حسابداری"
-                                ScreenTab.REPORTS -> "گزارش‌ها و تحلیل مدیریتی"
-                                ScreenTab.NOTES -> "دفتر یادداشت"
-                                ScreenTab.LOANS -> "مدیریت وام و اقساط"
-                                ScreenTab.HISTORY -> "تاریخچه عملیات"
-                                ScreenTab.SETTINGS -> "تنظیمات کسب‌وکار"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "مدیریت کسب و کار میکا (MIKA BUSINESS MANAGER)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = when (currentTab) {
+                            ScreenTab.DASHBOARD -> settings?.businessName ?: "داشبورد"
+                            ScreenTab.INVOICES -> "فاکتورها"
+                            ScreenTab.PRODUCTS -> "کالاها و انبار"
+                            ScreenTab.CUSTOMERS -> "اشخاص و طرف‌حساب‌ها"
+                            ScreenTab.ACCOUNTING -> "حسابداری"
+                            ScreenTab.REPORTS -> "گزارش‌ها"
+                            ScreenTab.NOTES -> "یادداشت‌ها"
+                            ScreenTab.LOANS -> "وام و اقساط"
+                            ScreenTab.HISTORY -> "تاریخچه عملیات"
+                            ScreenTab.SETTINGS -> "تنظیمات"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 },
                 actions = {
-                    // Quick button for Notes
-                    IconButton(
-                        onClick = { viewModel.selectTab(ScreenTab.NOTES) },
-                        modifier = Modifier.testTag("nav_notes_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.EditNote,
-                            contentDescription = "Notes",
-                            tint = if (currentTab == ScreenTab.NOTES) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    // Quick button for Reports
-                    IconButton(
-                        onClick = { viewModel.selectTab(ScreenTab.REPORTS) },
-                        modifier = Modifier.testTag("nav_reports_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Assessment,
-                            contentDescription = "Reports",
-                            tint = if (currentTab == ScreenTab.REPORTS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     Box {
-                        IconButton(onClick = { showMoreMenu = true }) {
+                        IconButton(
+                            onClick = { showMoreMenu = true },
+                            modifier = Modifier.testTag("nav_more_button")
+                        ) {
                             Icon(Icons.Default.MoreVert, contentDescription = "سایر بخش‌ها")
                         }
-                        DropdownMenu(expanded = showMoreMenu, onDismissRequest = { showMoreMenu = false }) {
-                            DropdownMenuItem(text = { Text("مدیریت وام و اقساط") }, leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null) }, onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.LOANS) })
-                            DropdownMenuItem(text = { Text("تاریخچه عملیات") }, leadingIcon = { Icon(Icons.Default.History, contentDescription = null) }, onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.HISTORY) })
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("گزارش‌ها") },
+                                leadingIcon = { Icon(Icons.Default.Assessment, contentDescription = null) },
+                                modifier = Modifier.testTag("nav_reports_button"),
+                                onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.REPORTS) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("یادداشت‌ها") },
+                                leadingIcon = { Icon(Icons.Default.EditNote, contentDescription = null) },
+                                modifier = Modifier.testTag("nav_notes_button"),
+                                onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.NOTES) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("وام و اقساط") },
+                                leadingIcon = { Icon(Icons.Default.AccountBalance, contentDescription = null) },
+                                onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.LOANS) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("تاریخچه عملیات") },
+                                leadingIcon = { Icon(Icons.Default.History, contentDescription = null) },
+                                onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.HISTORY) }
+                            )
+                            HorizontalDivider()
+                            DropdownMenuItem(
+                                text = { Text("تنظیمات") },
+                                leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                modifier = Modifier.testTag("nav_settings_button"),
+                                onClick = { showMoreMenu = false; viewModel.selectTab(ScreenTab.SETTINGS) }
+                            )
                         }
-                    }
-                    // Quick button for Settings
-                    IconButton(
-                        onClick = { viewModel.selectTab(ScreenTab.SETTINGS) },
-                        modifier = Modifier.testTag("nav_settings_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Settings",
-                            tint = if (currentTab == ScreenTab.SETTINGS) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
                     }
                 }
             )
