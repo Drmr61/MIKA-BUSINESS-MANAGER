@@ -58,6 +58,71 @@ object PersianDateHelper {
         return String(chars)
     }
 
+
+    /**
+     * Converts Persian, Arabic and English numerals to a consistent YYYY/MM/DD input.
+     * Separators are inserted automatically as the user types.
+     */
+    fun formatPersianDateInput(input: String): String {
+        val digits = toEnglishDigits(input).filter { it in '0'..'9' }.take(8)
+        return when {
+            digits.length <= 4 -> digits
+            digits.length <= 6 -> "${digits.substring(0, 4)}/${digits.substring(4)}"
+            else -> "${digits.substring(0, 4)}/${digits.substring(4, 6)}/${digits.substring(6)}"
+        }
+    }
+
+    /** Returns a canonical zero-padded YYYY/MM/DD value, or null for an invalid date. */
+    fun normalizeAndValidatePersianDate(input: String): String? {
+        val value = toEnglishDigits(input.trim()).replace('-', '/').replace('.', '/')
+        val match = Regex("^(\\d{4})/(\\d{1,2})/(\\d{1,2})$").matchEntire(value) ?: return null
+        val year = match.groupValues[1].toIntOrNull() ?: return null
+        val month = match.groupValues[2].toIntOrNull() ?: return null
+        val day = match.groupValues[3].toIntOrNull() ?: return null
+        if (!isValidPersianDate(year, month, day)) return null
+        return "%04d/%02d/%02d".format(java.util.Locale.US, year, month, day)
+    }
+
+    fun isValidPersianDate(input: String): Boolean =
+        normalizeAndValidatePersianDate(input) != null
+
+    fun isValidPersianDate(year: Int, month: Int, day: Int): Boolean {
+        if (year !in 1..9999 || month !in 1..12 || day < 1) return false
+        val maxDay = when (month) {
+            in 1..6 -> 31
+            in 7..11 -> 30
+            else -> if (isPersianLeapYear(year)) 30 else 29
+        }
+        return day <= maxDay
+    }
+
+    /**
+     * Uses this helper's existing Gregorian-to-Persian conversion to locate consecutive
+     * Persian new years. This keeps leap-year validation consistent with the calendar
+     * conversion already used throughout the app rather than relying on a rough 33-year rule.
+     */
+    fun isPersianLeapYear(year: Int): Boolean {
+        val currentStart = persianYearStartEpochDay(year) ?: return false
+        val nextStart = persianYearStartEpochDay(year + 1) ?: return false
+        return nextStart - currentStart == 366L
+    }
+
+    private fun persianYearStartEpochDay(persianYear: Int): Long? {
+        val gregorianYear = persianYear + 621
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        for (day in 18..23) {
+            val converted = gregorianToPersian(gregorianYear, Calendar.MARCH + 1, day)
+            if (converted.year == persianYear && converted.month == 1 && converted.day == 1) {
+                val calendar = java.util.GregorianCalendar(utc, java.util.Locale.US).apply {
+                    clear()
+                    set(gregorianYear, Calendar.MARCH, day, 12, 0, 0)
+                }
+                return Math.floorDiv(calendar.timeInMillis, 86_400_000L)
+            }
+        }
+        return null
+    }
+
     fun getTodayPersianDate(): PersianDate {
         return gregorianToPersian(Calendar.getInstance())
     }
