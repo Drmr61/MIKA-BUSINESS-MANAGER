@@ -557,8 +557,8 @@ class V8IntegrationTest {
 
         assertTrue(invoiceId > 0L)
         assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        assertEquals(1, db.invoiceDao().getInvoiceByNumberDirect("ف-05-NEG-001")?.id?.let { 1 } ?: 0)
-        assertEquals(1, db.stockDao().getMovementsForProduct(productId).size)
+        assertEquals(invoiceId, db.invoiceDao().getInvoiceByNumberDirect("ف-05-NEG-001")?.id)
+        assertEquals(1, db.stockDao().getAllMovementsDirect().count { it.productId == productId })
     }
 
 }
