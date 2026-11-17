@@ -128,14 +128,31 @@ private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (Str
 
 @Composable
 private fun InstallmentCreateDialog(initial: LoanInstallment?, onDismiss: () -> Unit, onSave: (String, Long, String) -> Unit) {
-    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi ?: "") }; var amount by remember(initial) { mutableStateOf(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi ?: "") }
+    var dateError by remember { mutableStateOf(false) }
+    var amount by remember(initial) { mutableStateOf(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }
+    var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت قسط با تاریخ و مبلغ مستقل" else "ویرایش قسط") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(date, { date = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.getTodayPersianString() }) { Text("امروز") } })
+            OutlinedTextField(
+                value = date,
+                onValueChange = { date = PersianDateHelper.formatPersianDateInput(it); dateError = false },
+                label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                isError = dateError,
+                placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
+                trailingIcon = { TextButton(onClick = { date = PersianDateHelper.getTodayPersianString(); dateError = false }) { Text("امروز") } }
+            )
+            if (dateError) Text("تاریخ شمسی معتبر نیست؛ روز، ماه و سال را بررسی کنید.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(amount, { amount = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ قسط") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(enabled = date.isNotBlank() && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = { onSave(date.trim(), CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
+    }, confirmButton = { TextButton(enabled = date.isNotBlank() && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = {
+            val normalizedDate = PersianDateHelper.normalizeAndValidatePersianDate(date)
+            if (normalizedDate == null) dateError = true
+            else onSave(normalizedDate, CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim())
+        }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
 }
 
 @Composable
