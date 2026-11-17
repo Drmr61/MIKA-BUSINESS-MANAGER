@@ -134,7 +134,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .clickable { viewModel.selectTab(ScreenTab.ACCOUNTING) },
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Row(
@@ -148,23 +148,23 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(24.dp))
+                            Icon(Icons.Default.ReceiptLong, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(24.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
                                     text = "هشدار: ${PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString())} چک دریافتی در انتظار وصول",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF92400E),
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
                                     text = "مجموع مبلغ: ${CurrencyFormatter.formatAmount(metrics.pendingChequesAmount, currency)} (جهت مشاهده و وصول کلیک کنید)",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFB45309)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
                                 )
                             }
                         }
-                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = Color(0xFFD97706), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.ArrowBack, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -235,38 +235,39 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             }
 
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
+            LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
-                    onClick = { viewModel.openTransactionDialog("هزینه") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.MoneyOff, contentDescription = null, modifier = Modifier.size(18.dp), tint = RoseExpense)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("ثبت هزینه", fontSize = 12.sp)
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.openTransactionDialog("هزینه") },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.MoneyOff, contentDescription = null, modifier = Modifier.size(18.dp), tint = RoseExpense)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("ثبت هزینه", fontSize = 13.sp)
+                    }
                 }
-
-                OutlinedButton(
-                    onClick = { viewModel.openTransactionDialog("دریافت_از_مشتری") },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp), tint = EmeraldSuccess)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("دریافت وجه", fontSize = 12.sp)
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.openTransactionDialog("دریافت_از_مشتری") },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(18.dp), tint = EmeraldSuccess)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("دریافت وجه", fontSize = 13.sp)
+                    }
                 }
-
-                OutlinedButton(
-                    onClick = { viewModel.openProductDialog() },
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("کالای جدید", fontSize = 12.sp)
+                item {
+                    OutlinedButton(
+                        onClick = { viewModel.openProductDialog() },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Icon(Icons.Default.AddBox, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("کالای جدید", fontSize = 13.sp)
+                    }
                 }
             }
         }
