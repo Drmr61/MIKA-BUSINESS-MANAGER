@@ -393,7 +393,7 @@ fun NoteEditDialog(
 
                 OutlinedTextField(
                     value = dueDateShamsi,
-                    onValueChange = { dueDateShamsi = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } },
+                    onValueChange = { dueDateShamsi = PersianDateHelper.formatPersianDateInput(it); errorMessage = null },
                     label = { Text("تاریخ سررسید یا یادآوری شمسی (سال/ماه/روز)") },
                     modifier = Modifier.fillMaxWidth().testTag("note_reminder_date"),
                     singleLine = true,
@@ -474,7 +474,7 @@ fun NoteEditDialog(
                     )).copy(
                         title = title.trim(),
                         content = content.trim(),
-                        dueDateShamsi = dueDateShamsi.trim(),
+                        dueDateShamsi = normalizedReminderDate ?: "",
                         priority = priority,
                         isPinned = isPinned,
                         isPrivateReminder = isPrivateReminder
