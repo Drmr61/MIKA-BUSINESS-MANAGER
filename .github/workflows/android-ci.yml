@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Keep only the newest validation run for each branch.
+concurrency:
+  group: android-ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
