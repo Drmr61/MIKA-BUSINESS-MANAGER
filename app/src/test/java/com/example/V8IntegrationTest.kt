@@ -44,6 +44,29 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `transfer between accounts creates balanced ledger entries for both accounts`() { runBlocking {
+        val fromId = repository.saveAccount(BankAccount(title = "حساب مبدأ", type = "بانک", currentBalance = 1_000_000L))
+        val toId = repository.saveAccount(BankAccount(title = "حساب مقصد", type = "بانک", currentBalance = 250_000L))
+
+        repository.transferBetweenAccounts(fromId, toId, 300_000L, "انتقال آزمایشی")
+
+        assertEquals(700_000L, repository.getAccountByIdDirect(fromId)!!.currentBalance)
+        assertEquals(550_000L, repository.getAccountByIdDirect(toId)!!.currentBalance)
+
+        val fromEntries = repository.getTransactionsForAccountDirect(fromId)
+        val toEntries = repository.getTransactionsForAccountDirect(toId)
+        assertEquals(1, fromEntries.size)
+        assertEquals(1, toEntries.size)
+        assertEquals("انتقال_حساب", fromEntries.single().type)
+        assertEquals("انتقال_حساب", toEntries.single().type)
+        assertEquals(300_000L, fromEntries.single().amount)
+        assertEquals(300_000L, toEntries.single().amount)
+        assertTrue(fromEntries.single().description.startsWith("برداشت از حساب"))
+        assertTrue(toEntries.single().description.startsWith("واریز به حساب"))
+        assertEquals(fromEntries.single().timestamp, toEntries.single().timestamp)
+    } }
+
+    @Test
     fun `persian and arabic digit conversion and decimal parsing work consistently`() {
         assertEquals("10345764908", PersianDateHelper.toEnglishDigits("۱۰۳۴۵۷۶۴۹۰۸"))
         assertEquals("1405/08/25", PersianDateHelper.toEnglishDigits("١٤٠٥/٠٨/٢٥"))
