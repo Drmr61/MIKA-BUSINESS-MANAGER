@@ -83,7 +83,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
-    // Display 3-second Splash Screen on app launch
+    // Display 5-second Splash Screen on app launch
     if (showSplash) {
         SplashScreen(
             onTimeout = {
