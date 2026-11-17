@@ -257,7 +257,7 @@ fun NoteCard(
                     // Priority Badge
                     val (badgeBg, badgeText, badgeColor) = when (note.priority) {
                         "فوری" -> Triple(RoseExpense.copy(alpha = 0.15f), "فوری", RoseExpense)
-                        "مهم" -> Triple(Color(0xFFFFA000).copy(alpha = 0.15f), "مهم", Color(0xFFE65100))
+                        "مهم" -> Triple(MaterialTheme.colorScheme.secondary.copy(alpha = 0.15f), "مهم", MaterialTheme.colorScheme.onSecondaryContainer)
                         else -> Triple(MaterialTheme.colorScheme.primaryContainer, "عادی", MaterialTheme.colorScheme.primary)
                     }
                     Box(
@@ -328,7 +328,7 @@ fun NoteCard(
                         Icon(
                             imageVector = Icons.Default.Alarm,
                             contentDescription = null,
-                            tint = if (!note.isDone) Color(0xFFE65100) else MaterialTheme.colorScheme.onSurfaceVariant,
+                            tint = if (!note.isDone) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
@@ -336,7 +336,7 @@ fun NoteCard(
                             text = "سررسید: ${PersianDateHelper.toPersianDigits(note.dueDateShamsi)}",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (!note.isDone) Color(0xFFE65100) else MaterialTheme.colorScheme.onSurfaceVariant
+                            color = if (!note.isDone) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
