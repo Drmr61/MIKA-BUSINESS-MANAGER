@@ -200,6 +200,20 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
+                            val normalizedInvoiceDate = PersianDateHelper.normalizeAndValidatePersianDate(dateShamsi)
+                            if (normalizedInvoiceDate == null) {
+                                errorMessage = "تاریخ فاکتور معتبر نیست؛ روز، ماه و سال را بررسی کنید."
+                                return@TextButton
+                            }
+                            if (dueDateShamsi.isNotBlank() && PersianDateHelper.normalizeAndValidatePersianDate(dueDateShamsi) == null) {
+                                errorMessage = "تاریخ سررسید فاکتور معتبر نیست."
+                                return@TextButton
+                            }
+                            if (paymentDrafts.any { it.method == "چک" && PersianDateHelper.normalizeAndValidatePersianDate(it.chequeDueDate) == null }) {
+                                errorMessage = "تاریخ سررسید یکی از چک‌ها معتبر نیست."
+                                return@TextButton
+                            }
+
                             // Stock validation check if sales invoice
                             if (invoiceType == "فروش" && (settings?.preventNegativeStock == true)) {
                                 for (item in invoiceItems) {
@@ -220,9 +234,9 @@ fun CreateInvoiceScreen(
                                     }
 
                                     val effectiveDueDate = when {
-                                        dueDateShamsi.isNotBlank() -> dueDateShamsi
+                                        dueDateShamsi.isNotBlank() -> PersianDateHelper.normalizeAndValidatePersianDate(dueDateShamsi) ?: ""
                                         paymentDrafts.any { it.method == "چک" && it.chequeDueDate.isNotBlank() } ->
-                                            paymentDrafts.first { it.method == "چک" && it.chequeDueDate.isNotBlank() }.chequeDueDate
+                                            PersianDateHelper.normalizeAndValidatePersianDate(paymentDrafts.first { it.method == "چک" && it.chequeDueDate.isNotBlank() }.chequeDueDate) ?: ""
                                         else -> ""
                                     }
 
@@ -232,7 +246,7 @@ fun CreateInvoiceScreen(
                                         type = invoiceType,
                                         customerId = selectedCustomer?.id ?: 0L,
                                         customerName = selectedCustomer?.name ?: "مشتری متفرقه",
-                                        dateShamsi = dateShamsi,
+                                        dateShamsi = normalizedInvoiceDate,
                                         dueDateShamsi = effectiveDueDate,
                                         subtotal = subtotal,
                                         discountAmount = discount,
@@ -350,7 +364,7 @@ fun CreateInvoiceScreen(
                     )
                     OutlinedTextField(
                         value = dateShamsi,
-                        onValueChange = { dateShamsi = it },
+                        onValueChange = { dateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ شمسی") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
@@ -1411,7 +1425,7 @@ fun CreateInvoiceScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = chequeDueDateInput,
-                                onValueChange = { chequeDueDateInput = it },
+                                onValueChange = { chequeDueDateInput = PersianDateHelper.formatPersianDateInput(it) },
                                 label = { Text("تاریخ سررسید شمسی (مثلاً ۱۴۰۳/۱۰/۲۰) *") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
