@@ -698,7 +698,7 @@ fun CreateInvoiceScreen(
                                                     "نقدی" -> Pair(Icons.Default.Money, EmeraldSuccess)
                                                     "کارتخوان" -> Pair(Icons.Default.CreditCard, MaterialTheme.colorScheme.primary)
                                                     "حواله_بانکی" -> Pair(Icons.Default.AccountBalance, NavyLight)
-                                                    "چک" -> Pair(Icons.Default.ReceiptLong, Color(0xFFD97706))
+                                                    "چک" -> Pair(Icons.Default.ReceiptLong, MaterialTheme.colorScheme.secondary)
                                                     else -> Pair(Icons.Default.Payments, EmeraldSuccess)
                                                 }
                                                 Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(22.dp))
