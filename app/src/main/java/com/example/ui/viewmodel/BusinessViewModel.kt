@@ -344,7 +344,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun lockApp() {
-        val s = settings.value
+        val s = settings.value ?: return
         if (s.isPinLockEnabled) {
             _isUnlocked.value = false
         }
@@ -352,7 +352,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun onAppBackgrounded() {
         backgroundLockJob?.cancel()
-        val currentSettings = settings.value
+        val currentSettings = settings.value ?: return
         if (!currentSettings.isPinLockEnabled) return
         val timeoutMinutes = currentSettings.lockTimeoutMinutes.coerceAtLeast(0)
         if (timeoutMinutes == 0) {
