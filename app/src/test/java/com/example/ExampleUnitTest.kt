@@ -804,6 +804,36 @@ class ExampleUnitTest {
         assertEquals(0, (notes as List<*>).size)
         assertEquals(0, (auditLogs as List<*>).size)
     }
+
+    @Test
+    fun testPersianDateValidationRejectsInvalidMonthDays() {
+        assertTrue(PersianDateHelper.isValidPersianDate("۱۴۰۵/۰۱/۳۱"))
+        assertTrue(PersianDateHelper.isValidPersianDate("1405/07/30"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/07/31"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/10/31"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/13/01"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/00/10"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/12/30"))
+        assertFalse(PersianDateHelper.isValidPersianDate("1405/12/00"))
+    }
+
+    @Test
+    fun testPersianLeapYearValidationUsesCalendarYearBoundaries() {
+        assertTrue(PersianDateHelper.isPersianLeapYear(1403))
+        assertTrue(PersianDateHelper.isValidPersianDate("۱۴۰۳/۱۲/۳۰"))
+        assertFalse(PersianDateHelper.isPersianLeapYear(1404))
+        assertFalse(PersianDateHelper.isValidPersianDate("۱۴۰۴/۱۲/۳۰"))
+    }
+
+    @Test
+    fun testPersianDateNormalizationAndAutomaticSeparators() {
+        assertEquals("1405/10/30", PersianDateHelper.normalizeAndValidatePersianDate("۱۴۰۵-۱۰-۳۰"))
+        assertEquals("1405/11/05", PersianDateHelper.formatPersianDateInput("۱۴۰۵۱۱۰۵"))
+        assertEquals("1405/11", PersianDateHelper.formatPersianDateInput("140511"))
+        assertNull(PersianDateHelper.normalizeAndValidatePersianDate("۱۴۰۵/۱۰/۳۱"))
+        assertNull(PersianDateHelper.normalizeAndValidatePersianDate("۱۴۰۵/۱/"))
+    }
+
 }
 
 
