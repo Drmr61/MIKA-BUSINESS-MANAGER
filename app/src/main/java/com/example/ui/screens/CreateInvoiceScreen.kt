@@ -1407,7 +1407,9 @@ fun CreateInvoiceScreen(
                                 onValueChange = { chequeDueDateInput = PersianDateHelper.formatPersianDateInput(it) },
                                 label = { Text("تاریخ سررسید شمسی (مثلاً ۱۴۰۳/۱۰/۲۰) *") },
                                 modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
+                                singleLine = true,
+                                isError = !PersianDateHelper.isValidPersianDate(chequeDueDateInput),
+                                supportingText = { if (!PersianDateHelper.isValidPersianDate(chequeDueDateInput)) Text("تاریخ سررسید چک معتبر نیست.") }
                             )
                             Spacer(modifier = Modifier.height(6.dp))
                             Text(
@@ -1449,6 +1451,11 @@ fun CreateInvoiceScreen(
                     onClick = {
                         val amount = CurrencyFormatter.parseLongInput(paymentAmountInput) ?: 0L
                         if (amount <= 0) return@Button
+
+                        if (paymentMethodChoice == "چک" && !PersianDateHelper.isValidPersianDate(chequeDueDateInput)) {
+                            errorMessage = "تاریخ سررسید چک معتبر نیست."
+                            return@Button
+                        }
 
                         val trackingVal = if (paymentMethodChoice == "چک") chequeNumberInput.trim() else trackingInput.trim()
                         // Prevent duplicate tracking / cheque number within the invoice payments
