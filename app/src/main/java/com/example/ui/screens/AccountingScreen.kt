@@ -181,7 +181,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         Text("چک‌های دریافتی")
                         if (pendingChequeCount > 0) {
                             Spacer(modifier = Modifier.width(4.dp))
-                            Badge(containerColor = Color(0xFFD97706)) {
+                            Badge(containerColor = MaterialTheme.colorScheme.secondary) {
                                 Text(PersianDateHelper.toPersianDigits(pendingChequeCount.toString()))
                             }
                         }
@@ -437,7 +437,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFEF3C7)) // Light Amber
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) // Light Amber
                     ) {
                         Row(
                             modifier = Modifier
@@ -450,19 +450,19 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 Text(
                                     text = "مجموع چک‌های در انتظار وصول",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF92400E)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                                 Text(
                                     text = "${CurrencyFormatter.formatAmount(totalPendingAmount, currency)} (${PersianDateHelper.toPersianDigits(pendingChequeCount.toString())} فقره)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF92400E)
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
                             }
                             Button(
                                 onClick = { viewModel.openChequeDialog(null) },
                                 shape = RoundedCornerShape(8.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD97706)),
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1669,11 +1669,11 @@ fun ChequeCard(
     val isPayable = cheque.type == ChequeType.PAYABLE
 
     val (statusLabel, statusColor, statusBg) = when (cheque.status) {
-        ChequeStatus.PENDING -> Triple("در انتظار وصول", Color(0xFFD97706), Color(0xFFFEF3C7))
+        ChequeStatus.PENDING -> Triple("در انتظار وصول", MaterialTheme.colorScheme.secondary, MaterialTheme.colorScheme.secondaryContainer)
         ChequeStatus.CLEARED -> Triple(if (isPayable) "وصول و کسر از حساب" else "وصول و واریز شده", EmeraldSuccess, EmeraldSuccess.copy(alpha = 0.12f))
         ChequeStatus.BOUNCED -> Triple("برگشتی", RoseExpense, RoseExpense.copy(alpha = 0.12f))
-        ChequeStatus.REFUNDED -> Triple("مسترد شده", Color(0xFF6B7280), Color(0xFFF3F4F6))
-        ChequeStatus.VOIDED -> Triple("باطل شده", Color(0xFF9CA3AF), Color(0xFFF3F4F6))
+        ChequeStatus.REFUNDED -> Triple("مسترد شده", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
+        ChequeStatus.VOIDED -> Triple("باطل شده", MaterialTheme.colorScheme.outline, MaterialTheme.colorScheme.surfaceVariant)
         ChequeStatus.TRANSFERRED -> Triple("واگذارشده", NavyLight, NavyLight.copy(alpha = 0.12f))
         else -> Triple(cheque.status, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
     }
