@@ -52,15 +52,15 @@ fun SplashScreen(
                 animationSpec = tween(durationMillis = 700)
             )
         }
-        // Smooth progress bar filling exactly over 3000ms
+        // Smooth progress bar filling exactly over 5000ms
         launch {
             progressAnim.animateTo(
                 targetValue = 1f,
                 animationSpec = tween(durationMillis = 3000, easing = LinearEasing)
             )
         }
-        // Exactly 3 seconds display
-        delay(3000L)
+        // Exactly 5 seconds display
+        delay(5000L)
         onTimeout()
     }
 
@@ -127,8 +127,8 @@ fun SplashScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_splash_hologram),
-                        contentDescription = "Mika AI Technology Hologram Emblem",
+                        painter = painterResource(id = R.mipmap.ic_launcher),
+                        contentDescription = "آیکون حسابداری هوش مصنوعی میکا",
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(24.dp)),
@@ -140,7 +140,7 @@ fun SplashScreen(
 
                 // Persian App Name (with golden highlight)
                 Text(
-                    text = "مدیریت کسب و کار میکا",
+                    text = "حسابداری هوش مصنوعی میکا",
                     style = MaterialTheme.typography.headlineMedium.copy(
                         brush = luxuryGoldBrush
                     ),
@@ -151,17 +151,6 @@ fun SplashScreen(
                 )
 
                 Spacer(modifier = Modifier.height(8.dp))
-
-                // English App Name
-                Text(
-                    text = "MIKA BUSINESS MANAGER",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 13.sp,
-                    color = Color(0xFFFFD700),
-                    letterSpacing = 2.sp,
-                    textAlign = TextAlign.Center
-                )
 
                 Spacer(modifier = Modifier.height(28.dp))
 
@@ -186,25 +175,21 @@ fun SplashScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Company Tag
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "شرکت: ",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF94A3B8),
-                                fontSize = 13.sp
-                            )
-                            Text(
-                                text = "Mika AI Technology",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF38BDF8),
-                                fontSize = 16.sp
-                            )
-                        }
+                        Text(
+                            text = "شرکت سازنده:",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFF94A3B8),
+                            fontSize = 13.sp,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "شرکت تکنولوژی هوش مصنوعی میکا",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF38BDF8),
+                            fontSize = 15.sp,
+                            textAlign = TextAlign.Center
+                        )
 
                         // Decorative Golden Divider
                         Box(
@@ -222,26 +207,15 @@ fun SplashScreen(
                                 )
                         )
 
-                        // Management Tag
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = "مدیریت: ",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = Color(0xFF94A3B8),
-                                fontSize = 13.sp
-                            )
-                            Text(
-                                text = "Mahmoud Razazzade",
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    brush = luxuryGoldBrush
-                                ),
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 16.sp
-                            )
-                        }
+                        Text(
+                            text = "سازنده: محمود رزاززاده",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                brush = luxuryGoldBrush
+                            ),
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
