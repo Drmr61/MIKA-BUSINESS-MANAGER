@@ -532,4 +532,33 @@ class V8IntegrationTest {
         assertNotEquals("ف-05-0001", nextNum)
         assertNull(db.invoiceDao().getInvoiceByNumberDirect(nextNum))
     } }
+    @Test
+    fun `finalized sale invoice is saved even when stock becomes negative`() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای کم‌موجود", salePrice = 100L, currentStock = 1.0)
+        )
+        val invoice = Invoice(
+            invoiceNumber = "ف-05-NEG-001",
+            type = "فروش",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 300L,
+            finalTotal = 300L,
+            status = "قطعی"
+        )
+        val item = InvoiceItem(
+            productId = productId,
+            productName = "کالای کم‌موجود",
+            quantity = 3.0,
+            unitPrice = 100L,
+            totalPrice = 300L
+        )
+
+        val invoiceId = repository.saveInvoiceWithItems(invoice, listOf(item))
+
+        assertTrue(invoiceId > 0L)
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(1, db.invoiceDao().getInvoiceByNumberDirect("ف-05-NEG-001")?.id?.let { 1 } ?: 0)
+        assertEquals(1, db.stockDao().getMovementsForProduct(productId).size)
+    }
+
 }
