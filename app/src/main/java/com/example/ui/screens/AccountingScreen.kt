@@ -695,14 +695,15 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     Text("چک ${PersianDateHelper.toPersianDigits(selectedCheque.chequeNumber)} • ${CurrencyFormatter.formatAmount(selectedCheque.amount, currency)}")
                     Text("واگذارکننده: ${selectedCheque.customerName}", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(transferRecipient, { transferRecipient = it }, label = { Text("نام شخص دریافت‌کننده *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(transferDate, { transferDate = it }, label = { Text("تاریخ واگذاری شمسی") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(transferDate, { transferDate = PersianDateHelper.formatPersianDateInput(it) }, label = { Text("تاریخ واگذاری شمسی") }, modifier = Modifier.fillMaxWidth(), singleLine = true, isError = !PersianDateHelper.isValidPersianDate(transferDate))
                     OutlinedTextField(transferNotes, { transferNotes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
                     Text("چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
             },
             confirmButton = {
-                Button(enabled = transferRecipient.isNotBlank() && transferDate.isNotBlank(), onClick = {
-                    viewModel.transferReceivableCheque(selectedCheque, transferRecipient, transferDate, transferNotes)
+                Button(enabled = transferRecipient.isNotBlank() && PersianDateHelper.isValidPersianDate(transferDate), onClick = {
+                    val normalizedTransferDate = PersianDateHelper.normalizeAndValidatePersianDate(transferDate) ?: return@Button
+                    viewModel.transferReceivableCheque(selectedCheque, transferRecipient, normalizedTransferDate, transferNotes)
                     transferTargetCheque = null
                 }) { Text("ثبت واگذاری") }
             },
@@ -910,7 +911,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         onValueChange = { clearDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ وصول شمسی") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        isError = !PersianDateHelper.isValidPersianDate(clearDateShamsi),
+                        supportingText = { if (!PersianDateHelper.isValidPersianDate(clearDateShamsi)) Text("تاریخ شمسی معتبر نیست.") }
                     )
                 }
             },
@@ -1083,7 +1086,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         onValueChange = { dueDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ سررسید شمسی *") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        isError = !PersianDateHelper.isValidPersianDate(dueDateShamsi),
+                        supportingText = { if (!PersianDateHelper.isValidPersianDate(dueDateShamsi)) Text("تاریخ شمسی معتبر نیست.") }
                     )
                     OutlinedTextField(
                         value = notes,
@@ -1214,7 +1219,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         onValueChange = { issueDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ دریافت از بانک") },
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        isError = !PersianDateHelper.isValidPersianDate(issueDateShamsi),
+                        supportingText = { if (!PersianDateHelper.isValidPersianDate(issueDateShamsi)) Text("تاریخ شمسی معتبر نیست.") }
                     )
                     OutlinedTextField(
                         value = notes,
