@@ -1395,8 +1395,10 @@ fun ChequeBookCard(
 
 @Composable
 fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
-    val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده")
-    val isIncome = tx.type in listOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
+    val isTransferOut = tx.type == "انتقال_حساب" && tx.description.startsWith("برداشت از حساب")
+    val isTransferIn = tx.type == "انتقال_حساب" && tx.description.startsWith("واریز به حساب")
+    val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده") || isTransferOut
+    val isIncome = tx.type in listOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور") || isTransferIn
 
     Card(
         modifier = Modifier.fillMaxWidth(),
