@@ -153,8 +153,6 @@ class BusinessRepository(private val database: AppDatabase) {
         items: List<InvoiceItem>,
         payments: List<InvoicePayment> = emptyList()
     ): Long = database.withTransaction {
-        val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
-
         val preservedClearedChequeIds = mutableSetOf<Long>()
         val effectiveInvoiceNumber: String
         val invoiceId = if (invoice.id == 0L) {
@@ -162,19 +160,6 @@ class BusinessRepository(private val database: AppDatabase) {
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
             require(duplicateInvoice == null) { "شماره فاکتور ${invoice.invoiceNumber} قبلاً ثبت شده است." }
             effectiveInvoiceNumber = invoice.invoiceNumber
-            // Strict stock check for brand new invoice
-            if (invoice.type == "فروش" && invoice.status == "قطعی" && settings.preventNegativeStock) {
-                for (item in items) {
-                    val product = productDao.getProductByIdDirect(item.productId)
-                    if (product != null && !product.isService) {
-                        if (item.quantity > product.currentStock) {
-                            throw IllegalArgumentException(
-                                "موجودی کالای «${product.name}» کافی نیست. موجودی انبار: ${product.currentStock} ${product.unit} ولی مقدار درخواستی: ${item.quantity} ${product.unit} است."
-                            )
-                        }
-                    }
-                }
-            }
             invoiceDao.insertInvoice(invoice)
         } else {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
@@ -208,20 +193,6 @@ class BusinessRepository(private val database: AppDatabase) {
             } else {
                 invoiceDao.deleteItemsForInvoice(existingInvoice.id)
                 invoiceDao.deletePaymentsForInvoice(existingInvoice.id)
-            }
-
-            // Perform strict stock check on new items after old items are reversed
-            if (invoice.type == "فروش" && invoice.status == "قطعی" && settings.preventNegativeStock) {
-                for (item in items) {
-                    val product = productDao.getProductByIdDirect(item.productId)
-                    if (product != null && !product.isService) {
-                        if (item.quantity > product.currentStock) {
-                            throw IllegalArgumentException(
-                                "موجودی کالای «${product.name}» کافی نیست. موجودی انبار: ${product.currentStock} ${product.unit} ولی مقدار درخواستی: ${item.quantity} ${product.unit} است."
-                            )
-                        }
-                    }
-                }
             }
 
             // Keep original ID and invoiceNumber intact
