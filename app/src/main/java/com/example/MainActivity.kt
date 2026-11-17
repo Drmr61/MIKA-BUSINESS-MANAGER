@@ -131,6 +131,11 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    titleContentColor = MaterialTheme.colorScheme.onSurface,
+                    actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                ),
                 title = {
                     Text(
                         text = when (currentTab) {
@@ -198,7 +203,10 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
         },
         bottomBar = {
             NavigationBar(
-                modifier = Modifier.testTag("bottom_nav_bar")
+                modifier = Modifier.testTag("bottom_nav_bar"),
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface,
+                tonalElevation = 4.dp
             ) {
                 val primaryTabs = listOf(
                     Triple(ScreenTab.DASHBOARD, "داشبورد", Icons.Default.Dashboard),
@@ -214,6 +222,13 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                         onClick = { viewModel.selectTab(tab) },
                         icon = { Icon(icon, contentDescription = title) },
                         label = { Text(title, fontSize = 11.sp, fontWeight = if (currentTab == tab) FontWeight.Bold else FontWeight.Normal) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.secondary,
+                            selectedTextColor = MaterialTheme.colorScheme.secondary,
+                            indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
                         modifier = Modifier.testTag("nav_${tab.name.lowercase()}")
                     )
                 }
