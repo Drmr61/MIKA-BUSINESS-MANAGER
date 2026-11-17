@@ -56,7 +56,7 @@ fun SplashScreen(
         launch {
             progressAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 3000, easing = LinearEasing)
+                animationSpec = tween(durationMillis = 5000, easing = LinearEasing)
             )
         }
         // Exactly 5 seconds display
@@ -127,7 +127,7 @@ fun SplashScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.mipmap.ic_launcher),
+                        painter = painterResource(id = R.drawable.ic_launcher_foreground),
                         contentDescription = "آیکون حسابداری هوش مصنوعی میکا",
                         modifier = Modifier
                             .fillMaxSize()
