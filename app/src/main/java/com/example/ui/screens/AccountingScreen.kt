@@ -907,7 +907,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
 
                     OutlinedTextField(
                         value = clearDateShamsi,
-                        onValueChange = { clearDateShamsi = it },
+                        onValueChange = { clearDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ وصول شمسی") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -917,8 +917,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        if (selectedBankId > 0) {
-                            viewModel.clearCheque(ch.id, selectedBankId, clearDateShamsi)
+                        val normalizedDate = PersianDateHelper.normalizeAndValidatePersianDate(clearDateShamsi)
+                        if (selectedBankId > 0 && normalizedDate != null) {
+                            viewModel.clearCheque(ch.id, selectedBankId, normalizedDate)
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = if (isPayable) RoseExpense else EmeraldSuccess)
@@ -1079,7 +1080,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     )
                     OutlinedTextField(
                         value = dueDateShamsi,
-                        onValueChange = { dueDateShamsi = it },
+                        onValueChange = { dueDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ سررسید شمسی *") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -1097,7 +1098,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 Button(
                     onClick = {
                         val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
-                        if (chequeNumber.isNotBlank() && amt > 0) {
+                        val normalizedDueDate = PersianDateHelper.normalizeAndValidatePersianDate(dueDateShamsi)
+                        if (chequeNumber.isNotBlank() && amt > 0 && normalizedDueDate != null) {
                             val bookAccId = chequeBooks.find { it.id == selectedChequeBookId }?.bankAccountId
                             viewModel.saveCheque(
                                 ch.copy(
@@ -1106,7 +1108,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     bankName = bankName.trim(),
                                     branchName = branchName.trim(),
                                     drawerName = drawerName.trim(),
-                                    dueDateShamsi = dueDateShamsi.trim(),
+                                    dueDateShamsi = normalizedDueDate,
                                     notes = notes.trim(),
                                     chequeBookId = selectedChequeBookId,
                                     depositedBankAccountId = ch.depositedBankAccountId ?: bookAccId,
@@ -1209,7 +1211,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     )
                     OutlinedTextField(
                         value = issueDateShamsi,
-                        onValueChange = { issueDateShamsi = it },
+                        onValueChange = { issueDateShamsi = PersianDateHelper.formatPersianDateInput(it) },
                         label = { Text("تاریخ دریافت از بانک") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -1245,7 +1247,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         val eNum = CurrencyFormatter.parseLongInput(endNumberInput) ?: sNum
                         val total = PersianDateHelper.toEnglishDigits(totalLeavesInput).trim().toIntOrNull()
                             ?: maxOf(1, (eNum - sNum + 1).toInt())
-                        if (bankTitle.isNotBlank() && seriesNumber.isNotBlank()) {
+                        val normalizedIssueDate = PersianDateHelper.normalizeAndValidatePersianDate(issueDateShamsi)
+                        if (bankTitle.isNotBlank() && seriesNumber.isNotBlank() && normalizedIssueDate != null) {
                             viewModel.saveChequeBook(
                                 book.copy(
                                     bankTitle = bankTitle.trim(),
@@ -1254,7 +1257,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     startNumber = sNum,
                                     endNumber = eNum,
                                     totalLeaves = total,
-                                    issueDateShamsi = issueDateShamsi.trim(),
+                                    issueDateShamsi = normalizedIssueDate,
                                     notes = notes.trim(),
                                     isActive = isActive
                                 )
