@@ -15,6 +15,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Loan
@@ -36,9 +37,15 @@ fun LoansScreen(viewModel: BusinessViewModel) {
     var editingInstallment by remember { mutableStateOf<LoanInstallment?>(null) }
     var loanToDelete by remember { mutableStateOf<Loan?>(null) }
 
-    Scaffold(floatingActionButton = {
-        FloatingActionButton(onClick = { showLoanDialog = true }) { Icon(Icons.Default.Add, contentDescription = "افزودن وام") }
-    }) { padding ->
+    Scaffold(
+        modifier = Modifier.testTag("loans_screen"),
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showLoanDialog = true },
+                modifier = Modifier.testTag("add_loan_fab")
+            ) { Icon(Icons.Default.Add, contentDescription = "افزودن وام") }
+        }
+    ) { padding ->
         if (loans.isEmpty()) {
             Box(Modifier.fillMaxSize().padding(padding).padding(24.dp), contentAlignment = Alignment.Center) {
                 Text("هنوز وامی ثبت نشده است. برای شروع، وام جدید اضافه کنید.", style = MaterialTheme.typography.bodyLarge)
