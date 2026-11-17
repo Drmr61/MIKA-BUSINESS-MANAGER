@@ -214,17 +214,6 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // Stock validation check if sales invoice
-                            if (invoiceType == "فروش" && (settings?.preventNegativeStock == true)) {
-                                for (item in invoiceItems) {
-                                    val prod = products.find { it.id == item.productId }
-                                    if (prod != null && !prod.isService && item.quantity > prod.currentStock) {
-                                        errorMessage = "موجودی کالای «${prod.name}» کافی نیست (موجودی: ${prod.currentStock} ${prod.unit}، درخواست: ${item.quantity} ${prod.unit}). طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست."
-                                        return@TextButton
-                                    }
-                                }
-                            }
-
                             coroutineScope.launch {
                                 try {
                                     val determinedMethod = when {
@@ -1127,7 +1116,6 @@ fun CreateInvoiceScreen(
                         val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                        val preventNegative = settings?.preventNegativeStock ?: false
 
                         if (isStockInsufficient) {
                             Card(
@@ -1144,11 +1132,7 @@ fun CreateInvoiceScreen(
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = RoseExpense, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (preventNegative) {
-                                            "⚠️ کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است. طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست!"
-                                        } else {
-                                            "⚠️ هشدار کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است و کمتر از مقدار درخواستی (${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)}) می‌باشد!"
-                                        },
+                                        text = "⚠️ هشدار کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است و کمتر از مقدار درخواستی (${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)}) می‌باشد!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = RoseExpense,
                                         fontWeight = FontWeight.Bold
@@ -1174,12 +1158,8 @@ fun CreateInvoiceScreen(
                 if (selectedProduct != null) {
                     val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                    val preventNegative = settings?.preventNegativeStock ?: false
-                    val canAdd = !(preventNegative && isStockInsufficient)
-
                     Button(
                         onClick = {
-                            if (!canAdd) return@Button
                             val prod = selectedProduct!!
                             val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                             val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
@@ -1198,9 +1178,8 @@ fun CreateInvoiceScreen(
                             )
                             showAddProductDialog = false
                         },
-                        enabled = canAdd
                     ) {
-                        Text(if (canAdd) "افزودن به فاکتور" else "عدم موجودی کافی")
+                        Text("افزودن به فاکتور")
                     }
                 }
             },
