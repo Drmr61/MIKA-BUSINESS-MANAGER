@@ -1083,7 +1083,7 @@ fun CreateInvoiceScreen(
                         ) {
                             OutlinedTextField(
                                 value = quantityInput,
-                                onValueChange = { quantityInput = it },
+                                onValueChange = { quantityInput = CurrencyFormatter.formatQuantityInput(it) },
                                 label = { Text("تعداد (${selectedProduct!!.unit})") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f),
