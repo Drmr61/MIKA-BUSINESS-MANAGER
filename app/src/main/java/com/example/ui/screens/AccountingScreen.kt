@@ -56,6 +56,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var transferRecipient by remember { mutableStateOf("") }
     var transferDate by remember { mutableStateOf(PersianDateHelper.getTodayPersianString()) }
     var transferNotes by remember { mutableStateOf("") }
+    var accountPendingDelete by remember { mutableStateOf<BankAccount?>(null) }
+    var chequePendingDelete by remember { mutableStateOf<Cheque?>(null) }
 
     val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
     val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
@@ -416,7 +418,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                             }
                                             if (accounts.size > 1) {
                                                 IconButton(
-                                                    onClick = { viewModel.deleteAccount(account) },
+                                                    onClick = { accountPendingDelete = account },
                                                     modifier = Modifier.size(32.dp)
                                                 ) {
                                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Account", tint = RoseExpense, modifier = Modifier.size(18.dp))
@@ -520,7 +522,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     currency = currency,
                                     onClear = { viewModel.openClearChequeDialog(ch) },
                                     onBounce = { viewModel.openBounceChequeDialog(ch) },
-                                    onDelete = { viewModel.deleteCheque(ch) },
+                                    onDelete = { chequePendingDelete = ch },
                                     onTransfer = { transferTargetCheque = ch; transferRecipient = ""; transferDate = PersianDateHelper.getTodayPersianString(); transferNotes = "" }
                                 )
                             }
@@ -684,6 +686,53 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 }
             }
         }
+    }
+
+    // Confirm destructive financial-record actions before touching stored history.
+    accountPendingDelete?.let { account ->
+        AlertDialog(
+            onDismissRequest = { accountPendingDelete = null },
+            title = { Text("تأیید حذف حساب بانکی") },
+            text = {
+                Text(
+                    "حساب «${account.title}» با موجودی ${CurrencyFormatter.formatAmount(account.currentBalance, currency)} انتخاب شده است. حذف حسابی که گردش مالی، چک یا سابقه دارد ممکن است پیوند سوابق را مختل کند. اگر حساب سابقه دارد، آن را غیرفعال کنید؛ فقط حساب آزمایشی و بدون سابقه را حذف کنید."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteAccount(account)
+                        accountPendingDelete = null
+                    }
+                ) { Text("حذف حساب", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { accountPendingDelete = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+    chequePendingDelete?.let { cheque ->
+        AlertDialog(
+            onDismissRequest = { chequePendingDelete = null },
+            title = { Text("تأیید حذف چک") },
+            text = {
+                Text(
+                    "چک شماره ${PersianDateHelper.toPersianDigits(cheque.chequeNumber)} به مبلغ ${CurrencyFormatter.formatAmount(cheque.amount, currency)} حذف شود؟ فقط چکی را حذف کنید که اشتباهی ثبت شده و هنوز وصول، واگذاری یا عملیات مالی مرتبط ندارد."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteCheque(cheque)
+                        chequePendingDelete = null
+                    }
+                ) { Text("حذف چک", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { chequePendingDelete = null }) { Text("انصراف") }
+            }
+        )
     }
 
     transferTargetCheque?.let { selectedCheque ->
