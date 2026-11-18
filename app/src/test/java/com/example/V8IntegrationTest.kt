@@ -54,6 +54,44 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `cheque endorsement rejects invalid dates and stores normalized Persian dates`() { runBlocking {
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "DATE-TEST-01",
+                amount = 1_000_000L,
+                bankName = "ملت",
+                drawerName = "مشتری آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                status = ChequeStatus.PENDING,
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.transferReceivableCheque(
+                    chequeId,
+                    "تأمین‌کننده آزمایشی",
+                    "۱۴۰۵/۱۰/۳۱"
+                )
+            }
+        }
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+
+        repository.transferReceivableCheque(
+            chequeId,
+            "تأمین‌کننده آزمایشی",
+            "۱۴۰۵-۰۹-۰۵"
+        )
+        val transferred = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, transferred.status)
+        assertEquals("1405/09/05", transferred.transferredDateShamsi)
+    } }
+
+    @Test
     fun `persian and arabic digit conversion and decimal parsing work consistently`() {
         assertEquals("10345764908", PersianDateHelper.toEnglishDigits("۱۰۳۴۵۷۶۴۹۰۸"))
         assertEquals("1405/08/25", PersianDateHelper.toEnglishDigits("١٤٠٥/٠٨/٢٥"))
