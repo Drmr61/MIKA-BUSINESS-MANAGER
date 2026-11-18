@@ -20,6 +20,44 @@ object PersianDateHelper {
         return day <= maxDay
     }
 
+    /** Adds date separators automatically while the user enters up to 8 digits. */
+    fun formatDateInput(raw: String): String {
+        val digits = toEnglishDigits(raw).filter(Char::isDigit).take(8)
+        val formatted = buildString {
+            append(digits.take(4))
+            if (digits.length > 4) {
+                append('/')
+                append(digits.substring(4, minOf(6, digits.length)))
+            }
+            if (digits.length > 6) {
+                append('/')
+                append(digits.substring(6))
+            }
+        }
+        return toPersianDigits(formatted)
+    }
+
+    /** Returns a canonical YYYY/MM/DD date or rejects an invalid Solar Hijri date. */
+    fun normalizeAndValidateDate(value: String): String {
+        val digits = toEnglishDigits(value.trim()).replace('-', '/').replace('.', '/')
+        val parts = when {
+            digits.contains('/') -> digits.split('/')
+            digits.length == 8 && digits.all(Char::isDigit) ->
+                listOf(digits.substring(0, 4), digits.substring(4, 6), digits.substring(6, 8))
+            else -> emptyList()
+        }
+        require(parts.size == 3 && parts.all { it.isNotBlank() }) {
+            "تاریخ را به شکل سال/ماه/روز کامل وارد کنید."
+        }
+        val year = parts[0].toIntOrNull() ?: throw IllegalArgumentException("سال تاریخ معتبر نیست.")
+        val month = parts[1].toIntOrNull() ?: throw IllegalArgumentException("ماه تاریخ معتبر نیست.")
+        val day = parts[2].toIntOrNull() ?: throw IllegalArgumentException("روز تاریخ معتبر نیست.")
+        require(year in 1300..1500 && isValidPersianDate(year, month, day)) {
+            "تاریخ شمسی معتبر نیست؛ لطفاً تاریخ صحیح وارد کنید."
+        }
+        return String.format(java.util.Locale.US, "%04d/%02d/%02d", year, month, day)
+    }
+
     private val JALALI_YEAR_BREAKS = intArrayOf(
         -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181,
         1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394,
