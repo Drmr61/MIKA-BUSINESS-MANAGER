@@ -1288,7 +1288,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         referenceInvoiceNumber = invoice.invoiceNumber,
                         description = "دریافت وجه (${payment.method}) بابت فاکتور ${invoice.invoiceNumber}",
                         timestamp = System.currentTimeMillis(),
-                        dateShamsi = paymentDateShamsi
+                        dateShamsi = validatedPaymentDate
                     )
                 )
             }
