@@ -488,7 +488,7 @@ fun ProductEditDialog(
                         ) {
                             OutlinedTextField(
                                 value = currentStock,
-                                onValueChange = { currentStock = it },
+                                onValueChange = { currentStock = CurrencyFormatter.formatQuantityInput(it) },
                                 label = { Text("موجودی اولیه") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f),
