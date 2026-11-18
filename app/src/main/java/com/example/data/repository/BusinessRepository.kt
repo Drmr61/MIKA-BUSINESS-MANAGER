@@ -668,35 +668,60 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- Cheque Operations ---
+    private fun normalizeAndValidateChequeDate(value: String): String {
+        val digits = PersianDateHelper.toEnglishDigits(value.trim())
+        val normalized = digits.replace('-', '/').replace('.', '/')
+        val parts = when {
+            normalized.contains('/') -> normalized.split('/')
+            normalized.length == 8 && normalized.all { it.isDigit() } ->
+                listOf(normalized.substring(0, 4), normalized.substring(4, 6), normalized.substring(6, 8))
+            else -> emptyList()
+        }
+        require(parts.size == 3) { "تاریخ سررسید چک را به شکل سال/ماه/روز وارد کنید." }
+        val year = parts[0].toIntOrNull()
+            ?: throw IllegalArgumentException("سال تاریخ سررسید معتبر نیست.")
+        val month = parts[1].toIntOrNull()
+            ?: throw IllegalArgumentException("ماه تاریخ سررسید معتبر نیست.")
+        val day = parts[2].toIntOrNull()
+            ?: throw IllegalArgumentException("روز تاریخ سررسید معتبر نیست.")
+        require(year in 1300..1500 && PersianDateHelper.isValidPersianDate(year, month, day)) {
+            "تاریخ سررسید چک معتبر نیست؛ لطفاً تاریخ شمسی صحیح وارد کنید."
+        }
+        return String.format(java.util.Locale.US, "%04d/%02d/%02d", year, month, day)
+    }
+
     suspend fun saveCheque(cheque: Cheque): Long = database.withTransaction {
         require(cheque.amount > 0L) { "مبلغ چک باید بزرگتر از صفر باشد." }
         require(cheque.chequeNumber.isNotBlank()) { "شماره یا شناسه صیادی چک الزامی است." }
-        if (cheque.id == 0L) {
-            require(cheque.status == ChequeStatus.PENDING) {
+        val validatedCheque = cheque.copy(
+            dueDateShamsi = normalizeAndValidateChequeDate(cheque.dueDateShamsi)
+        )
+        if (validatedCheque.id == 0L) {
+            require(validatedCheque.status == ChequeStatus.PENDING) {
                 "چک جدید فقط با وضعیت «در انتظار وصول» قابل ثبت است."
             }
-            if (cheque.chequeBookId != null) {
-                validateAndConsumeChequeBookLeaf(cheque)
+            if (validatedCheque.chequeBookId != null) {
+                validateAndConsumeChequeBookLeaf(validatedCheque)
             }
-            chequeDao.insertCheque(cheque)
+            chequeDao.insertCheque(validatedCheque)
         } else {
-            val existing = chequeDao.getChequeByIdDirect(cheque.id)
+            val existing = chequeDao.getChequeByIdDirect(validatedCheque.id)
                 ?: throw IllegalArgumentException("چک موردنظر یافت نشد.")
-            require(existing.status == cheque.status) {
+            require(existing.status == validatedCheque.status) {
                 "تغییر وضعیت چک باید از مسیر عملیات مالی انجام شود."
             }
             require(
-                existing.amount == cheque.amount &&
-                existing.chequeNumber == cheque.chequeNumber &&
-                existing.invoiceId == cheque.invoiceId &&
-                existing.invoiceNumber == cheque.invoiceNumber &&
-                existing.customerId == cheque.customerId &&
-                existing.depositedBankAccountId == cheque.depositedBankAccountId
+                existing.amount == validatedCheque.amount &&
+                existing.chequeNumber == validatedCheque.chequeNumber &&
+                existing.invoiceId == validatedCheque.invoiceId &&
+                existing.invoiceNumber == validatedCheque.invoiceNumber &&
+                existing.customerId == validatedCheque.customerId &&
+                existing.depositedBankAccountId == validatedCheque.depositedBankAccountId
             ) {
                 "مشخصات مالی و هویتی چک پس از ثبت قابل ویرایش نیست؛ برای اصلاح، عملیات کنترل‌شده لازم است."
             }
-            chequeDao.updateCheque(cheque)
-            cheque.id
+            chequeDao.updateCheque(validatedCheque)
+            validatedCheque.id
         }
     }
 
