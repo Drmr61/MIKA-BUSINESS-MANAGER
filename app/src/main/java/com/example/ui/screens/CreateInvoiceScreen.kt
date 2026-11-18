@@ -353,7 +353,8 @@ fun CreateInvoiceScreen(
                     )
                     OutlinedTextField(
                         value = dateShamsi,
-                        onValueChange = { dateShamsi = it },
+                        onValueChange = { dateShamsi = PersianDateHelper.formatDateInput(it) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ شمسی") },
                         modifier = Modifier.weight(1f),
                         singleLine = true
@@ -1409,7 +1410,8 @@ fun CreateInvoiceScreen(
                             Spacer(modifier = Modifier.height(6.dp))
                             OutlinedTextField(
                                 value = chequeDueDateInput,
-                                onValueChange = { chequeDueDateInput = it },
+                                onValueChange = { chequeDueDateInput = PersianDateHelper.formatDateInput(it) },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 label = { Text("تاریخ سررسید شمسی (مثلاً ۱۴۰۳/۱۰/۲۰) *") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
