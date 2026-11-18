@@ -145,19 +145,8 @@ class BusinessRepository(private val database: AppDatabase) {
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
             require(duplicateInvoice == null) { "شماره فاکتور ${invoice.invoiceNumber} قبلاً ثبت شده است." }
             effectiveInvoiceNumber = invoice.invoiceNumber
-            // Strict stock check for brand new invoice
-            if (invoice.type == "فروش" && invoice.status == "قطعی" && settings.preventNegativeStock) {
-                for (item in items) {
-                    val product = productDao.getProductByIdDirect(item.productId)
-                    if (product != null && !product.isService) {
-                        if (item.quantity > product.currentStock) {
-                            throw IllegalArgumentException(
-                                "موجودی کالای «${product.name}» کافی نیست. موجودی انبار: ${product.currentStock} ${product.unit} ولی مقدار درخواستی: ${item.quantity} ${product.unit} است."
-                            )
-                        }
-                    }
-                }
-            }
+            // Negative stock is allowed by business rule. The invoice UI warns the user,
+            // while inventory movements below record the resulting negative balance.
             invoiceDao.insertInvoice(invoice)
         } else {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
@@ -193,19 +182,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 invoiceDao.deletePaymentsForInvoice(existingInvoice.id)
             }
 
-            // Perform strict stock check on new items after old items are reversed
-            if (invoice.type == "فروش" && invoice.status == "قطعی" && settings.preventNegativeStock) {
-                for (item in items) {
-                    val product = productDao.getProductByIdDirect(item.productId)
-                    if (product != null && !product.isService) {
-                        if (item.quantity > product.currentStock) {
-                            throw IllegalArgumentException(
-                                "موجودی کالای «${product.name}» کافی نیست. موجودی انبار: ${product.currentStock} ${product.unit} ولی مقدار درخواستی: ${item.quantity} ${product.unit} است."
-                            )
-                        }
-                    }
-                }
-            }
+            // Negative stock is allowed by business rule. The invoice UI warns the user,
+            // and the inventory adjustment below records the resulting negative balance.
 
             // Keep original ID and invoiceNumber intact
             invoiceDao.updateInvoice(invoice.copy(id = existingInvoice.id, invoiceNumber = effectiveInvoiceNumber))
