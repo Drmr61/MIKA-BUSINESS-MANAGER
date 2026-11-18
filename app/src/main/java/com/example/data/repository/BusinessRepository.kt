@@ -434,13 +434,16 @@ class BusinessRepository(private val database: AppDatabase) {
                         }
                         // The invoice payment form stores the cheque's own due date in a labeled
                         // note; prefer it over the invoice-wide due date.
-                        val chequeDueDate = Regex("سررسید\\s*:\\s*([^|]+)")
+                        val rawChequeDueDate = Regex("سررسید\\s*:\\s*([^|]+)")
                             .find(payment.notes)
                             ?.groupValues
                             ?.getOrNull(1)
                             ?.trim()
                             ?.takeIf { it.isNotBlank() }
                             ?: invoice.dueDateShamsi.ifBlank { invoice.dateShamsi }
+                        // Validate invoice-created cheques through the same strict Jalali date
+                        // path as standalone cheques; otherwise invoice payments could bypass it.
+                        val chequeDueDate = normalizeAndValidateChequeDate(rawChequeDueDate)
 
                         val chequeBookId = if (!isSale) {
                             Regex("دسته‌چک\\s*:\\s*(\\d+)")
