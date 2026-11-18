@@ -54,6 +54,51 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `invoice-created cheque rejects invalid due date before saving invoice effects`() { runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمایشی", type = "تأمین‌کننده"))
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمایشی", purchasePrice = 1_000_000L, salePrice = 1_500_000L, currentStock = 0.0)
+        )
+        val invoice = Invoice(
+            invoiceNumber = "DATE-INV-01",
+            type = "خرید",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده آزمایشی",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 1_000_000L,
+            finalTotal = 1_000_000L,
+            paidAmount = 1_000_000L,
+            remainingBalance = 0L,
+            paymentMethod = PaymentMethod.CHEQUE
+        )
+        val item = InvoiceItem(
+            productId = productId,
+            productName = "کالای آزمایشی",
+            quantity = 1.0,
+            unitPrice = 1_000_000L,
+            totalPrice = 1_000_000L
+        )
+        val invalidPayment = InvoicePayment(
+            invoiceNumber = "DATE-INV-01",
+            method = PaymentMethod.CHEQUE,
+            amount = 1_000_000L,
+            trackingNumber = "DATE-CHEQUE-01",
+            notes = "سررسید: ۱۴۰۵/۱۰/۳۱"
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(invoice, listOf(item), listOf(invalidPayment)) }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("DATE-INV-01"))
+        assertTrue(db.chequeDao().getChequesForInvoiceDirect("DATE-INV-01").isEmpty())
+
+        val validPayment = invalidPayment.copy(notes = "سررسید: ۱۴۰۵-۱۰-۳۰")
+        repository.saveInvoiceWithItems(invoice, listOf(item), listOf(validPayment))
+        val savedCheque = db.chequeDao().getChequesForInvoiceDirect("DATE-INV-01").single()
+        assertEquals("1405/10/30", savedCheque.dueDateShamsi)
+    } }
+
+    @Test
     fun `cheque endorsement rejects invalid dates and stores normalized Persian dates`() { runBlocking {
         val chequeId = repository.saveCheque(
             Cheque(
