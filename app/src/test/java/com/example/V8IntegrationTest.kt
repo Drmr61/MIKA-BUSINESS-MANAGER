@@ -54,6 +54,28 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `cheque clearing rejects invalid action date without changing balances or status`() { runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 5_000_000L)
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "CLEAR-DATE-01",
+                amount = 1_000_000L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.clearCheque(chequeId, bankId, "۱۴۰۵/۱۰/۳۱") }
+        }
+        assertEquals(ChequeStatus.PENDING, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(5_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    } }
+
+    @Test
     fun `invoice-created cheque rejects invalid due date before saving invoice effects`() { runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمایشی", type = "تأمین‌کننده"))
         val productId = repository.saveProduct(
