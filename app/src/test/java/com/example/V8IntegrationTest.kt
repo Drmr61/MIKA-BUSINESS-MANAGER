@@ -44,6 +44,16 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `strict Persian date validation checks month lengths and leap years`() {
+        assertTrue(PersianDateHelper.isValidPersianDate(1405, 10, 30))
+        assertFalse(PersianDateHelper.isValidPersianDate(1405, 10, 31))
+        assertTrue(PersianDateHelper.isValidPersianDate(1403, 12, 30))
+        assertFalse(PersianDateHelper.isValidPersianDate(1404, 12, 30))
+        assertFalse(PersianDateHelper.isValidPersianDate(1405, 13, 1))
+        assertFalse(PersianDateHelper.isValidPersianDate(1405, 1, 32))
+    }
+
+    @Test
     fun `persian and arabic digit conversion and decimal parsing work consistently`() {
         assertEquals("10345764908", PersianDateHelper.toEnglishDigits("۱۰۳۴۵۷۶۴۹۰۸"))
         assertEquals("1405/08/25", PersianDateHelper.toEnglishDigits("١٤٠٥/٠٨/٢٥"))
