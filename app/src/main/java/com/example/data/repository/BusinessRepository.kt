@@ -98,8 +98,33 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteAccount(account: BankAccount) {
-        accountAndSettingsDao.deleteAccount(account)
+    suspend fun deleteAccount(account: BankAccount) = database.withTransaction {
+        val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
+            ?: return@withTransaction
+
+        require(current.currentBalance == 0L) {
+            "حساب «${current.title}» موجودی غیرصفر دارد. ابتدا موجودی آن را تعیین تکلیف کنید یا حساب را غیرفعال کنید."
+        }
+
+        val hasTransactionHistory =
+            transactionDao.getTransactionsForAccountDirect(current.id).isNotEmpty()
+        val hasInvoicePaymentHistory =
+            invoiceDao.getAllInvoicePaymentsDirect().any { it.bankAccountId == current.id }
+        val hasInvoiceHistory =
+            invoiceDao.getAllInvoicesDirect().any { it.bankAccountId == current.id }
+        val hasChequeHistory =
+            chequeDao.getAllChequesDirect().any { it.depositedBankAccountId == current.id }
+
+        require(
+            !hasTransactionHistory &&
+                !hasInvoicePaymentHistory &&
+                !hasInvoiceHistory &&
+                !hasChequeHistory
+        ) {
+            "این حساب سابقه مالی، فاکتور یا چک مرتبط دارد و حذف آن مجاز نیست. برای حفظ سوابق، حساب را غیرفعال کنید."
+        }
+
+        accountAndSettingsDao.deleteAccount(current)
     }
 
     suspend fun updateSettings(settings: BusinessSettings) {
