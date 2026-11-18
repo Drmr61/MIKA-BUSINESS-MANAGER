@@ -200,14 +200,17 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // Stock validation check if sales invoice
-                            if (invoiceType == "فروش" && (settings?.preventNegativeStock == true)) {
-                                for (item in invoiceItems) {
-                                    val prod = products.find { it.id == item.productId }
-                                    if (prod != null && !prod.isService && item.quantity > prod.currentStock) {
-                                        errorMessage = "موجودی کالای «${prod.name}» کافی نیست (موجودی: ${prod.currentStock} ${prod.unit}، درخواست: ${item.quantity} ${prod.unit}). طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست."
-                                        return@TextButton
-                                    }
+                            // Negative stock is permitted by the approved business rule.
+                            // Show a warning, but never block saving a finalized sales invoice.
+                            if (invoiceType == "فروش") {
+                                val shortageNames = invoiceItems.mapNotNull { item ->
+                                    val product = products.find { it.id == item.productId }
+                                    if (product != null && !product.isService &&
+                                        item.quantity > product.currentStock
+                                    ) product.name else null
+                                }.distinct()
+                                if (shortageNames.isNotEmpty()) {
+                                    errorMessage = "هشدار کسری موجودی: ${shortageNames.joinToString("، ")}. فاکتور با موجودی منفی ثبت می‌شود."
                                 }
                             }
 
@@ -1160,8 +1163,8 @@ fun CreateInvoiceScreen(
                 if (selectedProduct != null) {
                     val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                    val preventNegative = settings?.preventNegativeStock ?: false
-                    val canAdd = !(preventNegative && isStockInsufficient)
+                    // Insufficient stock is a warning only; adding the item remains allowed.
+                    val canAdd = true
 
                     Button(
                         onClick = {
