@@ -44,7 +44,7 @@ object CurrencyFormatter {
         val explicitDecimal = normalized.contains('٫') || normalized.contains(',')
         val dotParts = normalized.split('.')
         val dotIsGrouping = !explicitDecimal && normalized.contains('.') &&
-            (dotParts.size > 2 || (dotParts.size == 2 && dotParts.last().length == 3))
+            (dotParts.size > 2 || (dotParts.size == 2 && dotParts.last().length >= 3))
 
         val decimalSeparatorIndex = when {
             normalized.contains('٫') -> normalized.lastIndexOf('٫')
@@ -70,7 +70,7 @@ object CurrencyFormatter {
         val hasExplicitDecimal = normalized.contains('٫') || normalized.contains(',')
         val dotParts = normalized.split('.')
         val dotIsGrouping = !hasExplicitDecimal && normalized.contains('.') &&
-            (dotParts.size > 2 || (dotParts.size == 2 && dotParts.last().length == 3))
+            (dotParts.size > 2 || (dotParts.size == 2 && dotParts.last().length >= 3))
         val decimalIndex = when {
             normalized.contains('٫') -> normalized.lastIndexOf('٫')
             normalized.contains(',') -> normalized.lastIndexOf(',')
