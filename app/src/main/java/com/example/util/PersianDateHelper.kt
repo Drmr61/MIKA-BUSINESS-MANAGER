@@ -5,6 +5,32 @@ import java.util.Date
 
 object PersianDateHelper {
 
+    /**
+     * Validates a Solar Hijri date using Android ICU's Persian calendar.
+     * ICU performs the calendar's leap-year and month-length calculations.
+     */
+    fun isValidPersianDate(year: Int, month: Int, day: Int): Boolean {
+        if (year !in 1..3000 || month !in 1..12 || day !in 1..31) return false
+        return try {
+            val calendar = android.icu.util.PersianCalendar(
+                android.icu.util.TimeZone.getTimeZone("UTC")
+            ).apply {
+                isLenient = false
+                clear()
+                set(android.icu.util.Calendar.YEAR, year)
+                set(android.icu.util.Calendar.MONTH, month - 1)
+                set(android.icu.util.Calendar.DAY_OF_MONTH, day)
+                set(android.icu.util.Calendar.HOUR_OF_DAY, 12)
+            }
+            calendar.timeInMillis
+            true
+        } catch (_: IllegalArgumentException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
     private val PERSIAN_MONTH_NAMES = arrayOf(
         "فروردین", "اردیبهشت", "خرداد",
         "تیر", "مرداد", "شهریور",
