@@ -162,6 +162,11 @@ class BusinessRepository(private val database: AppDatabase) {
         payments: List<InvoicePayment> = emptyList()
     ): Long = database.withTransaction {
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
+        val normalizedInvoice = invoice.copy(
+            dateShamsi = normalizeAndValidateChequeDate(invoice.dateShamsi),
+            dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
+                ?.let(::normalizeAndValidateChequeDate).orEmpty()
+        )
 
         val preservedClearedChequeIds = mutableSetOf<Long>()
         val effectiveInvoiceNumber: String
@@ -211,11 +216,11 @@ class BusinessRepository(private val database: AppDatabase) {
             // and the inventory adjustment below records the resulting negative balance.
 
             // Keep original ID and invoiceNumber intact
-            invoiceDao.updateInvoice(invoice.copy(id = existingInvoice.id, invoiceNumber = effectiveInvoiceNumber))
+            invoiceDao.updateInvoice(normalizedInvoice.copy(id = existingInvoice.id, invoiceNumber = effectiveInvoiceNumber))
             existingInvoice.id
         }
 
-        val finalInvoice = invoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
+        val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
         val mappedItems = items.map { it.copy(invoiceId = invoiceId) }
         invoiceDao.insertInvoiceItems(mappedItems)
 
