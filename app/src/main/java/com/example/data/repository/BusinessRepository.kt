@@ -1501,6 +1501,14 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    suspend fun clearInvoiceItemsForRestore(invoiceIds: Collection<Long>) {
+        invoiceIds.distinct().forEach { invoiceDao.deleteItemsForInvoice(it) }
+    }
+
+    suspend fun clearInvoicePaymentsForRestore(invoiceIds: Collection<Long>) {
+        invoiceIds.distinct().forEach { invoiceDao.deletePaymentsForInvoice(it) }
+    }
+
     suspend fun insertInvoiceItemsDirect(items: List<InvoiceItem>) {
         invoiceDao.insertInvoiceItems(items)
     }
