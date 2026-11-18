@@ -863,6 +863,7 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: throw IllegalArgumentException("چک با شناسه $chequeId یافت نشد.")
 
         if (cheque.status == newStatus) return@withTransaction
+        val validatedActionDateShamsi = normalizeAndValidateChequeDate(actionDateShamsi)
         require(cheque.amount > 0L) { "مبلغ چک نامعتبر است؛ ابتدا اطلاعات چک باید اصلاح شود." }
         require(ChequeStatus.canTransition(cheque.status, newStatus)) {
             "تغییر وضعیت چک از «${cheque.status}» به «$newStatus» مجاز نیست."
@@ -898,7 +899,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             referenceInvoiceNumber = cheque.invoiceNumber,
                             description = "وصول چک صیادی دریافتی شماره ${cheque.chequeNumber} به حساب [${account.title}]",
                             timestamp = System.currentTimeMillis(),
-                            dateShamsi = actionDateShamsi
+                            dateShamsi = validatedActionDateShamsi
                         )
                     )
                 } else {
@@ -918,11 +919,11 @@ class BusinessRepository(private val database: AppDatabase) {
                             referenceInvoiceNumber = cheque.invoiceNumber,
                             description = "کسر و پاس‌شدن چک صادره شماره ${cheque.chequeNumber} از حساب [${account.title}] در وجه ${cheque.customerName}",
                             timestamp = System.currentTimeMillis(),
-                            dateShamsi = actionDateShamsi
+                            dateShamsi = validatedActionDateShamsi
                         )
                     )
                 }
-                chequeDao.updateChequeStatus(chequeId, ChequeStatus.CLEARED, accountId, actionDateShamsi)
+                chequeDao.updateChequeStatus(chequeId, ChequeStatus.CLEARED, accountId, validatedActionDateShamsi)
             }
 
             ChequeStatus.BOUNCED -> {
@@ -931,7 +932,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         ?: throw IllegalStateException("حساب بانکی چک وصول‌شده مشخص نیست؛ امکان ثبت برگشت امن وجود ندارد.")
                     if (isReceivable) {
                         // چک دریافتی که قبلاً واریز شده بود: کسر مجدد از بانک
-                        recordChequeBankReversal(cheque, accountId, "برگشت چک دریافتی", reasonOrNotes, actionDateShamsi)
+                        recordChequeBankReversal(cheque, accountId, "برگشت چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
                         // چک پرداختی که قبلاً کسر شده بود: بازگشت وجه به حساب بانک ما
                         accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
@@ -950,7 +951,7 @@ class BusinessRepository(private val database: AppDatabase) {
                                 referenceInvoiceNumber = cheque.invoiceNumber,
                                 description = "برگشت چک صادره شماره ${cheque.chequeNumber} و احیای موجودی: $reasonOrNotes",
                                 timestamp = System.currentTimeMillis(),
-                                dateShamsi = actionDateShamsi
+                                dateShamsi = validatedActionDateShamsi
                             )
                         )
                     }
@@ -965,7 +966,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     val accountId = cheque.depositedBankAccountId
                         ?: throw IllegalStateException("حساب بانکی چک وصول‌شده مشخص نیست؛ امکان ثبت استرداد امن وجود ندارد.")
                     if (isReceivable) {
-                        recordChequeBankReversal(cheque, accountId, "استرداد چک دریافتی", reasonOrNotes, actionDateShamsi)
+                        recordChequeBankReversal(cheque, accountId, "استرداد چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
                         accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
                     }
@@ -980,7 +981,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     val accountId = cheque.depositedBankAccountId
                         ?: throw IllegalStateException("حساب بانکی چک وصول‌شده مشخص نیست؛ امکان ابطال امن وجود ندارد.")
                     if (isReceivable) {
-                        recordChequeBankReversal(cheque, accountId, "ابطال چک دریافتی", reasonOrNotes, actionDateShamsi)
+                        recordChequeBankReversal(cheque, accountId, "ابطال چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
                         accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
                     }
