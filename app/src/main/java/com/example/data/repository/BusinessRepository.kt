@@ -713,6 +713,12 @@ class BusinessRepository(private val database: AppDatabase) {
             require(existing.status == validatedCheque.status) {
                 "تغییر وضعیت چک باید از مسیر عملیات مالی انجام شود."
             }
+            require(existing.type == validatedCheque.type) {
+                "نوع چک پس از ثبت قابل تغییر نیست؛ برای تغییر نوع، چک را از مسیر مجاز اصلاح و دوباره ثبت کنید."
+            }
+            require(existing.chequeBookId == validatedCheque.chequeBookId) {
+                "دسته‌چک متصل به برگ صادرشده پس از ثبت قابل تغییر نیست."
+            }
             require(
                 existing.amount == validatedCheque.amount &&
                 existing.chequeNumber == validatedCheque.chequeNumber &&
