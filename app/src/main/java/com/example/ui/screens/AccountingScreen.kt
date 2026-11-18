@@ -744,7 +744,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     Text("چک ${PersianDateHelper.toPersianDigits(selectedCheque.chequeNumber)} • ${CurrencyFormatter.formatAmount(selectedCheque.amount, currency)}")
                     Text("واگذارکننده: ${selectedCheque.customerName}", style = MaterialTheme.typography.bodySmall)
                     OutlinedTextField(transferRecipient, { transferRecipient = it }, label = { Text("نام شخص دریافت‌کننده *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
-                    OutlinedTextField(transferDate, { transferDate = it }, label = { Text("تاریخ واگذاری شمسی") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(transferDate, { transferDate = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ واگذاری شمسی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(transferNotes, { transferNotes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
                     Text("چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
                 }
@@ -956,7 +956,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
 
                     OutlinedTextField(
                         value = clearDateShamsi,
-                        onValueChange = { clearDateShamsi = it },
+                        onValueChange = { clearDateShamsi = PersianDateHelper.formatDateInput(it) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ وصول شمسی") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -1128,7 +1129,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     )
                     OutlinedTextField(
                         value = dueDateShamsi,
-                        onValueChange = { dueDateShamsi = it },
+                        onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ سررسید شمسی *") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
@@ -1258,7 +1260,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     )
                     OutlinedTextField(
                         value = issueDateShamsi,
-                        onValueChange = { issueDateShamsi = it },
+                        onValueChange = { issueDateShamsi = PersianDateHelper.formatDateInput(it) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         label = { Text("تاریخ دریافت از بانک") },
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
