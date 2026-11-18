@@ -593,7 +593,7 @@ fun StockAdjustDialog(
 
                 OutlinedTextField(
                     value = amountInput,
-                    onValueChange = { amountInput = it },
+                    onValueChange = { amountInput = CurrencyFormatter.formatQuantityInput(it) },
                     label = { Text("تعداد (${product.unit})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
