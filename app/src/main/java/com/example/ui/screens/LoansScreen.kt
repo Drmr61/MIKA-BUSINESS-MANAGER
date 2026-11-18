@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Loan
 import com.example.data.local.LoanInstallment
@@ -113,7 +115,7 @@ private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (Str
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("نام وام") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(bank, { bank = it }, label = { Text("نام بانک") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(total, { total = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ کل وام") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(total, { total = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ کل وام") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
     }, confirmButton = { TextButton(enabled = name.isNotBlank() && bank.isNotBlank() && (CurrencyFormatter.parseLongInput(total) ?: 0L) > 0L, onClick = { onSave(name.trim(), bank.trim(), CurrencyFormatter.parseLongInput(total) ?: 0L, notes.trim()) }) { Text("ذخیره") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
@@ -125,7 +127,7 @@ private fun InstallmentCreateDialog(initial: LoanInstallment?, onDismiss: () -> 
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت قسط با تاریخ و مبلغ مستقل" else "ویرایش قسط") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(date, { date = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.getTodayPersianString() }) { Text("امروز") } })
-            OutlinedTextField(amount, { amount = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ قسط") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(amount, { amount = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ قسط") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
     }, confirmButton = { TextButton(enabled = date.isNotBlank() && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = { onSave(date.trim(), CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
