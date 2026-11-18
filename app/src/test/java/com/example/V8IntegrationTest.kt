@@ -771,4 +771,29 @@ class V8IntegrationTest {
         assertEquals(500_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
     }
 
+
+    @Test
+    fun `invoice dates are normalized and invalid invoice dates are rejected atomically`() = runBlocking {
+        val invalid = Invoice(
+            invoiceNumber = "INVALID-INVOICE-DATE-01",
+            dateShamsi = "۱۴۰۵/۱۰/۳۱",
+            finalTotal = 0L,
+            status = "قطعی"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(invalid, emptyList()) }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("INVALID-INVOICE-DATE-01"))
+
+        val valid = invalid.copy(
+            invoiceNumber = "VALID-INVOICE-DATE-01",
+            dateShamsi = "۱۴۰۵-۰۹-۰۱",
+            dueDateShamsi = "۱۴۰۵.۱۰.۰۲"
+        )
+        val id = repository.saveInvoiceWithItems(valid, emptyList())
+        val saved = db.invoiceDao().getInvoiceByIdDirect(id)!!
+        assertEquals("1405/09/01", saved.dateShamsi)
+        assertEquals("1405/10/02", saved.dueDateShamsi)
+    }
+
 }
