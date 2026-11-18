@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Loan
 import com.example.data.local.LoanInstallment
@@ -123,14 +125,15 @@ private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (Str
 
 @Composable
 private fun InstallmentCreateDialog(initial: LoanInstallment?, onDismiss: () -> Unit, onSave: (String, Long, String) -> Unit) {
-    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi ?: "") }; var amount by remember(initial) { mutableStateOf(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi?.let(PersianDateHelper::toPersianDigits) ?: "") }; var amount by remember(initial) { mutableStateOf(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    val normalizedDate = remember(date) { runCatching { PersianDateHelper.normalizeAndValidateDate(date) }.getOrNull() }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت قسط با تاریخ و مبلغ مستقل" else "ویرایش قسط") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(date, { date = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.getTodayPersianString() }) { Text("امروز") } })
+            OutlinedTextField(date, { date = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString()) }) { Text("امروز") } })
             OutlinedTextField(amount, { amount = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ قسط") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(enabled = date.isNotBlank() && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = { onSave(date.trim(), CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
+    }, confirmButton = { TextButton(enabled = normalizedDate != null && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = { onSave(normalizedDate!!, CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
 }
 
 @Composable
