@@ -166,6 +166,11 @@ class V8IntegrationTest {
         assertEquals(10345764908L, CurrencyFormatter.parseLongInput("۱۰.۳۴۵.۷۶۴.۹۰۸"))
         assertEquals(9.5, CurrencyFormatter.parseDoubleInput("۹.۵")!!, 0.001)
         assertEquals(12.25, CurrencyFormatter.parseDoubleInput("۱۲٫۲۵")!!, 0.001)
+        assertEquals("۱.۰۰۰٫۵", CurrencyFormatter.formatQuantityInput("1000.5"))
+        assertEquals(1000.5, CurrencyFormatter.parseDoubleInput("۱.۰۰۰٫۵")!!, 0.001)
+        assertEquals("۱.۰۰۰", CurrencyFormatter.formatQuantityInput("1000"))
+        assertEquals(1000.0, CurrencyFormatter.parseDoubleInput("۱.۰۰۰")!!, 0.001)
+        assertEquals(1000.5, CurrencyFormatter.parseDoubleInput("1.000,5")!!, 0.001)
         // Non-amount identifiers should retain Persian digits without 3-digit grouping dots
         assertEquals("۰۹۱۲۳۴۵۶۷۸۹", PersianDateHelper.toPersianDigits("09123456789"))
     }
