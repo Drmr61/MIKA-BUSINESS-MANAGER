@@ -511,6 +511,9 @@ object BackupHelper {
                 // Step 6: Invoice Items (Foreign Key -> invoices.id)
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
                 if (hasInvoiceItems) {
+                    if (invoiceIdMap.isNotEmpty()) {
+                        repository.clearInvoiceItemsForRestore(invoiceIdMap.values)
+                    }
                     val itemArray = root.getJSONArray("invoice_items")
                     val itemsList = mutableListOf<InvoiceItem>()
                     for (i in 0 until itemArray.length()) {
@@ -540,6 +543,9 @@ object BackupHelper {
                 // Step 7: Invoice Payments (Foreign Key -> invoices.id)
                 // If payments key is absent in JSON, current database payments are safely preserved.
                 if (hasPayments) {
+                    if (invoiceIdMap.isNotEmpty()) {
+                        repository.clearInvoicePaymentsForRestore(invoiceIdMap.values)
+                    }
                     val payArray = root.getJSONArray("payments")
                     val paymentsList = mutableListOf<InvoicePayment>()
                     for (i in 0 until payArray.length()) {
