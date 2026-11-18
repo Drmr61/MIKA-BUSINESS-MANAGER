@@ -248,7 +248,7 @@ class V8IntegrationTest {
         }
 
         // 2. Manual payable cheque consumes 1 leaf
-        repository.saveCheque(
+        val manualChequeId = repository.saveCheque(
             Cheque(
                 chequeNumber = "1001",
                 amount = 2_000_000L,
@@ -259,6 +259,20 @@ class V8IntegrationTest {
             )
         )
         assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+
+        // Cheque type and cheque-book identity cannot be changed by editing an existing cheque.
+        val otherBookId = repository.saveChequeBook(
+            ChequeBook(bankTitle = "ملت", seriesNumber = "SR-OTHER", startNumber = 3001L, endNumber = 3010L, totalLeaves = 10)
+        )
+        val savedManualCheque = db.chequeDao().getChequeByIdDirect(manualChequeId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveCheque(savedManualCheque.copy(chequeBookId = otherBookId)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveCheque(savedManualCheque.copy(type = ChequeType.RECEIVABLE)) }
+        }
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals(0, repository.getChequeBookById(otherBookId)!!.usedLeaves)
 
         // 3. Duplicate leaf with Persian digits is rejected
         assertThrows(IllegalArgumentException::class.java) {
