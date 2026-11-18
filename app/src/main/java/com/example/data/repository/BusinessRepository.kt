@@ -727,6 +727,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun transferReceivableCheque(chequeId: Long, recipientName: String, transferDateShamsi: String, notes: String = "") = database.withTransaction {
         require(recipientName.isNotBlank()) { "نام شخص دریافت‌کننده چک الزامی است." }
+        val validatedTransferDate = normalizeAndValidateChequeDate(transferDateShamsi)
         val current = chequeDao.getChequeByIdDirect(chequeId)
             ?: throw IllegalArgumentException("چک موردنظر یافت نشد.")
         require(current.type == ChequeType.RECEIVABLE) { "فقط چک دریافتی از مشتری قابل واگذاری است." }
@@ -734,7 +735,7 @@ class BusinessRepository(private val database: AppDatabase) {
         chequeDao.updateCheque(current.copy(
             status = ChequeStatus.TRANSFERRED,
             transferredToName = recipientName.trim(),
-            transferredDateShamsi = transferDateShamsi.trim(),
+            transferredDateShamsi = validatedTransferDate,
             transferNotes = notes.trim()
         ))
     }
