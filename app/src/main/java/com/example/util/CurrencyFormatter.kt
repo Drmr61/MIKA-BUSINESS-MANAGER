@@ -54,10 +54,12 @@ object CurrencyFormatter {
         }
         val integerRaw = if (decimalSeparatorIndex >= 0) normalized.substring(0, decimalSeparatorIndex) else normalized
         val fractionRaw = if (decimalSeparatorIndex >= 0) normalized.substring(decimalSeparatorIndex + 1) else ""
+        val sign = if (integerRaw.trim().startsWith('-')) "-" else ""
         val integerDigits = integerRaw.filter(Char::isDigit)
         val fractionDigits = fractionRaw.filter(Char::isDigit).take(2)
         val groupedInteger = integerDigits.reversed().chunked(3).joinToString(".").reversed()
-        val formatted = if (decimalSeparatorIndex >= 0) "$groupedInteger٫$fractionDigits" else groupedInteger
+        val signedInteger = sign + groupedInteger
+        val formatted = if (decimalSeparatorIndex >= 0) "$signedInteger٫$fractionDigits" else signedInteger
         return PersianDateHelper.toPersianDigits(formatted)
     }
 
