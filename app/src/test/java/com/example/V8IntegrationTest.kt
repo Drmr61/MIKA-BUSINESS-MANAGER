@@ -192,6 +192,8 @@ class V8IntegrationTest {
         assertEquals(12.25, CurrencyFormatter.parseDoubleInput("۱۲٫۲۵")!!, 0.001)
         assertEquals("۱.۰۰۰٫۵", CurrencyFormatter.formatQuantityInput("1000.5"))
         assertEquals(1000.5, CurrencyFormatter.parseDoubleInput("۱.۰۰۰٫۵")!!, 0.001)
+        assertEquals("۱.۰۰۰٫۵", CurrencyFormatter.formatQuantityInput("۱.۰۰۰.۵"))
+        assertEquals(1000.5, CurrencyFormatter.parseDoubleInput("۱.۰۰۰.۵")!!, 0.001)
         assertEquals("۱.۰۰۰", CurrencyFormatter.formatQuantityInput("1000"))
         assertEquals(1000.0, CurrencyFormatter.parseDoubleInput("۱.۰۰۰")!!, 0.001)
         assertEquals(1000.5, CurrencyFormatter.parseDoubleInput("1.000,5")!!, 0.001)
