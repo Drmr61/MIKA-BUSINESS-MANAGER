@@ -496,7 +496,7 @@ fun ProductEditDialog(
                             )
                             OutlinedTextField(
                                 value = minStock,
-                                onValueChange = { minStock = it },
+                                onValueChange = { minStock = CurrencyFormatter.formatQuantityInput(it) },
                                 label = { Text("حداقل موجودی (هشدار)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f),
