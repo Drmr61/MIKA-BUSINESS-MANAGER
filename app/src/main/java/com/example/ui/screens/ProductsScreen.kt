@@ -399,8 +399,8 @@ fun ProductEditDialog(
     var unit by remember { mutableStateOf(initialProduct.unit) }
     var purchasePrice by remember { mutableStateOf(CurrencyFormatter.formatInput(initialProduct.purchasePrice.toString())) }
     var salePrice by remember { mutableStateOf(CurrencyFormatter.formatInput(initialProduct.salePrice.toString())) }
-    var currentStock by remember { mutableStateOf(initialProduct.currentStock.toString()) }
-    var minStock by remember { mutableStateOf(initialProduct.minStockAlert.toString()) }
+    var currentStock by remember { mutableStateOf(CurrencyFormatter.formatQuantityInput(initialProduct.currentStock.toString())) }
+    var minStock by remember { mutableStateOf(CurrencyFormatter.formatQuantityInput(initialProduct.minStockAlert.toString())) }
     var isService by remember { mutableStateOf(initialProduct.isService) }
     var description by remember { mutableStateOf(initialProduct.description) }
 
