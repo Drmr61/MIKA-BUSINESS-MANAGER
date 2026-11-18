@@ -1539,8 +1539,19 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Loans & installments ---
     suspend fun saveLoan(loan: Loan): Long = if (loan.id == 0L) loanDao.insertLoan(loan) else { loanDao.updateLoan(loan); loan.id }
     suspend fun deleteLoan(loan: Loan) = loanDao.deleteLoan(loan)
-    suspend fun addLoanInstallment(item: LoanInstallment): Long = loanDao.insertInstallment(item)
-    suspend fun updateLoanInstallment(item: LoanInstallment) = loanDao.updateInstallment(item)
+    suspend fun addLoanInstallment(item: LoanInstallment): Long = database.withTransaction {
+        val validated = item.copy(
+            dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
+        )
+        loanDao.insertInstallment(validated)
+    }
+
+    suspend fun updateLoanInstallment(item: LoanInstallment) = database.withTransaction {
+        val validated = item.copy(
+            dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
+        )
+        loanDao.updateInstallment(validated)
+    }
     suspend fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) = loanDao.setInstallmentPaid(item.id, paid, if (paid) System.currentTimeMillis() else null)
     suspend fun deleteLoanInstallment(id: Long) = loanDao.deleteInstallment(id)
     fun getInstallments(loanId: Long): Flow<List<LoanInstallment>> = loanDao.getInstallments(loanId)
