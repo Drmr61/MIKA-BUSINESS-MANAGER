@@ -745,10 +745,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteAccount(account: BankAccount) {
         viewModelScope.launch {
-            repository.deleteAccount(account)
-            repository.recordAudit("حذف حساب", "حساب بانکی", account.id, "حساب ${account.title} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "حساب حذف گردید."
-            closeAccountDialog()
+            try {
+                repository.deleteAccount(account)
+                repository.recordAudit("حذف حساب", "حساب بانکی", account.id, "حساب ${account.title} حذف شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "حساب حذف گردید."
+                closeAccountDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف حساب انجام نشد."
+            }
         }
     }
 
