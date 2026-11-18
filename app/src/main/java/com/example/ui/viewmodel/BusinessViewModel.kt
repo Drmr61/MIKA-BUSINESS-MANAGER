@@ -207,8 +207,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val year = parts[0].toIntOrNull() ?: return false
         val month = parts[1].toIntOrNull() ?: return false
         val day = parts[2].toIntOrNull() ?: return false
-        val maxDay = when (month) { in 1..6 -> 31; in 7..11 -> 30; 12 -> 30; else -> return false }
-        return year in 1300..1500 && day in 1..maxDay
+        return year in 1300..1500 && PersianDateHelper.isValidPersianDate(year, month, day)
     }
 
     init {
