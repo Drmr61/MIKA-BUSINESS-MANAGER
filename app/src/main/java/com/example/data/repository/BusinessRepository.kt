@@ -1522,11 +1522,15 @@ class BusinessRepository(private val database: AppDatabase) {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
         require(book.startNumber <= book.endNumber) { "شماره شروع دسته‌چک باید کوچکتر یا مساوی شماره پایان باشد." }
         require(book.totalLeaves > 0) { "تعداد کل برگ‌ها باید بزرگتر از صفر باشد." }
-        return if (book.id == 0L) {
-            chequeBookDao.insertChequeBook(book)
+        val validatedBook = book.copy(
+            issueDateShamsi = book.issueDateShamsi.takeIf { it.isNotBlank() }
+                ?.let(::normalizeAndValidateChequeDate).orEmpty()
+        )
+        return if (validatedBook.id == 0L) {
+            chequeBookDao.insertChequeBook(validatedBook)
         } else {
-            chequeBookDao.updateChequeBook(book)
-            book.id
+            chequeBookDao.updateChequeBook(validatedBook)
+            validatedBook.id
         }
     }
 
@@ -1580,11 +1584,17 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Notes Operations ---
     suspend fun saveNote(note: Note): Long {
         require(note.title.isNotBlank()) { "عنوان یادداشت نمی‌تواند خالی باشد." }
-        return if (note.id == 0L) {
-            noteDao.insertNote(note)
+        val validatedNote = note.copy(
+            dateShamsi = note.dateShamsi.takeIf { it.isNotBlank() }
+                ?.let(::normalizeAndValidateChequeDate).orEmpty(),
+            dueDateShamsi = note.dueDateShamsi.takeIf { it.isNotBlank() }
+                ?.let(::normalizeAndValidateChequeDate).orEmpty()
+        )
+        return if (validatedNote.id == 0L) {
+            noteDao.insertNote(validatedNote)
         } else {
-            noteDao.updateNote(note)
-            note.id
+            noteDao.updateNote(validatedNote)
+            validatedNote.id
         }
     }
 
