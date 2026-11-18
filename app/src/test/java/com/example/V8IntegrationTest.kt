@@ -306,6 +306,13 @@ class V8IntegrationTest {
         assertEquals(2, bookAfter.usedLeaves)
         assertEquals(8, bookAfter.remainingLeaves)
 
+        // Deleting a still-pending invoice cheque must release its cheque-book leaf.
+        val invoiceChequePayment = repository.getPaymentsForInvoiceDirect(inv.id).single()
+        repository.deleteInvoicePayment(invoiceChequePayment)
+        val bookAfterPaymentDeletion = repository.getChequeBookById(bookId)!!
+        assertEquals(1, bookAfterPaymentDeletion.usedLeaves)
+        assertEquals(9, bookAfterPaymentDeletion.remainingLeaves)
+
         // 5. Used chequebook cannot be deleted
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.deleteChequeBook(bookAfter) }
