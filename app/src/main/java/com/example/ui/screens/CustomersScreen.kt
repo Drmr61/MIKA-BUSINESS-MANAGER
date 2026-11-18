@@ -41,6 +41,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
 
     val editingCustomer by viewModel.editingCustomer.collectAsStateWithLifecycle()
     var viewLedgerCustomer by remember { mutableStateOf<Customer?>(null) }
+    var customerPendingDelete by remember { mutableStateOf<Customer?>(null) }
 
     val filteredCustomers = remember(customers, searchQuery, selectedFilter) {
         customers.filter { c ->
@@ -199,7 +200,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                             },
                             onViewLedger = { viewLedgerCustomer = customer },
                             onEdit = { viewModel.openCustomerDialog(customer) },
-                            onDelete = { viewModel.deleteCustomer(customer) }
+                            onDelete = { customerPendingDelete = customer }
                         )
                     }
                 }
@@ -213,6 +214,28 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
             initialCustomer = editingCustomer!!,
             onDismiss = { viewModel.closeCustomerDialog() },
             onSave = { updated -> viewModel.saveCustomer(updated) }
+        )
+    }
+
+    // Confirm before deleting a customer; historical invoices retain their saved customer name.
+    customerPendingDelete?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { customerPendingDelete = null },
+            title = { Text("تأیید حذف طرف حساب") },
+            text = {
+                Text("آیا مطمئن هستید «${customer.name}» حذف شود؟ سوابق فاکتورها با اطلاعات ثبت‌شده قبلی باقی می‌مانند.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteCustomer(customer)
+                        customerPendingDelete = null
+                    }
+                ) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { customerPendingDelete = null }) { Text("انصراف") }
+            }
         )
     }
 
