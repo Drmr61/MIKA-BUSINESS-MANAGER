@@ -1192,6 +1192,12 @@ class BusinessRepository(private val database: AppDatabase) {
         if (payment.amount <= 0) {
             throw IllegalArgumentException("مبلغ دریافت باید بزرگتر از صفر باشد.")
         }
+        val validatedPaymentDate = normalizeAndValidateChequeDate(paymentDateShamsi)
+        val validatedChequeDueDate = if (payment.method == PaymentMethod.CHEQUE) {
+            normalizeAndValidateChequeDate(
+                dueDateShamsi.ifBlank { invoice.dueDateShamsi.ifBlank { validatedPaymentDate } }
+            )
+        } else null
         require(payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE)) {
             "روش دریافت انتخاب‌شده معتبر نیست."
         }
@@ -1203,6 +1209,11 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // جلوگیری از ثبت دوباره دریافت تکراری (Duplicate payment prevention)
         val existingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
+        val alreadyPaid = existingPayments.sumOf { it.amount }
+        val remainingBeforePayment = (invoice.finalTotal - alreadyPaid).coerceAtLeast(0L)
+        require(payment.amount <= remainingBeforePayment) {
+            "مبلغ دریافت از مانده فاکتور بیشتر است. مانده قابل دریافت: $remainingBeforePayment"
+        }
         val isDuplicate = existingPayments.any {
             it.method == payment.method &&
             it.amount == payment.amount &&
@@ -1235,7 +1246,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     amount = payment.amount,
                     bankName = payment.bankAccountTitle.ifBlank { if (isSale) "بانک صادرکننده" else "بانک جاری" },
                     drawerName = drawer,
-                    dueDateShamsi = dueDateShamsi.ifBlank { invoice.dueDateShamsi.ifBlank { paymentDateShamsi } },
+                    dueDateShamsi = requireNotNull(validatedChequeDueDate),
                     status = ChequeStatus.PENDING,
                     type = chequeType,
                     customerId = if (invoice.customerId > 0) invoice.customerId else null,
@@ -1248,7 +1259,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         else "صدور چک به تأمین‌کننده بابت فاکتور خرید ${invoice.invoiceNumber}"
                     },
                     timestamp = System.currentTimeMillis(),
-                    dateShamsi = paymentDateShamsi
+                    dateShamsi = validatedPaymentDate
                 )
                 linkedChequeId = chequeDao.insertCheque(newCheque)
             }
