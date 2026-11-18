@@ -796,4 +796,64 @@ class V8IntegrationTest {
         assertEquals("1405/10/02", saved.dueDateShamsi)
     }
 
+
+    @Test
+    fun `backup restore replaces invoice items instead of retaining stale lines`() = runBlocking {
+        val productId = repository.saveProduct(Product(name = "کالای پشتیبان", currentStock = 10.0))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RESTORE-ITEMS-01",
+                dateShamsi = "1405/09/01",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای پشتیبان",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val restoreJson = """
+            {
+              "version": 3,
+              "invoices": [{
+                "id": $invoiceId,
+                "invoiceNumber": "RESTORE-ITEMS-01",
+                "type": "فروش",
+                "customerId": 0,
+                "customerName": "",
+                "dateShamsi": "1405/09/01",
+                "subtotal": 200,
+                "finalTotal": 200,
+                "paidAmount": 0,
+                "remainingBalance": 200,
+                "status": "قطعی"
+              }],
+              "invoice_items": [{
+                "id": 0,
+                "invoiceId": $invoiceId,
+                "productId": $productId,
+                "productName": "کالای پشتیبان",
+                "unit": "عدد",
+                "quantity": 2,
+                "unitPrice": 100,
+                "discount": 0,
+                "totalPrice": 200
+              }],
+              "payments": []
+            }
+        """.trimIndent()
+
+        assertTrue(BackupHelper.restoreBackupFromJson(restoreJson, repository))
+        val restoredItems = db.invoiceDao().getItemsForInvoiceDirect(invoiceId)
+        assertEquals(1, restoredItems.size)
+        assertEquals(2.0, restoredItems.single().quantity, 0.001)
+        assertEquals(200L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
+    }
+
 }
