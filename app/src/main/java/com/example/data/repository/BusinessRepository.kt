@@ -1315,6 +1315,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(linkedCheque.status == ChequeStatus.PENDING) {
                     "پرداخت متصل به چک وصول‌شده یا دارای وضعیت نهایی قابل حذف نیست."
                 }
+                // برگ دسته‌چک فقط وقتی آزاد می‌شود که چکِ در انتظار وصول حذف شود.
+                linkedCheque.chequeBookId?.let { chequeBookDao.decrementUsedLeaves(it) }
                 chequeDao.deleteCheque(linkedCheque)
             }
         }
