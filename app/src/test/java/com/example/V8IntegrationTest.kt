@@ -718,4 +718,57 @@ class V8IntegrationTest {
         assertNotEquals("ف-05-0001", nextNum)
         assertNull(db.invoiceDao().getInvoiceByNumberDirect(nextNum))
     } }
+
+    @Test
+    fun `added invoice payments validate cheque dates and cannot exceed remaining balance`() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری پرداخت آزمایشی"))
+        val invoice = Invoice(
+            invoiceNumber = "ADD-PAY-VALIDATION-01",
+            type = "فروش",
+            customerId = customerId,
+            customerName = "مشتری پرداخت آزمایشی",
+            dateShamsi = "1405/09/01",
+            subtotal = 1_000_000L,
+            finalTotal = 1_000_000L,
+            paidAmount = 0L,
+            remainingBalance = 1_000_000L,
+            status = "قطعی"
+        )
+        val invoiceId = repository.saveInvoiceWithItems(invoice, emptyList())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId,
+                    InvoicePayment(method = PaymentMethod.CHEQUE, amount = 500_000L, trackingNumber = "ADD-CHEQUE-01"),
+                    paymentDateShamsi = "۱۴۰۵/۰۹/۰۱",
+                    dueDateShamsi = "۱۴۰۵/۱۰/۳۱"
+                )
+            }
+        }
+        assertTrue(db.chequeDao().getChequesForInvoiceDirect("ADD-PAY-VALIDATION-01").isEmpty())
+        assertTrue(db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId,
+                    InvoicePayment(method = PaymentMethod.CASH, amount = 1_000_001L),
+                    paymentDateShamsi = "1405/09/01"
+                )
+            }
+        }
+
+        repository.addPaymentToInvoice(
+            invoiceId,
+            InvoicePayment(method = PaymentMethod.CHEQUE, amount = 500_000L, trackingNumber = "ADD-CHEQUE-02"),
+            paymentDateShamsi = "۱۴۰۵-۰۹-۰۱",
+            dueDateShamsi = "۱۴۰۵-۱۰-۳۰"
+        )
+        val cheque = db.chequeDao().getChequesForInvoiceDirect("ADD-PAY-VALIDATION-01").single()
+        assertEquals("1405/10/30", cheque.dueDateShamsi)
+        assertEquals("1405/09/01", cheque.dateShamsi)
+        assertEquals(500_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+    }
+
 }
