@@ -6,29 +6,56 @@ import java.util.Date
 object PersianDateHelper {
 
     /**
-     * Validates a Solar Hijri date using Android ICU's Persian calendar.
-     * ICU performs the calendar's leap-year and month-length calculations.
+     * Validates Solar Hijri dates with the Jalali calendar's 33-year break
+     * calculation. This avoids relying on a non-existent Android ICU PersianCalendar.
      */
     fun isValidPersianDate(year: Int, month: Int, day: Int): Boolean {
-        if (year !in 1..3000 || month !in 1..12 || day !in 1..31) return false
-        return try {
-            val calendar = android.icu.util.PersianCalendar(
-                android.icu.util.TimeZone.getTimeZone("UTC")
-            ).apply {
-                isLenient = false
-                clear()
-                set(android.icu.util.Calendar.YEAR, year)
-                set(android.icu.util.Calendar.MONTH, month - 1)
-                set(android.icu.util.Calendar.DAY_OF_MONTH, day)
-                set(android.icu.util.Calendar.HOUR_OF_DAY, 12)
-            }
-            calendar.timeInMillis
-            true
-        } catch (_: IllegalArgumentException) {
-            false
-        } catch (_: RuntimeException) {
-            false
+        if (year !in 1..3000 || month !in 1..12 || day < 1) return false
+        val maxDay = when (month) {
+            in 1..6 -> 31
+            in 7..11 -> 30
+            12 -> if (isJalaliLeapYear(year)) 30 else 29
+            else -> return false
         }
+        return day <= maxDay
+    }
+
+    private val JALALI_YEAR_BREAKS = intArrayOf(
+        -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181,
+        1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394,
+        2456, 3178
+    )
+
+    private fun isJalaliLeapYear(year: Int): Boolean {
+        var leapJ = -14
+        var jp = JALALI_YEAR_BREAKS[0]
+        var jump = 0
+
+        for (index in 1 until JALALI_YEAR_BREAKS.size) {
+            val jm = JALALI_YEAR_BREAKS[index]
+            jump = jm - jp
+            if (year < jm) break
+            leapJ += (jump / 33) * 8 + (jump % 33) / 4
+            jp = jm
+        }
+
+        val n = year - jp
+        leapJ += (n / 33) * 8 + ((n % 33) + 3) / 4
+        if (jump % 33 == 4 && jump - n == 4) leapJ++
+
+        val gregorianYear = year + 621
+        val leapG = gregorianYear / 4 -
+            ((gregorianYear / 100 + 1) * 3) / 4 - 150
+        val marchDay = 20 + leapJ - leapG
+
+        var adjustedN = n
+        if (jump - adjustedN < 6) {
+            adjustedN = adjustedN - jump + ((jump + 4) / 33) * 33
+        }
+
+        var leap = (((adjustedN + 1) % 33) - 1) % 4
+        if (leap == -1) leap = 4
+        return leap == 0
     }
 
     private val PERSIAN_MONTH_NAMES = arrayOf(
