@@ -41,6 +41,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
 
     val editingProduct by viewModel.editingProduct.collectAsStateWithLifecycle()
     val stockAdjustProduct by viewModel.stockAdjustProduct.collectAsStateWithLifecycle()
+    var productPendingDelete by remember { mutableStateOf<Product?>(null) }
 
     val filteredProducts = remember(products, searchQuery, selectedFilter) {
         products.filter { p ->
@@ -195,7 +196,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
                             currency = currency,
                             onAdjustStock = { viewModel.openStockAdjustDialog(product) },
                             onEdit = { viewModel.openProductDialog(product) },
-                            onDelete = { viewModel.deleteProduct(product) }
+                            onDelete = { productPendingDelete = product }
                         )
                     }
                 }
@@ -210,6 +211,28 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
             currency = currency,
             onDismiss = { viewModel.closeProductDialog() },
             onSave = { updated -> viewModel.saveProduct(updated) }
+        )
+    }
+
+    // Confirm before deleting a product; invoice items keep their historical name and price snapshots.
+    productPendingDelete?.let { product ->
+        AlertDialog(
+            onDismissRequest = { productPendingDelete = null },
+            title = { Text("تأیید حذف کالا / خدمت") },
+            text = {
+                Text("آیا مطمئن هستید «${product.name}» حذف شود؟ اطلاعات ثبت‌شده در فاکتورهای قبلی حفظ می‌شوند.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteProduct(product)
+                        productPendingDelete = null
+                    }
+                ) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { productPendingDelete = null }) { Text("انصراف") }
+            }
         )
     }
 
