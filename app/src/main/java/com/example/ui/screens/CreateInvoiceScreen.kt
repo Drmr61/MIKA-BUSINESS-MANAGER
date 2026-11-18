@@ -1116,7 +1116,6 @@ fun CreateInvoiceScreen(
                         val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                        val preventNegative = settings?.preventNegativeStock ?: false
 
                         if (isStockInsufficient) {
                             Card(
@@ -1133,11 +1132,7 @@ fun CreateInvoiceScreen(
                                     Icon(Icons.Default.Warning, contentDescription = null, tint = RoseExpense, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (preventNegative) {
-                                            "⚠️ کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است. طبق تنظیمات، صدور فاکتور با موجودی منفی مجاز نیست!"
-                                        } else {
-                                            "⚠️ هشدار کسری انبار: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است و کمتر از مقدار درخواستی (${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)}) می‌باشد!"
-                                        },
+                                        text = "⚠️ هشدار کسری موجودی: موجودی فعلی ${CurrencyFormatter.formatQuantity(selectedProduct!!.currentStock, selectedProduct!!.unit)} است؛ مقدار درخواستی ${CurrencyFormatter.formatQuantity(qty, selectedProduct!!.unit)} می‌باشد. فاکتور قابل ثبت است.",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = RoseExpense,
                                         fontWeight = FontWeight.Bold
