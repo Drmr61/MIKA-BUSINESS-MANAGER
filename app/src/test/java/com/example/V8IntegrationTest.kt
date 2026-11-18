@@ -509,6 +509,46 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `bank account deletion preserves financial history and nonzero balances`() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب دارای سابقه", type = "بانک", currentBalance = 25_000L)
+        )
+        val account = repository.getAccountByIdDirect(accountId)!!
+
+        // A non-zero balance must prevent deletion.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteAccount(account) }
+        }
+        assertNotNull(repository.getAccountByIdDirect(accountId))
+
+        // Even a zero-balance account cannot be deleted if historical transactions refer to it.
+        db.transactionDao().insertTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 25_000L,
+                bankAccountId = accountId,
+                bankAccountName = account.title,
+                description = "سابقه آزمایشی"
+            )
+        )
+        val zeroBalanceAccount = account.copy(currentBalance = 0L)
+        repository.saveAccount(zeroBalanceAccount)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteAccount(zeroBalanceAccount) }
+        }
+        assertNotNull(repository.getAccountByIdDirect(accountId))
+
+        // A zero-balance account with no financial history can still be removed.
+        val emptyAccountId = repository.saveAccount(
+            BankAccount(title = "حساب آزمایشی خالی", type = "بانک", currentBalance = 0L)
+        )
+        val emptyAccount = repository.getAccountByIdDirect(emptyAccountId)!!
+        repository.deleteAccount(emptyAccount)
+        assertNull(repository.getAccountByIdDirect(emptyAccountId))
+    }
+
+    @Test
     fun `generateInvoiceNumber avoids collision when earlier invoice was deleted`() { runBlocking {
         repository.saveInvoiceWithItems(
             Invoice(invoiceNumber = "ف-05-0001", type = "فروش", dateShamsi = "۱۴۰۵/۰۹/۰۱", subtotal = 100L, finalTotal = 100L),
