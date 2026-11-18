@@ -51,6 +51,30 @@ class V8IntegrationTest {
         assertFalse(PersianDateHelper.isValidPersianDate(1404, 12, 30))
         assertFalse(PersianDateHelper.isValidPersianDate(1405, 13, 1))
         assertFalse(PersianDateHelper.isValidPersianDate(1405, 1, 32))
+        assertEquals("۱۴۰۵/۱۰/۳۰", PersianDateHelper.formatDateInput("۱۴۰۵1۰۳۰"))
+        assertEquals("1405/10/30", PersianDateHelper.normalizeAndValidateDate("۱۴۰۵/۱۰/۳۰"))
+        assertThrows(IllegalArgumentException::class.java) {
+            PersianDateHelper.normalizeAndValidateDate("۱۴۰۵/۱۰/۳۱")
+        }
+    }
+
+    @Test
+    fun `loan installment due dates are normalized and invalid dates rejected`() = runBlocking {
+        val loanId = repository.saveLoan(
+            Loan(loanName = "وام آزمایشی", bankName = "بانک آزمایشی", totalAmount = 10_000_000L)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addLoanInstallment(
+                    LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵/۱۰/۳۱", amount = 1_000_000L)
+                )
+            }
+        }
+        repository.addLoanInstallment(
+            LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵-۱۰-۳۰", amount = 1_000_000L)
+        )
+        val saved = repository.getInstallments(loanId).first().single()
+        assertEquals("1405/10/30", saved.dueDateShamsi)
     }
 
     @Test
