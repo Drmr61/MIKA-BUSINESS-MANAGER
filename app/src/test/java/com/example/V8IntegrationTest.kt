@@ -194,7 +194,7 @@ class V8IntegrationTest {
         val endorsed = db.chequeDao().getChequeByIdDirect(chequeId)!!
         assertEquals(ChequeStatus.TRANSFERRED, endorsed.status)
         assertEquals("تأمین‌کننده بهار", endorsed.transferredToName)
-        assertEquals("۱۴۰۵/۰۹/۰۵", endorsed.transferredDateShamsi)
+        assertEquals("1405/09/05", endorsed.transferredDateShamsi)
         assertEquals("بابت خرید", endorsed.transferNotes)
         assertEquals(15_000_000L, endorsed.amount)
         assertEquals("فروشگاه آلفا", endorsed.customerName)
@@ -451,7 +451,7 @@ class V8IntegrationTest {
         val restoredCheque = restoredDb.chequeDao().getAllChequesDirect().first()
         assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
         assertEquals("آقای تهرانی", restoredCheque.transferredToName)
-        assertEquals("۱۴۰۵/۰۹/۰۲", restoredCheque.transferredDateShamsi)
+        assertEquals("1405/09/02", restoredCheque.transferredDateShamsi)
         assertEquals(1, restoredDb.auditLogDao().getAllDirect().size)
 
         // Restore legacy v1 backup missing notes/loans/installments/audit_logs/transferred* fields
