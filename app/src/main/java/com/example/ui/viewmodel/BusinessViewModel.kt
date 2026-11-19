@@ -376,19 +376,20 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
         var totalSales = 0L
         var totalPurchases = 0L
-        var totalGrossProfit = 0L
 
         for (inv in filteredInvoices) {
             if (inv.status == "قطعی") {
-                if (inv.type == "فروش") {
-                    totalSales += inv.finalTotal
-                    // Rough gross margin estimate if cost available
-                    totalGrossProfit += (inv.finalTotal * 0.25).toLong()
-                } else if (inv.type == "خرید") {
-                    totalPurchases += inv.finalTotal
+                when (inv.type) {
+                    "فروش" -> totalSales += inv.finalTotal
+                    "برگشت_فروش" -> totalSales -= inv.finalTotal
+                    "خرید" -> totalPurchases += inv.finalTotal
+                    "برگشت_خرید" -> totalPurchases -= inv.finalTotal
                 }
             }
         }
+        // Gross profit remains an explicitly disclosed estimate (25% of net sales),
+        // but sales and purchases correctly account for finalized return invoices.
+        val totalGrossProfit = (totalSales * 0.25).toLong()
 
         var totalExpenses = 0L
         for (tx in filteredTransactions) {
