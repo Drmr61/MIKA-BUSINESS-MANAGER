@@ -423,6 +423,57 @@ object BackupHelper {
                 old.bankName != incoming.optString("bankName") &&
                 old.totalAmount != incoming.optLong("totalAmount", 0L)
         }
+
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoices = currentData["invoices"] as? List<Invoice> ?: emptyList()
+        val existingInvoiceNumbers = existingInvoices.associate { it.id to it.invoiceNumber }
+        val incomingInvoiceNumbers = mutableMapOf<Long, String>()
+        root.optJSONArray("invoices")?.let { array ->
+            for (index in 0 until array.length()) {
+                val invoice = array.optJSONObject(index) ?: continue
+                incomingInvoiceNumbers[invoice.optLong("id", 0L)] = invoice.optString("invoiceNumber")
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("invoice_items", currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val oldNumber = existingInvoiceNumbers[old.invoiceId]
+            val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
+            oldNumber != null && newNumber != null && oldNumber != newNumber
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("payments", currentData["payments"] as? List<InvoicePayment> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val oldNumber = existingInvoiceNumbers[old.invoiceId]
+            val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
+            oldNumber != null && newNumber != null && oldNumber != newNumber
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("transactions", currentData["transactions"] as? List<FinancialTransaction> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.type != incoming.optString("type") &&
+                (old.amount != incoming.optLong("amount", 0L) ||
+                    old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber"))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.productId != incoming.optLong("productId", 0L) &&
+                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.loanId != incoming.optLong("loanId", 0L) ||
+                (old.dueDateShamsi != incoming.optString("dueDateShamsi") &&
+                    old.amount != incoming.optLong("amount", 0L))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.action != incoming.optString("action") &&
+                old.entityType != incoming.optString("entityType")
+        }
     }
 
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
