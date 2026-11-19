@@ -639,6 +639,32 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun spendReceivableChequeForExpense(
+        cheque: Cheque,
+        category: String,
+        dateShamsi: String,
+        recipientName: String = "",
+        notes: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.spendReceivableChequeForExpense(
+                    cheque.id, category, dateShamsi, recipientName, notes
+                )
+                repository.recordAudit(
+                    "خرج چک دریافتی بابت هزینه",
+                    "چک",
+                    cheque.id,
+                    "چک شماره \${cheque.chequeNumber} بابت هزینه $category خرج شد",
+                    dateShamsi
+                )
+                _statusMessage.value = "هزینه با چک دریافتی ثبت شد و چک در سوابق «خرج‌شده» قرار گرفت."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "ثبت هزینه با چک دریافتی انجام نشد."
+            }
+        }
+    }
+
     fun transferReceivableCheque(cheque: Cheque, recipientName: String, dateShamsi: String, notes: String = "") {
         viewModelScope.launch {
             try {
