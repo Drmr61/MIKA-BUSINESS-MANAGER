@@ -505,10 +505,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomer(customer: Customer) {
         viewModelScope.launch {
-            repository.deleteCustomer(customer)
-            repository.recordAudit("حذف", "طرف حساب", customer.id, "طرف حساب ${customer.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "طرف حساب حذف شد."
-            closeCustomerDialog()
+            try {
+                repository.deleteCustomer(customer)
+                repository.recordAudit("حذف", "طرف حساب", customer.id, "طرف حساب ${customer.name} حذف شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "طرف حساب حذف شد."
+                closeCustomerDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف طرف حساب انجام نشد."
+            }
         }
     }
 
@@ -532,10 +536,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteProduct(product: Product) {
         viewModelScope.launch {
-            repository.deleteProduct(product)
-            repository.recordAudit("حذف", "کالا", product.id, "کالا ${product.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "کالا حذف شد."
-            closeProductDialog()
+            try {
+                repository.deleteProduct(product)
+                repository.recordAudit("حذف", "کالا", product.id, "کالا ${product.name} حذف شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "کالا حذف شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف کالا انجام نشد."
+            }
         }
     }
 
