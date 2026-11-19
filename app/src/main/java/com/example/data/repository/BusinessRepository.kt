@@ -344,8 +344,10 @@ class BusinessRepository(private val database: AppDatabase) {
             val balanceDelta = when {
                 isSale -> invoice.finalTotal - invoice.paidAmount // مثبت: افزایش بدهکاری مشتری (طلب ما)
                 isPurchase -> -(invoice.finalTotal - invoice.paidAmount) // منفی: بدهی ما به تأمین‌کننده
-                isReturnSale -> -invoice.finalTotal
-                isReturnPurchase -> invoice.finalTotal
+                // A paid portion has already been settled in cash/bank; only the
+                // unpaid remainder changes the customer's/supplier's running balance.
+                isReturnSale -> -(invoice.finalTotal - invoice.paidAmount)
+                isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
             customerDao.adjustCustomerBalance(invoice.customerId, balanceDelta)
@@ -611,8 +613,10 @@ class BusinessRepository(private val database: AppDatabase) {
             val originalDelta = when {
                 isSale -> invoice.finalTotal - invoice.paidAmount
                 isPurchase -> -(invoice.finalTotal - invoice.paidAmount)
-                isReturnSale -> -invoice.finalTotal
-                isReturnPurchase -> invoice.finalTotal
+                // A paid portion has already been settled in cash/bank; only the
+                // unpaid remainder changes the customer's/supplier's running balance.
+                isReturnSale -> -(invoice.finalTotal - invoice.paidAmount)
+                isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
             customerDao.adjustCustomerBalance(invoice.customerId, -originalDelta)
