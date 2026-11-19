@@ -605,6 +605,10 @@ class BusinessRepository(private val database: AppDatabase) {
         isCancel: Boolean = false,
         preservedChequeIds: Set<Long> = emptySet()
     ) {
+        val linkedPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
+        require(linkedPayments.none { it.method == PaymentMethod.RECEIVED_CHEQUE }) {
+            "این فاکتور با چک دریافتیِ خرج‌شده تسویه شده است؛ برای حفظ زنجیره سوابق مالی، ویرایش یا ابطال آن مجاز نیست."
+        }
         val cheques = chequeDao.getChequesForInvoiceDirect(invoice.invoiceNumber)
         if (cheques.any { it.status == ChequeStatus.TRANSFERRED }) {
             throw IllegalStateException(
