@@ -848,7 +848,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 category = expenseCategory,
                 paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
                 trackingNumber = cheque.chequeNumber,
-                description = "پرداخت هزینه $expenseCategory با چک دریافتی شماره \${cheque.chequeNumber}" +
+                description = "پرداخت هزینه $expenseCategory با چک دریافتی شماره ${cheque.chequeNumber}" +
                     if (detail.isNotBlank()) " | $detail" else "",
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = validatedDate
