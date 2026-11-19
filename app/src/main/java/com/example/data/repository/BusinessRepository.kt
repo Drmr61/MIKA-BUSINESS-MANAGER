@@ -198,7 +198,7 @@ class BusinessRepository(private val database: AppDatabase) {
             effectiveInvoiceNumber = invoice.invoiceNumber
             // Negative stock is allowed by business rule. The invoice UI warns the user,
             // while inventory movements below record the resulting negative balance.
-            invoiceDao.insertInvoice(invoice)
+            invoiceDao.insertInvoice(normalizedInvoice)
         } else {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
