@@ -857,7 +857,13 @@ class BusinessRepository(private val database: AppDatabase) {
         if (invoice != null && payment != null) {
             invoiceDao.deletePayment(payment)
             if (invoice.customerId > 0) {
-                val reverseCustomerDelta = if (invoice.type == "فروش") payment.amount else -payment.amount
+                val reverseCustomerDelta = when (invoice.type) {
+                    "فروش" -> payment.amount
+                    "برگشت_فروش" -> -payment.amount
+                    "خرید" -> -payment.amount
+                    "برگشت_خرید" -> payment.amount
+                    else -> 0L
+                }
                 customerDao.adjustCustomerBalance(invoice.customerId, reverseCustomerDelta)
             }
             val remainingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
