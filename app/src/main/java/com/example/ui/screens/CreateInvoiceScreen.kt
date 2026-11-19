@@ -1386,9 +1386,9 @@ fun CreateInvoiceScreen(
                                                 }
                                             )
                                             Column(Modifier.weight(1f)) {
-                                                Text("شماره: \${PersianDateHelper.toPersianDigits(cheque.chequeNumber)}", fontWeight = FontWeight.Bold)
-                                                Text("\${cheque.bankName} • \${cheque.drawerName}", style = MaterialTheme.typography.bodySmall)
-                                                Text("مبلغ: \${CurrencyFormatter.formatAmount(cheque.amount, currency)} • سررسید: \${PersianDateHelper.toPersianDigits(cheque.dueDateShamsi)}", style = MaterialTheme.typography.bodySmall)
+                                                Text("شماره: ${PersianDateHelper.toPersianDigits(cheque.chequeNumber)}", fontWeight = FontWeight.Bold)
+                                                Text("${cheque.bankName} • ${cheque.drawerName}", style = MaterialTheme.typography.bodySmall)
+                                                Text("مبلغ: ${CurrencyFormatter.formatAmount(cheque.amount, currency)} • سررسید: ${PersianDateHelper.toPersianDigits(cheque.dueDateShamsi)}", style = MaterialTheme.typography.bodySmall)
                                             }
                                         }
                                     }
