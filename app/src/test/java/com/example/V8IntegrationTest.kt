@@ -959,7 +959,7 @@ class V8IntegrationTest {
         repository.deleteInvoicePayment(chequePayment)
         assertEquals(170L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertNull(db.chequeDao().getChequeByIdDirect(linkedChequeId))
-        assertEquals(0L, repository.getInvoiceByIdDirect(chequeReturnInvoiceId)!!.paidAmount)
+        assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(chequeReturnInvoiceId)!!.paidAmount)
     }
 
     @Test
