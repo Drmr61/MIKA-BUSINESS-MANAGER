@@ -1601,51 +1601,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val targetInvoice: Invoice
             val targetId: Long
 
-            if (existingByNumber != null) {
-                // شماره فاکتور پیدا شد: همان رکورد با UPDATE به‌روزرسانی شود
-                targetId = existingByNumber.id
 
-                // بررسی تعارض هویت: اگر شناسه در فایل پشتیبان با شناسه دیتابیس متفاوت باشد،
-                // اطمینان حاصل می‌کنیم که رکورد دیگری در دیتابیس با شناسه inv.id وجود نداشته باشد که شماره فاکتور دیگری داشته باشد
-                if (inv.id > 0 && inv.id != existingByNumber.id) {
-                    val conflictingById = invoiceDao.getInvoiceByIdDirect(inv.id)
-                    if (conflictingById != null && conflictingById.invoiceNumber != inv.invoiceNumber) {
-                        throw IllegalStateException(
-                            "تعارض هویت فاکتور: فاکتور با شناسه ${inv.id} در پایگاه‌داده دارای شماره «${conflictingById.invoiceNumber}» است اما در فایل پشتیبان این شناسه برای فاکتور «${inv.invoiceNumber}» به کار رفته است. عملیات جهت جلوگیری از بازنویسی اشتباه متوقف شد."
-                        )
-                    }
-                }
-
-                targetInvoice = prepareUpdatedInvoice(
-                    incoming = inv,
-                    existing = existingByNumber,
-                    hasItemsInBackup = hasItemsInBackup,
-                    hasPaymentsInBackup = hasPaymentsInBackup
-                )
-                invoiceDao.updateInvoice(targetInvoice)
-            } else {
-                // شماره فاکتور پیدا نشد: تطبیق با ID فقط در صورتی مجاز است که هویت فاکتور و شماره آن با رکورد موجود مغایرت نداشته باشد
-                val existingById = if (inv.id > 0) invoiceDao.getInvoiceByIdDirect(inv.id) else null
-                if (existingById != null) {
-                    if (existingById.invoiceNumber.isNotBlank() && inv.invoiceNumber.isNotBlank() && existingById.invoiceNumber != inv.invoiceNumber) {
-                        throw IllegalStateException(
-                            "تعارض شناسه فاکتور: فاکتور با شناسه ${inv.id} در پایگاه‌داده دارای شماره «${existingById.invoiceNumber}» است اما فاکتور پشتیبان دارای شماره «${inv.invoiceNumber}» می‌باشد. امکان بازنویسی فاکتور مغایر وجود ندارد."
-                        )
-                    }
-                    targetId = existingById.id
-                    targetInvoice = prepareUpdatedInvoice(
-                        incoming = inv,
-                        existing = existingById,
-                        hasItemsInBackup = hasItemsInBackup,
-                        hasPaymentsInBackup = hasPaymentsInBackup
-                    )
-                    invoiceDao.updateInvoice(targetInvoice)
-                } else {
-                    // فاکتور جدید است (نه با شماره و نه با ID در پایگاه‌داده وجود ندارد)
-                    val newId = invoiceDao.insertInvoice(inv)
-                    targetId = if (newId > 0) newId else inv.id
-                }
-            }
 
             if (inv.id > 0) {
                 idMapping[inv.id] = targetId
@@ -1653,37 +1609,6 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         return idMapping
-    }
-
-    private fun prepareUpdatedInvoice(
-        incoming: Invoice,
-        existing: Invoice,
-        hasItemsInBackup: Boolean,
-        hasPaymentsInBackup: Boolean
-    ): Invoice {
-        val preserveItemFinancials = !hasItemsInBackup
-        val preservePaymentFinancials = !hasPaymentsInBackup
-
-        val finalSubtotal = if (preserveItemFinancials) existing.subtotal else incoming.subtotal
-        val finalDiscount = if (preserveItemFinancials) existing.discountAmount else incoming.discountAmount
-        val finalTax = if (preserveItemFinancials) existing.taxAmount else incoming.taxAmount
-        val finalTotal = if (preserveItemFinancials) existing.finalTotal else incoming.finalTotal
-        val finalPaid = if (preservePaymentFinancials) existing.paidAmount else incoming.paidAmount
-        val finalRemaining = if (preserveItemFinancials || preservePaymentFinancials) {
-            finalTotal - finalPaid
-        } else {
-            incoming.remainingBalance
-        }
-
-        return incoming.copy(
-            id = existing.id,
-            subtotal = finalSubtotal,
-            discountAmount = finalDiscount,
-            taxAmount = finalTax,
-            finalTotal = finalTotal,
-            paidAmount = finalPaid,
-            remainingBalance = finalRemaining
-        )
     }
 
     suspend fun clearInvoiceItemsForRestore(invoiceIds: Collection<Long>) {
