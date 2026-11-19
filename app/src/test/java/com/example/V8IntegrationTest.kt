@@ -869,4 +869,56 @@ class V8IntegrationTest {
         assertEquals(750L to 700L, com.example.ui.viewmodel.calculateNetSalesAndPurchases(invoices))
     }
 
+
+    @Test
+    fun `note and cheque book dates are normalized and validated on save`() = runBlocking {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveNote(
+                    Note(
+                        title = "یادداشت تاریخ نامعتبر",
+                        dateShamsi = "۱۴۰۵/۰۹/۰۱",
+                        dueDateShamsi = "۱۴۰۵/۱۰/۳۱"
+                    )
+                )
+            }
+        }
+        val noteId = repository.saveNote(
+            Note(
+                title = "یادداشت تاریخ معتبر",
+                dateShamsi = "۱۴۰۵-۰۹-۰۱",
+                dueDateShamsi = "۱۴۰۵-۱۰-۳۰"
+            )
+        )
+        val savedNote = repository.allNotes.first().single { it.id == noteId }
+        assertEquals("1405/09/01", savedNote.dateShamsi)
+        assertEquals("1405/10/30", savedNote.dueDateShamsi)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveChequeBook(
+                    ChequeBook(
+                        bankTitle = "بانک آزمایشی",
+                        seriesNumber = "BAD-DATE-BOOK",
+                        startNumber = 1L,
+                        endNumber = 10L,
+                        totalLeaves = 10,
+                        issueDateShamsi = "۱۴۰۵/۱۰/۳۱"
+                    )
+                )
+            }
+        }
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankTitle = "بانک آزمایشی",
+                seriesNumber = "GOOD-DATE-BOOK",
+                startNumber = 1L,
+                endNumber = 10L,
+                totalLeaves = 10,
+                issueDateShamsi = "۱۴۰۵-۰۹-۰۱"
+            )
+        )
+        assertEquals("1405/09/01", repository.getChequeBookById(bookId)!!.issueDateShamsi)
+    }
+
 }
