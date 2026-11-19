@@ -56,6 +56,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var transferRecipient by remember { mutableStateOf("") }
     var transferDate by remember { mutableStateOf(PersianDateHelper.getTodayPersianString()) }
     var transferNotes by remember { mutableStateOf("") }
+    var transferAsExpense by remember { mutableStateOf(false) }
+    var transferExpenseCategory by remember { mutableStateOf("متفرقه") }
     var accountPendingDelete by remember { mutableStateOf<BankAccount?>(null) }
     var chequePendingDelete by remember { mutableStateOf<Cheque?>(null) }
 
@@ -523,7 +525,14 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     onClear = { viewModel.openClearChequeDialog(ch) },
                                     onBounce = { viewModel.openBounceChequeDialog(ch) },
                                     onDelete = { chequePendingDelete = ch },
-                                    onTransfer = { transferTargetCheque = ch; transferRecipient = ""; transferDate = PersianDateHelper.getTodayPersianString(); transferNotes = "" }
+                                    onTransfer = {
+                                        transferTargetCheque = ch
+                                        transferRecipient = ""
+                                        transferDate = PersianDateHelper.getTodayPersianString()
+                                        transferNotes = ""
+                                        transferAsExpense = false
+                                        transferExpenseCategory = "متفرقه"
+                                    }
                                 )
                             }
                         }
@@ -738,22 +747,54 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     transferTargetCheque?.let { selectedCheque ->
         AlertDialog(
             onDismissRequest = { transferTargetCheque = null },
-            title = { Text("واگذاری چک به شخص دیگر") },
+            title = { Text(if (transferAsExpense) "ثبت هزینه با چک دریافتی" else "واگذاری چک به شخص دیگر") },
             text = {
                 Column(Modifier.fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("چک ${PersianDateHelper.toPersianDigits(selectedCheque.chequeNumber)} • ${CurrencyFormatter.formatAmount(selectedCheque.amount, currency)}")
                     Text("واگذارکننده: ${selectedCheque.customerName}", style = MaterialTheme.typography.bodySmall)
-                    OutlinedTextField(transferRecipient, { transferRecipient = it }, label = { Text("نام شخص دریافت‌کننده *") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !transferAsExpense, onClick = { transferAsExpense = false }, label = { Text("واگذاری به شخص") })
+                        FilterChip(selected = transferAsExpense, onClick = { transferAsExpense = true }, label = { Text("ثبت هزینه") })
+                    }
+                    if (transferAsExpense) {
+                        Text("دسته‌بندی هزینه:", style = MaterialTheme.typography.labelMedium)
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("اجاره", "حقوق و دستمزد", "قبوض آب/برق/گاز", "تبلیغات و بازاریابی", "حمل و نقل", "تعمیرات", "متفرقه").forEach { category ->
+                                FilterChip(selected = transferExpenseCategory == category, onClick = { transferExpenseCategory = category }, label = { Text(category, fontSize = 10.sp) })
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        transferRecipient,
+                        { transferRecipient = it },
+                        label = { Text(if (transferAsExpense) "نام دریافت‌کننده چک (اختیاری)" else "نام شخص دریافت‌کننده *") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
                     OutlinedTextField(transferDate, { transferDate = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ واگذاری شمسی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(transferNotes, { transferNotes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
-                    Text("چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (transferAsExpense) "مبلغ کامل چک به‌عنوان هزینه ثبت می‌شود و از موجودی بانک کم نخواهد شد."
+                        else "چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                 }
             },
             confirmButton = {
-                Button(enabled = transferRecipient.isNotBlank() && transferDate.isNotBlank(), onClick = {
-                    viewModel.transferReceivableCheque(selectedCheque, transferRecipient, transferDate, transferNotes)
-                    transferTargetCheque = null
-                }) { Text("ثبت واگذاری") }
+                Button(
+                    enabled = transferDate.isNotBlank() && (transferAsExpense || transferRecipient.isNotBlank()),
+                    onClick = {
+                        if (transferAsExpense) {
+                            viewModel.spendReceivableChequeForExpense(
+                                selectedCheque, transferExpenseCategory, transferDate, transferRecipient, transferNotes
+                            )
+                        } else {
+                            viewModel.transferReceivableCheque(selectedCheque, transferRecipient, transferDate, transferNotes)
+                        }
+                        transferTargetCheque = null
+                    }
+                ) { Text(if (transferAsExpense) "ثبت هزینه و خرج چک" else "ثبت واگذاری") }
             },
             dismissButton = { TextButton(onClick = { transferTargetCheque = null }) { Text("انصراف") } }
         )
