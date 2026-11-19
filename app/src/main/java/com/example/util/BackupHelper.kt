@@ -354,9 +354,81 @@ object BackupHelper {
         context.startActivity(Intent.createChooser(shareIntent, "ذخیره یا ارسال فایل پشتیبان"))
     }
 
+    /**
+     * A backup is merged into the current database. Room's REPLACE strategy can
+     * delete an existing row when a primary-key collision occurs. Refuse obvious
+     * cross-record ID collisions before any restore writes are made.
+     */
+    private fun rejectIdentityConflicts(root: JSONObject, currentData: Map<String, Any>) {
+        fun <T> check(
+            key: String,
+            existing: List<T>,
+            existingId: (T) -> Long,
+            incomingId: (JSONObject) -> Long,
+            conflicts: (T, JSONObject) -> Boolean
+        ) {
+            if (!root.has(key)) return
+            val array = root.optJSONArray(key) ?: return
+            val byId = existing.associateBy(existingId)
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val id = incomingId(incoming)
+                if (id <= 0L) continue
+                val current = byId[id] ?: continue
+                require(!conflicts(current, incoming)) {
+                    "بازیابی متوقف شد: شناسهٔ یکی از رکوردهای «$key» با اطلاعات متفاوتی در دستگاه وجود دارد. اطلاعات فعلی حفظ شد."
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.title != incoming.optString("title") &&
+                old.accountNumber != incoming.optString("accountNumber") &&
+                old.cardNumber != incoming.optString("cardNumber")
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.name != incoming.optString("name") &&
+                old.phone != incoming.optString("phone") &&
+                old.code != incoming.optString("code")
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("products", currentData["products"] as? List<Product> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.name != incoming.optString("name") &&
+                old.code != incoming.optString("code") &&
+                old.barcode != incoming.optString("barcode")
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.chequeNumber != incoming.optString("chequeNumber") &&
+                old.amount != incoming.optLong("amount", 0L) &&
+                old.type != incoming.optString("type", ChequeType.RECEIVABLE)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.seriesNumber != incoming.optString("seriesNumber") &&
+                old.bankTitle != incoming.optString("bankTitle") &&
+                old.startNumber != incoming.optLong("startNumber", 1L)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.loanName != incoming.optString("loanName") &&
+                old.bankName != incoming.optString("bankName") &&
+                old.totalAmount != incoming.optLong("totalAmount", 0L)
+        }
+    }
+
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
+            rejectIdentityConflicts(root, repository.getAllDataForBackup())
 
             // Execute all insertions inside an atomic transaction to ensure ACID guarantees.
             // If any error occurs, all changes will be rolled back cleanly.
