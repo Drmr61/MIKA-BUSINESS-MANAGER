@@ -906,6 +906,34 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    private suspend fun recordOwnChequeBankReversal(
+        cheque: Cheque,
+        accountId: Long,
+        category: String,
+        reason: String,
+        actionDateShamsi: String
+    ) {
+        val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
+        accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+        transactionDao.insertTransaction(
+            FinancialTransaction(
+                type = "برگشت_پرداخت_چک",
+                amount = cheque.amount,
+                customerId = cheque.customerId,
+                customerName = cheque.customerName,
+                bankAccountId = accountId,
+                bankAccountName = account?.title ?: "حساب بانکی",
+                category = category,
+                paymentMethod = PaymentMethod.CHEQUE,
+                trackingNumber = cheque.chequeNumber,
+                referenceInvoiceNumber = cheque.invoiceNumber,
+                description = "$category شماره ${cheque.chequeNumber}: $reason",
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = actionDateShamsi
+            )
+        )
+    }
+
     /** All status and accounting effects are committed atomically. */
     suspend fun updateChequeStatusWithFinancialEffect(
         chequeId: Long,
@@ -1033,7 +1061,12 @@ class BusinessRepository(private val database: AppDatabase) {
                     if (isReceivable) {
                         recordChequeBankReversal(cheque, accountId, "استرداد چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
-                        accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+                        recordOwnChequeBankReversal(
+                            cheque, accountId,
+                            if (newStatus == ChequeStatus.REFUNDED) "استرداد چک پرداختی" else "ابطال چک پرداختی",
+                            reasonOrNotes,
+                            validatedActionDateShamsi
+                        )
                     }
                 }
                 removeChequePaymentFromInvoice(cheque)
@@ -1048,7 +1081,12 @@ class BusinessRepository(private val database: AppDatabase) {
                     if (isReceivable) {
                         recordChequeBankReversal(cheque, accountId, "ابطال چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
-                        accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+                        recordOwnChequeBankReversal(
+                            cheque, accountId,
+                            if (newStatus == ChequeStatus.REFUNDED) "استرداد چک پرداختی" else "ابطال چک پرداختی",
+                            reasonOrNotes,
+                            validatedActionDateShamsi
+                        )
                     }
                 }
                 removeChequePaymentFromInvoice(cheque)
