@@ -1201,7 +1201,7 @@ class V8IntegrationTest {
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 2_000_000L)
         )
         val supplierId = repository.saveCustomer(
-            Customer(name = "تأمین‌کننده", type = "تأمین‌کننده", currentBalance = -1_000_000L)
+            Customer(name = "تأمین‌کننده", type = "تأمین‌کننده", currentBalance = 0L)
         )
         val chequeId = repository.saveCheque(
             Cheque(
