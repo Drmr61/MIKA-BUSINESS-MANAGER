@@ -878,7 +878,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_backup_restore_replaces_invoice_items_instead_of_retaining_stale_lines_19(): Unit = runBlocking {
+    fun test_backup_restore_preserves_existing_invoice_items_and_financial_values_19(): Unit = runBlocking {
         val productId = repository.saveProduct(Product(name = "کالای پشتیبان", currentStock = 10.0))
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
@@ -932,8 +932,9 @@ class V8IntegrationTest {
         assertTrue(BackupHelper.restoreBackupFromJson(restoreJson, repository))
         val restoredItems = db.invoiceDao().getItemsForInvoiceDirect(invoiceId)
         assertEquals(1, restoredItems.size)
-        assertEquals(2.0, restoredItems.single().quantity, 0.001)
-        assertEquals(200L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
+        // Restoring an older backup must not overwrite existing invoice lines or totals.
+        assertEquals(1.0, restoredItems.single().quantity, 0.001)
+        assertEquals(100L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
     }
 
 
