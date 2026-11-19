@@ -50,6 +50,7 @@ fun CreateInvoiceScreen(
         if (activeAccounts.isNotEmpty()) activeAccounts else allAccounts
     }
     val chequeBooks by viewModel.activeChequeBooks.collectAsStateWithLifecycle()
+    val pendingReceivableCheques by viewModel.pendingCheques.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
 
@@ -713,6 +714,7 @@ fun CreateInvoiceScreen(
                                                         "کارتخوان" -> "کارتخوان (${draft.bankAccountTitle})"
                                                         "حواله_بانکی" -> "حواله / انتقال بانکی (${draft.bankAccountTitle})"
                                                         "چک" -> if (isSale) "چک صیادی دریافتی (${draft.chequeBankName})" else "چک صیادی صادره/پرداختی (${draft.chequeBankName})"
+                                                        PaymentMethod.RECEIVED_CHEQUE -> "چک دریافتی مشتری (${draft.trackingNumber})"
                                                         else -> draft.method
                                                     }
                                                     Text(methodTitle, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
@@ -1214,6 +1216,7 @@ fun CreateInvoiceScreen(
         }
         var chequeDueDateInput by remember { mutableStateOf(dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
         var selectedChequeBookId by remember { mutableStateOf<Long?>(null) }
+        var selectedReceivedChequeId by remember { mutableStateOf<Long?>(null) }
         val selectableBooks = remember(chequeBooks) {
             chequeBooks.filter { it.isActive && it.usedLeaves < it.totalLeaves }
         }
@@ -1234,12 +1237,13 @@ fun CreateInvoiceScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک").forEach { m ->
+                        (if (isSale) listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک") else listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک", PaymentMethod.RECEIVED_CHEQUE)).forEach { m ->
                             val label = when (m) {
                                 "نقدی" -> "نقد"
                                 "کارتخوان" -> "پوز"
                                 "حواله_بانکی" -> "حواله"
-                                "چک" -> if (isSale) "چک دریافتی" else "چک صادره"
+                                "چک" -> if (isSale) "چک دریافتی جدید" else "چک صادره"
+                                PaymentMethod.RECEIVED_CHEQUE -> "خرج چک دریافتی مشتری"
                                 else -> m
                             }
                             FilterChip(
@@ -1262,7 +1266,8 @@ fun CreateInvoiceScreen(
                         label = { Text(if (isSale) "مبلغ دریافتی ($currency)" else "مبلغ پرداختی ($currency)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
+                        singleLine = true,
+                        enabled = paymentMethodChoice != PaymentMethod.RECEIVED_CHEQUE
                     )
 
                     when (paymentMethodChoice) {
@@ -1344,6 +1349,51 @@ fun CreateInvoiceScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
+                        }
+                        PaymentMethod.RECEIVED_CHEQUE -> {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("یک چک دریافتیِ در انتظار وصول انتخاب کنید. مبلغ چک به‌طور کامل برای تسویه استفاده می‌شود.", style = MaterialTheme.typography.bodySmall)
+                            val usableCheques = pendingReceivableCheques.filter { cheque ->
+                                cheque.type == ChequeType.RECEIVABLE &&
+                                    cheque.status == ChequeStatus.PENDING &&
+                                    cheque.amount <= remainingBalance &&
+                                    cheque.invoiceId != editingInvoice?.invoice?.id
+                            }
+                            if (usableCheques.isEmpty()) {
+                                Text("چک دریافتیِ قابل استفاده با مبلغ کمتر یا مساوی مانده فاکتور وجود ندارد.", color = RoseExpense, style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                usableCheques.forEach { cheque ->
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth().clickable {
+                                            selectedReceivedChequeId = cheque.id
+                                            paymentAmountInput = CurrencyFormatter.formatInput(cheque.amount.toString())
+                                        },
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = if (selectedReceivedChequeId == cheque.id)
+                                                MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().padding(10.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            RadioButton(
+                                                selected = selectedReceivedChequeId == cheque.id,
+                                                onClick = {
+                                                    selectedReceivedChequeId = cheque.id
+                                                    paymentAmountInput = CurrencyFormatter.formatInput(cheque.amount.toString())
+                                                }
+                                            )
+                                            Column(Modifier.weight(1f)) {
+                                                Text("شماره: \${PersianDateHelper.toPersianDigits(cheque.chequeNumber)}", fontWeight = FontWeight.Bold)
+                                                Text("\${cheque.bankName} • \${cheque.drawerName}", style = MaterialTheme.typography.bodySmall)
+                                                Text("مبلغ: \${CurrencyFormatter.formatAmount(cheque.amount, currency)} • سررسید: \${PersianDateHelper.toPersianDigits(cheque.dueDateShamsi)}", style = MaterialTheme.typography.bodySmall)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         "چک" -> {
                             Spacer(modifier = Modifier.height(8.dp))
@@ -1457,7 +1507,17 @@ fun CreateInvoiceScreen(
                         val amount = CurrencyFormatter.parseLongInput(paymentAmountInput) ?: 0L
                         if (amount <= 0) return@Button
 
-                        val trackingVal = if (paymentMethodChoice == "چک") chequeNumberInput.trim() else trackingInput.trim()
+                        val selectedReceivedCheque = if (paymentMethodChoice == PaymentMethod.RECEIVED_CHEQUE)
+                            pendingReceivableCheques.find { it.id == selectedReceivedChequeId } else null
+                        if (paymentMethodChoice == PaymentMethod.RECEIVED_CHEQUE && selectedReceivedCheque == null) {
+                            errorMessage = "ابتدا یک چک دریافتی قابل استفاده انتخاب کنید."
+                            return@Button
+                        }
+                        val trackingVal = when (paymentMethodChoice) {
+                            "چک" -> chequeNumberInput.trim()
+                            PaymentMethod.RECEIVED_CHEQUE -> selectedReceivedCheque?.chequeNumber.orEmpty()
+                            else -> trackingInput.trim()
+                        }
                         // Prevent duplicate tracking / cheque number within the invoice payments
                         if (trackingVal.isNotBlank() && paymentDrafts.any { it.method == paymentMethodChoice && it.trackingNumber == trackingVal }) {
                             errorMessage = "یک پرداخت دیگر با همین شماره پیگیری یا چک در این فاکتور ثبت شده است."
@@ -1469,10 +1529,15 @@ fun CreateInvoiceScreen(
                         paymentDrafts.add(
                             InvoicePaymentDraft(
                                 method = paymentMethodChoice,
-                                amount = amount,
-                                bankAccountId = targetAcc?.id,
-                                bankAccountTitle = if (paymentMethodChoice == "چک") chequeBankNameInput.ifBlank { targetAcc?.bankName ?: "بانک" } else (targetAcc?.title ?: ""),
+                                amount = selectedReceivedCheque?.amount ?: amount,
+                                bankAccountId = if (paymentMethodChoice == PaymentMethod.RECEIVED_CHEQUE) null else targetAcc?.id,
+                                bankAccountTitle = when (paymentMethodChoice) {
+                                    "چک" -> chequeBankNameInput.ifBlank { targetAcc?.bankName ?: "بانک" }
+                                    PaymentMethod.RECEIVED_CHEQUE -> selectedReceivedCheque?.bankName.orEmpty()
+                                    else -> targetAcc?.title ?: ""
+                                },
                                 trackingNumber = trackingVal,
+                                existingChequeId = selectedReceivedCheque?.id,
                                 chequeBankName = chequeBankNameInput.trim().ifBlank { targetAcc?.bankName ?: "بانک" },
                                 chequeDrawerName = chequeDrawerNameInput.trim().ifBlank {
                                     if (isSale) (selectedCustomer?.name ?: "مشتری") else (settings?.ownerName ?: "مدیریت")
