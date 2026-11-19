@@ -1251,7 +1251,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun `received customer cheque settles purchase invoice without changing bank balance\`() = runBlocking {
+    fun `received customer cheque settles purchase invoice without changing bank balance`() = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 2_000_000L)
         )
@@ -1313,7 +1313,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun `received cheque cannot be spent twice or for more than its amount\`() = runBlocking {
+    fun `received cheque cannot be spent twice or for more than its amount`() = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده", type = "تأمین‌کننده"))
         val chequeId = repository.saveCheque(
             Cheque(
@@ -1351,7 +1351,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun `received cheque can be recorded as an expense without bank movement\`() = runBlocking {
+    fun `received cheque can be recorded as an expense without bank movement`() = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 1_250_000L)
         )
