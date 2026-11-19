@@ -858,6 +858,49 @@ class V8IntegrationTest {
 
 
     @Test
+    fun `return invoices reverse cash settlement direction correctly`() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمایشی", type = "بانک", currentBalance = 1_000L)
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-SALE-CASH-01",
+                type = "برگشت_فروش",
+                dateShamsi = "1405/09/01",
+                finalTotal = 100L,
+                paidAmount = 100L,
+                bankAccountId = bankId
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
+        )
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            "پرداخت_به_مشتری",
+            db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CASH-01").single().type
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-PURCHASE-CASH-01",
+                type = "برگشت_خرید",
+                dateShamsi = "1405/09/01",
+                finalTotal = 100L,
+                paidAmount = 100L,
+                bankAccountId = bankId
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
+        )
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            "دریافت_از_تأمین_کننده",
+            db.transactionDao().getTransactionsForInvoiceDirect("RETURN-PURCHASE-CASH-01").single().type
+        )
+    }
+
+    @Test
     fun `financial report nets finalized sales and purchase returns`() {
         val invoices = listOf(
             Invoice(invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
