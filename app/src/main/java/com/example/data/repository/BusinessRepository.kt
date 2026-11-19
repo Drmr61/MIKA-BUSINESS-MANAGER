@@ -1587,25 +1587,47 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun upsertInvoicesDirect(
         invoices: List<Invoice>,
-        hasItemsInBackup: Boolean = true,
-        hasPaymentsInBackup: Boolean = true
+        @Suppress("UNUSED_PARAMETER") hasItemsInBackup: Boolean = true,
+        @Suppress("UNUSED_PARAMETER") hasPaymentsInBackup: Boolean = true
     ): Map<Long, Long> {
         val idMapping = mutableMapOf<Long, Long>()
 
-        for (inv in invoices) {
-            // ۱. اولویت اول: شناسایی فاکتور بر اساس شماره فاکتور (invoiceNumber)
-            val existingByNumber = if (inv.invoiceNumber.isNotBlank()) {
-                invoiceDao.getInvoiceByNumberDirect(inv.invoiceNumber)
-            } else null
+        for (incoming in invoices) {
+            val existingByNumber = incoming.invoiceNumber.takeIf { it.isNotBlank() }
+                ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
+            val existingById = incoming.id.takeIf { it > 0L }
+                ?.let { invoiceDao.getInvoiceByIdDirect(it) }
 
-            val targetInvoice: Invoice
-            val targetId: Long
-
-
-
-            if (inv.id > 0) {
-                idMapping[inv.id] = targetId
+            if (existingById != null &&
+                incoming.invoiceNumber.isNotBlank() &&
+                existingById.invoiceNumber != incoming.invoiceNumber
+            ) {
+                throw IllegalStateException(
+                    "تعارض شناسه فاکتور: شناسه ${incoming.id} در دستگاه متعلق به فاکتور «${existingById.invoiceNumber}» است، نه «${incoming.invoiceNumber}»."
+                )
             }
+
+            if (existingByNumber != null && existingById != null &&
+                existingByNumber.id != existingById.id
+            ) {
+                throw IllegalStateException(
+                    "تعارض هویت فاکتور: شماره «${incoming.invoiceNumber}» و شناسه ${incoming.id} به دو فاکتور متفاوت اشاره می‌کنند."
+                )
+            }
+
+            // Existing invoices are intentionally never updated from a backup.
+            // The incoming ID is mapped to the current invoice ID so new child rows
+            // can be attached without replacing current financial values or history.
+            val targetId = when {
+                existingByNumber != null -> existingByNumber.id
+                existingById != null -> existingById.id
+                else -> {
+                    val insertedId = invoiceDao.insertInvoice(incoming)
+                    if (insertedId > 0L) insertedId else incoming.id
+                }
+            }
+
+            if (incoming.id > 0L) idMapping[incoming.id] = targetId
         }
 
         return idMapping
