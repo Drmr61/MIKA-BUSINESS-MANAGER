@@ -1194,4 +1194,104 @@ class V8IntegrationTest {
         assertNull(db.productDao().getProductByIdDirect(unusedProduct))
     }
 
+
+    @Test
+    fun \`received customer cheque settles purchase invoice without changing bank balance\`() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 2_000_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده", type = "تأمین‌کننده", currentBalance = -1_000_000L)
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RCV-SPEND-001",
+                amount = 400_000L,
+                bankName = "بانک مشتری",
+                drawerName = "مشتری آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        val invoice = Invoice(
+            invoiceNumber = "PUR-RECEIVED-CHEQUE-01",
+            type = "خرید",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 1_000_000L,
+            finalTotal = 1_000_000L,
+            paidAmount = 400_000L,
+            remainingBalance = 600_000L,
+            paymentMethod = "ترکیبی_همزمان"
+        )
+        val payment = InvoicePayment(
+            invoiceNumber = invoice.invoiceNumber,
+            method = PaymentMethod.RECEIVED_CHEQUE,
+            amount = 400_000L,
+            chequeId = chequeId,
+            trackingNumber = "RCV-SPEND-001",
+            notes = "پرداخت با چک دریافتی"
+        )
+
+        repository.saveInvoiceWithItems(invoice, emptyList(), listOf(payment))
+
+        val spentCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, spentCheque.status)
+        assertEquals("تأمین‌کننده", spentCheque.transferredToName)
+        assertEquals("1405/09/01", spentCheque.transferredDateShamsi)
+        assertEquals(2_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-600_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+
+        val savedInvoice = db.invoiceDao().getInvoiceByNumberDirect(invoice.invoiceNumber)!!
+        assertEquals(400_000L, savedInvoice.paidAmount)
+        assertEquals(600_000L, savedInvoice.remainingBalance)
+        val savedPayment = db.invoiceDao().getPaymentsForInvoiceDirect(savedInvoice.id).single()
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, savedPayment.method)
+        assertEquals(chequeId, savedPayment.chequeId)
+
+        val settlement = db.transactionDao().getTransactionsForInvoiceDirect(invoice.invoiceNumber).single()
+        assertEquals("پرداخت_به_تأمین_کننده", settlement.type)
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, settlement.paymentMethod)
+        assertNull(settlement.bankAccountId)
+        assertEquals(400_000L, settlement.amount)
+    }
+
+    @Test
+    fun \`received cheque cannot be spent twice or for more than its amount\`() = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده", type = "تأمین‌کننده"))
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RCV-SPEND-002",
+                amount = 300_000L,
+                bankName = "بانک مشتری",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        val invoice = Invoice(
+            invoiceNumber = "PUR-RECEIVED-CHEQUE-02",
+            type = "خرید",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده",
+            dateShamsi = "۱۴۰۵/۰۹/۰۱",
+            subtotal = 500_000L,
+            finalTotal = 500_000L,
+            paidAmount = 250_000L,
+            remainingBalance = 250_000L,
+            paymentMethod = "ترکیبی_همزمان"
+        )
+        val wrongAmountPayment = InvoicePayment(
+            invoiceNumber = invoice.invoiceNumber,
+            method = PaymentMethod.RECEIVED_CHEQUE,
+            amount = 250_000L,
+            chequeId = chequeId,
+            trackingNumber = "RCV-SPEND-002"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(invoice, emptyList(), listOf(wrongAmountPayment)) }
+        }
+        assertEquals(ChequeStatus.PENDING, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoice.invoiceNumber))
+    }
 }
