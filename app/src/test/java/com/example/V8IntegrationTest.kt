@@ -347,14 +347,14 @@ class V8IntegrationTest {
             trackingNumber = "1002",
             notes = "بانک: بانک ملی | صادرکننده: مدیریت | سررسید: ۱۴۰۵/۱۰/۱۵ | دسته‌چک: $bookId | توضیحات: خرید"
         )
-        repository.saveInvoiceWithItems(inv, listOf(item), listOf(payment))
+        val savedInvoiceId = repository.saveInvoiceWithItems(inv, listOf(item), listOf(payment))
 
         val bookAfter = repository.getChequeBookById(bookId)!!
         assertEquals(2, bookAfter.usedLeaves)
         assertEquals(8, bookAfter.remainingLeaves)
 
         // Deleting a still-pending invoice cheque must release its cheque-book leaf.
-        val invoiceChequePayment = repository.getPaymentsForInvoiceDirect(inv.id).single()
+        val invoiceChequePayment = repository.getPaymentsForInvoiceDirect(savedInvoiceId).single()
         repository.deleteInvoicePayment(invoiceChequePayment)
         val bookAfterPaymentDeletion = repository.getChequeBookById(bookId)!!
         assertEquals(1, bookAfterPaymentDeletion.usedLeaves)
