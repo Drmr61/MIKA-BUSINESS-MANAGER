@@ -384,43 +384,43 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.title != incoming.optString("title") &&
-                old.accountNumber != incoming.optString("accountNumber") &&
+            old.title != incoming.optString("title") ||
+                old.accountNumber != incoming.optString("accountNumber") ||
                 old.cardNumber != incoming.optString("cardNumber")
         }
         @Suppress("UNCHECKED_CAST")
         check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.name != incoming.optString("name") &&
-                old.phone != incoming.optString("phone") &&
+            old.name != incoming.optString("name") ||
+                old.phone != incoming.optString("phone") ||
                 old.code != incoming.optString("code")
         }
         @Suppress("UNCHECKED_CAST")
         check("products", currentData["products"] as? List<Product> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.name != incoming.optString("name") &&
-                old.code != incoming.optString("code") &&
+            old.name != incoming.optString("name") ||
+                old.code != incoming.optString("code") ||
                 old.barcode != incoming.optString("barcode")
         }
         @Suppress("UNCHECKED_CAST")
         check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.chequeNumber != incoming.optString("chequeNumber") &&
-                old.amount != incoming.optLong("amount", 0L) &&
+            old.chequeNumber != incoming.optString("chequeNumber") ||
+                old.amount != incoming.optLong("amount", 0L) ||
                 old.type != incoming.optString("type", ChequeType.RECEIVABLE)
         }
         @Suppress("UNCHECKED_CAST")
         check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.seriesNumber != incoming.optString("seriesNumber") &&
-                old.bankTitle != incoming.optString("bankTitle") &&
+            old.seriesNumber != incoming.optString("seriesNumber") ||
+                old.bankTitle != incoming.optString("bankTitle") ||
                 old.startNumber != incoming.optLong("startNumber", 1L)
         }
         @Suppress("UNCHECKED_CAST")
         check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.loanName != incoming.optString("loanName") &&
-                old.bankName != incoming.optString("bankName") &&
+            old.loanName != incoming.optString("loanName") ||
+                old.bankName != incoming.optString("bankName") ||
                 old.totalAmount != incoming.optLong("totalAmount", 0L)
         }
 
@@ -451,14 +451,14 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("transactions", currentData["transactions"] as? List<FinancialTransaction> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.type != incoming.optString("type") &&
-                (old.amount != incoming.optLong("amount", 0L) ||
-                    old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber"))
+            old.type != incoming.optString("type") ||
+                old.amount != incoming.optLong("amount", 0L) ||
+                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
         }
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.productId != incoming.optLong("productId", 0L) &&
+            old.productId != incoming.optLong("productId", 0L) ||
                 old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
         }
         @Suppress("UNCHECKED_CAST")
@@ -471,7 +471,7 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.action != incoming.optString("action") &&
+            old.action != incoming.optString("action") ||
                 old.entityType != incoming.optString("entityType")
         }
     }
@@ -479,11 +479,16 @@ object BackupHelper {
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
-            rejectIdentityConflicts(root, repository.getAllDataForBackup())
+            val currentData = repository.getAllDataForBackup()
+            rejectIdentityConflicts(root, currentData)
 
-            // Execute all insertions inside an atomic transaction to ensure ACID guarantees.
-            // If any error occurs, all changes will be rolled back cleanly.
+            // Restore is append-only for existing records: an older backup must never
+            // replace current balances, stock, cheque status, invoice settlements or history.
             repository.runInTransaction {
+                fun <T> onlyNewRecords(items: List<T>, existing: List<T>, idOf: (T) -> Long): List<T> {
+                    val existingIds = existing.mapTo(HashSet(), idOf)
+                    return items.filter { idOf(it) <= 0L || idOf(it) !in existingIds }
+                }
 
                 // Step 1: Settings (Preserve device security settings from current device)
                 if (root.has("settings")) {
@@ -526,7 +531,7 @@ object BackupHelper {
                         )
                     }
                     if (accountsList.isNotEmpty()) {
-                        repository.insertAccountsDirect(accountsList)
+                        repository.insertAccountsDirect(onlyNewRecords(accountsList, currentData["accounts"] as? List<BankAccount> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -554,7 +559,7 @@ object BackupHelper {
                         )
                     }
                     if (customersList.isNotEmpty()) {
-                        repository.insertCustomersDirect(customersList)
+                        repository.insertCustomersDirect(onlyNewRecords(customersList, currentData["customers"] as? List<Customer> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -583,7 +588,7 @@ object BackupHelper {
                         )
                     }
                     if (productsList.isNotEmpty()) {
-                        repository.insertProductsDirect(productsList)
+                        repository.insertProductsDirect(onlyNewRecords(productsList, currentData["products"] as? List<Product> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -634,9 +639,6 @@ object BackupHelper {
                 // Step 6: Invoice Items (Foreign Key -> invoices.id)
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
                 if (hasInvoiceItems) {
-                    if (invoiceIdMap.isNotEmpty()) {
-                        repository.clearInvoiceItemsForRestore(invoiceIdMap.values)
-                    }
                     val itemArray = root.getJSONArray("invoice_items")
                     val itemsList = mutableListOf<InvoiceItem>()
                     for (i in 0 until itemArray.length()) {
@@ -659,16 +661,13 @@ object BackupHelper {
                         )
                     }
                     if (itemsList.isNotEmpty()) {
-                        repository.insertInvoiceItemsDirect(itemsList)
+                        repository.insertInvoiceItemsDirect(onlyNewRecords(itemsList, currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()) { it.id })
                     }
                 }
 
                 // Step 7: Invoice Payments (Foreign Key -> invoices.id)
                 // If payments key is absent in JSON, current database payments are safely preserved.
                 if (hasPayments) {
-                    if (invoiceIdMap.isNotEmpty()) {
-                        repository.clearInvoicePaymentsForRestore(invoiceIdMap.values)
-                    }
                     val payArray = root.getJSONArray("payments")
                     val paymentsList = mutableListOf<InvoicePayment>()
                     for (i in 0 until payArray.length()) {
@@ -692,7 +691,7 @@ object BackupHelper {
                         )
                     }
                     if (paymentsList.isNotEmpty()) {
-                        repository.insertInvoicePayments(paymentsList)
+                        repository.insertInvoicePayments(onlyNewRecords(paymentsList, currentData["payments"] as? List<InvoicePayment> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -721,7 +720,7 @@ object BackupHelper {
                         )
                     }
                     if (movementsList.isNotEmpty()) {
-                        repository.insertStockMovementsDirect(movementsList)
+                        repository.insertStockMovementsDirect(onlyNewRecords(movementsList, currentData["stock_movements"] as? List<StockMovement> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -752,7 +751,7 @@ object BackupHelper {
                         )
                     }
                     if (transactionsList.isNotEmpty()) {
-                        repository.insertTransactionsDirect(transactionsList)
+                        repository.insertTransactionsDirect(onlyNewRecords(transactionsList, currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -795,7 +794,7 @@ object BackupHelper {
                         )
                     }
                     if (chequesList.isNotEmpty()) {
-                        repository.insertChequesDirect(chequesList)
+                        repository.insertChequesDirect(onlyNewRecords(chequesList, currentData["cheques"] as? List<Cheque> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -822,7 +821,7 @@ object BackupHelper {
                         )
                     }
                     if (booksList.isNotEmpty()) {
-                        repository.insertChequeBooksDirect(booksList)
+                        repository.insertChequeBooksDirect(onlyNewRecords(booksList, currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -848,7 +847,7 @@ object BackupHelper {
                         )
                     }
                     if (notesList.isNotEmpty()) {
-                        repository.insertNotesDirect(notesList)
+                        repository.insertNotesDirect(onlyNewRecords(notesList, currentData["notes"] as? List<Note> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -860,7 +859,7 @@ object BackupHelper {
                         val o = array.getJSONObject(i)
                         list.add(Loan(id=o.optLong("id"), loanName=o.optString("loanName"), bankName=o.optString("bankName"), totalAmount=o.optLong("totalAmount"), notes=o.optString("notes"), createdAt=o.optLong("createdAt", System.currentTimeMillis()), createdDateShamsi=o.optString("createdDateShamsi")))
                     }
-                    if (list.isNotEmpty()) repository.insertLoansDirect(list)
+                    if (list.isNotEmpty()) repository.insertLoansDirect(onlyNewRecords(list, currentData["loans"] as? List<Loan> ?: emptyList()) { it.id })
                 }
                 if (root.has("loan_installments")) {
                     val array = root.getJSONArray("loan_installments")
@@ -870,7 +869,7 @@ object BackupHelper {
                         val paidAt = if (o.isNull("paidAt")) null else o.optLong("paidAt")
                         list.add(LoanInstallment(id=o.optLong("id"), loanId=o.optLong("loanId"), dueDateShamsi=o.optString("dueDateShamsi"), amount=o.optLong("amount"), isPaid=o.optBoolean("isPaid", false), paidAt=paidAt, notes=o.optString("notes")))
                     }
-                    if (list.isNotEmpty()) repository.insertLoanInstallmentsDirect(list)
+                    if (list.isNotEmpty()) repository.insertLoanInstallmentsDirect(onlyNewRecords(list, currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList()) { it.id })
                 }
                 if (root.has("audit_logs")) {
                     val array = root.getJSONArray("audit_logs")
@@ -880,7 +879,7 @@ object BackupHelper {
                         val entityId = if (o.isNull("entityId")) null else o.optLong("entityId")
                         list.add(AuditLog(id=o.optLong("id"), action=o.optString("action"), entityType=o.optString("entityType"), entityId=entityId, description=o.optString("description"), timestamp=o.optLong("timestamp", System.currentTimeMillis()), dateShamsi=o.optString("dateShamsi")))
                     }
-                    if (list.isNotEmpty()) repository.insertAuditLogsDirect(list)
+                    if (list.isNotEmpty()) repository.insertAuditLogsDirect(onlyNewRecords(list, currentData["audit_logs"] as? List<AuditLog> ?: emptyList()) { it.id })
                 }
             }
 
