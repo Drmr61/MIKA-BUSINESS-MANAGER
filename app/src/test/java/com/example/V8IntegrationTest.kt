@@ -921,4 +921,57 @@ class V8IntegrationTest {
         assertEquals("1405/09/01", repository.getChequeBookById(bookId)!!.issueDateShamsi)
     }
 
+
+    @Test
+    fun `customer and product deletion cannot orphan financial or stock history`() = runBlocking {
+        val customerWithBalance = repository.saveCustomer(Customer(name = "طرف حساب دارای مانده"))
+        db.customerDao().adjustCustomerBalance(customerWithBalance, 100L)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(customerWithBalance)!!)
+            }
+        }
+
+        val customerWithInvoice = repository.saveCustomer(Customer(name = "طرف حساب دارای فاکتور"))
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CUSTOMER-DELETE-GUARD-01",
+                customerId = customerWithInvoice,
+                customerName = "طرف حساب دارای فاکتور",
+                dateShamsi = "1405/09/01",
+                finalTotal = 0L
+            ),
+            emptyList()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(customerWithInvoice)!!)
+            }
+        }
+
+        val productWithStock = repository.saveProduct(Product(name = "کالای دارای موجودی", currentStock = 2.0))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.deleteProduct(db.productDao().getProductByIdDirect(productWithStock)!!)
+            }
+        }
+
+        val productWithHistory = repository.saveProduct(Product(name = "کالای دارای گردش"))
+        repository.recordManualStockAdjustment(productWithHistory, 1.0, "ورود_دستی", "آزمون")
+        repository.recordManualStockAdjustment(productWithHistory, -1.0, "خروج_دستی", "آزمون")
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productWithHistory)!!.currentStock, 0.001)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.deleteProduct(db.productDao().getProductByIdDirect(productWithHistory)!!)
+            }
+        }
+
+        val unusedCustomer = repository.saveCustomer(Customer(name = "طرف حساب بدون سابقه"))
+        repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(unusedCustomer)!!)
+        val unusedProduct = repository.saveProduct(Product(name = "کالای بدون سابقه"))
+        repository.deleteProduct(db.productDao().getProductByIdDirect(unusedProduct)!!)
+        assertNull(db.customerDao().getCustomerByIdDirect(unusedCustomer))
+        assertNull(db.productDao().getProductByIdDirect(unusedProduct))
+    }
+
 }
