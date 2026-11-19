@@ -1294,4 +1294,52 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.PENDING, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
         assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoice.invoiceNumber))
     }
+
+    @Test
+    fun \`received cheque can be recorded as an expense without bank movement\`() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 1_250_000L)
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RCV-EXPENSE-001",
+                amount = 275_000L,
+                bankName = "بانک مشتری",
+                drawerName = "مشتری آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۱۰/۲۰",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        repository.spendReceivableChequeForExpense(
+            chequeId = chequeId,
+            expenseCategory = "تعمیرات",
+            transferDateShamsi = "۱۴۰۵/۰۹/۰۲",
+            recipientName = "تعمیرکار",
+            notes = "تعمیر تجهیزات"
+        )
+
+        val spent = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, spent.status)
+        assertEquals("تعمیرکار", spent.transferredToName)
+        assertEquals("1405/09/02", spent.transferredDateShamsi)
+        assertTrue(spent.transferNotes.contains("تعمیرات"))
+        assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val expense = db.transactionDao().getAllTransactionsDirect().single()
+        assertEquals("هزینه", expense.type)
+        assertEquals("تعمیرات", expense.category)
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, expense.paymentMethod)
+        assertEquals("RCV-EXPENSE-001", expense.trackingNumber)
+        assertEquals(275_000L, expense.amount)
+        assertNull(expense.bankAccountId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.spendReceivableChequeForExpense(
+                    chequeId, "متفرقه", "۱۴۰۵/۰۹/۰۳"
+                )
+            }
+        }
+    }
 }
