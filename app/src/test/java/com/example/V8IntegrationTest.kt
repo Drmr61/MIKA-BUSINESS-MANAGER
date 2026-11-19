@@ -960,6 +960,64 @@ class V8IntegrationTest {
         assertEquals(170L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertNull(db.chequeDao().getChequeByIdDirect(linkedChequeId))
         assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(chequeReturnInvoiceId)!!.paidAmount)
+
+        val incomingChequeInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-PURCHASE-CLEAR-01",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
+                dateShamsi = "1405/09/01",
+                finalTotal = 50L,
+                paidAmount = 20L
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 20L,
+                    trackingNumber = "RC-02",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب آزمایشی",
+                    notes = "سررسید: ۱۴۰۵/۰۹/۰۶"
+                )
+            )
+        )
+        val incomingCheque = repository.getPaymentsForInvoiceDirect(incomingChequeInvoiceId).single().chequeId!!
+        repository.clearCheque(incomingCheque, bankId)
+        assertEquals(
+            "دریافت_از_تأمین_کننده",
+            db.transactionDao().getTransactionsForInvoiceDirect("RETURN-PURCHASE-CLEAR-01").single().type
+        )
+
+        val outgoingChequeInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-SALE-CLEAR-01",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/01",
+                finalTotal = 50L,
+                paidAmount = 20L
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 20L,
+                    trackingNumber = "RS-02",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب آزمایشی",
+                    notes = "سررسید: ۱۴۰۵/۰۹/۰۶"
+                )
+            )
+        )
+        val outgoingCheque = repository.getPaymentsForInvoiceDirect(outgoingChequeInvoiceId).single().chequeId!!
+        repository.clearCheque(outgoingCheque, bankId)
+        assertEquals(
+            "پرداخت_به_مشتری",
+            db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CLEAR-01").single().type
+        )
     }
 
     @Test
