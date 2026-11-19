@@ -931,6 +931,35 @@ class V8IntegrationTest {
             "دریافت_از_تأمین_کننده",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-PURCHASE-CASH-01").single().type
         )
+        // Removing a pending receivable cheque from a purchase-return invoice
+        // must restore the supplier credit that the cheque had settled.
+        val chequeReturnInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-PURCHASE-CHEQUE-01",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
+                dateShamsi = "1405/09/01",
+                finalTotal = 100L,
+                paidAmount = 30L
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 30L,
+                    trackingNumber = "RC-01",
+                    notes = "سررسید: ۱۴۰۵/۰۹/۰۵"
+                )
+            )
+        )
+        assertEquals(140L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        val chequePayment = repository.getPaymentsForInvoiceDirect(chequeReturnInvoiceId).single()
+        val linkedChequeId = chequePayment.chequeId!!
+        repository.deleteInvoicePayment(chequePayment)
+        assertEquals(170L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertNull(db.chequeDao().getChequeByIdDirect(linkedChequeId))
+        assertEquals(0L, repository.getInvoiceByIdDirect(chequeReturnInvoiceId)!!.paidAmount)
     }
 
     @Test
