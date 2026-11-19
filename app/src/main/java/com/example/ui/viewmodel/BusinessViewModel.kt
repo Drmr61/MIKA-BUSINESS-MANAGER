@@ -655,7 +655,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                     "خرج چک دریافتی بابت هزینه",
                     "چک",
                     cheque.id,
-                    "چک شماره \${cheque.chequeNumber} بابت هزینه $category خرج شد",
+                    "چک شماره ${cheque.chequeNumber} بابت هزینه $category خرج شد",
                     dateShamsi
                 )
                 _statusMessage.value = "هزینه با چک دریافتی ثبت شد و چک در سوابق «خرج‌شده» قرار گرفت."
