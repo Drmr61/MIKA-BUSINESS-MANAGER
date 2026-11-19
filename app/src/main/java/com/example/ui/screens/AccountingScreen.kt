@@ -488,7 +488,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             Pair("در_انتظار_وصول", "در انتظار وصول"),
                             Pair("وصول_شده", "وصول شده"),
                             Pair("برگشتی", "برگشتی"),
-                            Pair(ChequeStatus.TRANSFERRED, "واگذارشده")
+                            Pair(ChequeStatus.TRANSFERRED, "خرج‌شده / واگذارشده")
                         ).forEach { (key, label) ->
                             FilterChip(
                                 selected = chequeFilter == key,
@@ -771,11 +771,11 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
-                    OutlinedTextField(transferDate, { transferDate = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ واگذاری شمسی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    OutlinedTextField(transferDate, { transferDate = PersianDateHelper.formatDateInput(it) }, label = { Text(if (transferAsExpense) "تاریخ پرداخت هزینه شمسی" else "تاریخ واگذاری شمسی") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(), singleLine = true)
                     OutlinedTextField(transferNotes, { transferNotes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
                     Text(
                         if (transferAsExpense) "مبلغ کامل چک به‌عنوان هزینه ثبت می‌شود و از موجودی بانک کم نخواهد شد."
-                        else "چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «واگذارشده» می‌شود.",
+                        else "چک در سوابق دریافتی باقی می‌ماند و وضعیت آن «خرج‌شده / واگذارشده» می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -1771,7 +1771,7 @@ fun ChequeCard(
         ChequeStatus.BOUNCED -> Triple("برگشتی", RoseExpense, RoseExpense.copy(alpha = 0.12f))
         ChequeStatus.REFUNDED -> Triple("مسترد شده", Color(0xFF6B7280), Color(0xFFF3F4F6))
         ChequeStatus.VOIDED -> Triple("باطل شده", Color(0xFF9CA3AF), Color(0xFFF3F4F6))
-        ChequeStatus.TRANSFERRED -> Triple("واگذارشده", NavyLight, NavyLight.copy(alpha = 0.12f))
+        ChequeStatus.TRANSFERRED -> Triple("خرج‌شده / واگذارشده", NavyLight, NavyLight.copy(alpha = 0.12f))
         else -> Triple(cheque.status, MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.primaryContainer)
     }
 
@@ -1851,7 +1851,7 @@ fun ChequeCard(
                         )
                     }
                     if (cheque.transferredToName.isNotBlank()) {
-                        Text("واگذار شده به: ${cheque.transferredToName}", style = MaterialTheme.typography.bodySmall, color = NavyLight)
+                        Text("خرج / واگذار شده به: ${cheque.transferredToName}", style = MaterialTheme.typography.bodySmall, color = NavyLight)
                         Text("تاریخ واگذاری: ${PersianDateHelper.toPersianDigits(cheque.transferredDateShamsi)}", style = MaterialTheme.typography.labelSmall, color = NavyLight)
                         if (cheque.transferNotes.isNotBlank()) Text(cheque.transferNotes, style = MaterialTheme.typography.labelSmall)
                     }
