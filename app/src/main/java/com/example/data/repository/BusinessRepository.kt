@@ -935,12 +935,21 @@ class BusinessRepository(private val database: AppDatabase) {
                     ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
                 require(account.isActive) { "حساب بانکی انتخاب‌شده غیرفعال است." }
 
+                val linkedInvoiceType = cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it)?.type }
+                    ?: cheque.invoiceNumber.takeIf { it.isNotBlank() }?.let { invoiceDao.getInvoiceByNumberDirect(it)?.type }
+                val clearedTransactionType = when {
+                    isReceivable && linkedInvoiceType == "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
+                    !isReceivable && linkedInvoiceType == "برگشت_فروش" -> "پرداخت_به_مشتری"
+                    isReceivable -> "دریافت_از_مشتری"
+                    else -> "پرداخت_به_تأمین_کننده"
+                }
+
                 if (isReceivable) {
                     // چک دریافتی: موجودی بانک افزایش می‌یابد
                     accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
-                            type = "دریافت_از_مشتری",
+                            type = clearedTransactionType,
                             amount = cheque.amount,
                             customerId = cheque.customerId,
                             customerName = cheque.drawerName.ifBlank { cheque.customerName },
@@ -960,7 +969,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     accountAndSettingsDao.adjustAccountBalance(accountId, -cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
-                            type = "پرداخت_به_تأمین_کننده",
+                            type = clearedTransactionType,
                             amount = cheque.amount,
                             customerId = cheque.customerId,
                             customerName = cheque.customerName.ifBlank { "تأمین‌کننده" },
