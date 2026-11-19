@@ -877,6 +877,7 @@ class V8IntegrationTest {
                 repository.saveNote(
                     Note(
                         title = "یادداشت تاریخ نامعتبر",
+                        content = "",
                         dateShamsi = "۱۴۰۵/۰۹/۰۱",
                         dueDateShamsi = "۱۴۰۵/۱۰/۳۱"
                     )
@@ -886,6 +887,7 @@ class V8IntegrationTest {
         val noteId = repository.saveNote(
             Note(
                 title = "یادداشت تاریخ معتبر",
+                content = "",
                 dateShamsi = "۱۴۰۵-۰۹-۰۱",
                 dueDateShamsi = "۱۴۰۵-۱۰-۳۰"
             )
