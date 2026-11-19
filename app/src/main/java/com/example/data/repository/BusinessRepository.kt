@@ -70,8 +70,19 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteCustomer(customer: Customer) {
-        customerDao.deleteCustomer(customer)
+    suspend fun deleteCustomer(customer: Customer) = database.withTransaction {
+        val current = customerDao.getCustomerByIdDirect(customer.id)
+            ?: return@withTransaction
+        require(current.currentBalance == 0L) {
+            "این طرف حساب مانده بدهکار یا بستانکار دارد و قابل حذف نیست."
+        }
+        val hasInvoices = invoiceDao.getAllInvoicesDirect().any { it.customerId == current.id }
+        val hasTransactions = transactionDao.getAllTransactionsDirect().any { it.customerId == current.id }
+        val hasCheques = chequeDao.getAllChequesDirect().any { it.customerId == current.id }
+        require(!hasInvoices && !hasTransactions && !hasCheques) {
+            "این طرف حساب سابقه فاکتور، تراکنش یا چک دارد؛ برای حفظ سوابق مالی، حذف آن مجاز نیست."
+        }
+        customerDao.deleteCustomer(current)
     }
 
     // --- Products ---
@@ -84,8 +95,18 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun deleteProduct(product: Product) {
-        productDao.deleteProduct(product)
+    suspend fun deleteProduct(product: Product) = database.withTransaction {
+        val current = productDao.getProductByIdDirect(product.id)
+            ?: return@withTransaction
+        require(current.currentStock == 0.0) {
+            "موجودی این کالا صفر نیست؛ ابتدا موجودی آن را تعیین تکلیف کنید."
+        }
+        val hasInvoiceHistory = invoiceDao.getAllInvoiceItemsDirect().any { it.productId == current.id }
+        val hasStockHistory = stockDao.getAllMovementsDirect().any { it.productId == current.id }
+        require(!hasInvoiceHistory && !hasStockHistory) {
+            "این کالا سابقه فاکتور یا گردش انبار دارد؛ برای حفظ سوابق، حذف آن مجاز نیست."
+        }
+        productDao.deleteProduct(current)
     }
 
     // --- Accounts & Settings ---
