@@ -1388,15 +1388,21 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // معکوس کردن اثر حساب و مشتری در صورت لزوم
         if (invoice != null) {
-            val isSale = invoice.type == "فروش"
+            val isIncomingSettlement = invoice.type in listOf("فروش", "برگشت_خرید")
             if (payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
                 payment.bankAccountId?.let { accId ->
-                    val reverseDelta = if (isSale) -payment.amount else payment.amount
+                    val reverseDelta = if (isIncomingSettlement) -payment.amount else payment.amount
                     accountAndSettingsDao.adjustAccountBalance(accId, reverseDelta)
                 }
             }
             if (invoice.customerId > 0) {
-                val reverseCustomerDelta = if (isSale) payment.amount else -payment.amount
+                val reverseCustomerDelta = when (invoice.type) {
+                    "فروش" -> payment.amount
+                    "برگشت_فروش" -> -payment.amount
+                    "خرید" -> -payment.amount
+                    "برگشت_خرید" -> payment.amount
+                    else -> 0L
+                }
                 customerDao.adjustCustomerBalance(invoice.customerId, reverseCustomerDelta)
             }
 
