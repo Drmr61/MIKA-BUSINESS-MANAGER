@@ -546,8 +546,8 @@ class BusinessRepository(private val database: AppDatabase) {
                             status = ChequeStatus.TRANSFERRED,
                             transferredToName = invoice.customerName,
                             transferredDateShamsi = transferDate,
-                            transferNotes = "خرج بابت فاکتور خرید \${invoice.invoiceNumber}",
-                            notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید \${invoice.invoiceNumber}")
+                            transferNotes = "خرج بابت فاکتور خرید ${invoice.invoiceNumber}",
+                            notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید ${invoice.invoiceNumber}")
                                 .filter { it.isNotBlank() }.joinToString(" | ")
                         ))
                         transactionDao.insertTransaction(
@@ -556,11 +556,11 @@ class BusinessRepository(private val database: AppDatabase) {
                                 amount = payment.amount,
                                 customerId = if (invoice.customerId > 0) invoice.customerId else null,
                                 customerName = invoice.customerName,
-                                category = "تسویه فاکتور خرید \${invoice.invoiceNumber} با چک دریافتی",
+                                category = "تسویه فاکتور خرید ${invoice.invoiceNumber} با چک دریافتی",
                                 paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
                                 trackingNumber = receivedCheque.chequeNumber,
                                 referenceInvoiceNumber = invoice.invoiceNumber,
-                                description = "واگذاری چک دریافتی شماره \${receivedCheque.chequeNumber} به \${invoice.customerName} بابت فاکتور خرید \${invoice.invoiceNumber}",
+                                description = "واگذاری چک دریافتی شماره ${receivedCheque.chequeNumber} به ${invoice.customerName} بابت فاکتور خرید ${invoice.invoiceNumber}",
                                 timestamp = invoice.timestamp,
                                 dateShamsi = transferDate
                             )
