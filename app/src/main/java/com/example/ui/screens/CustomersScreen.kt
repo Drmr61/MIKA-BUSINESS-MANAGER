@@ -223,7 +223,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
             onDismissRequest = { customerPendingDelete = null },
             title = { Text("تأیید حذف طرف حساب") },
             text = {
-                Text("آیا مطمئن هستید «${customer.name}» حذف شود؟ سوابق فاکتورها با اطلاعات ثبت‌شده قبلی باقی می‌مانند.")
+                Text("آیا مطمئن هستید «${customer.name}» حذف شود؟ اگر مانده یا سابقه فاکتور، تراکنش یا چک داشته باشد، حذف برای حفظ سوابق مالی انجام نمی‌شود.")
             },
             confirmButton = {
                 TextButton(
