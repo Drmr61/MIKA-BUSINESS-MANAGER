@@ -36,6 +36,20 @@ enum class DateFilter(val title: String) {
     ALL("همه زمان‌ها")
 }
 
+internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
+    var netSales = 0L
+    var netPurchases = 0L
+    invoices.filter { it.status == "قطعی" }.forEach { invoice ->
+        when (invoice.type) {
+            "فروش" -> netSales += invoice.finalTotal
+            "برگشت_فروش" -> netSales -= invoice.finalTotal
+            "خرید" -> netPurchases += invoice.finalTotal
+            "برگشت_خرید" -> netPurchases -= invoice.finalTotal
+        }
+    }
+    return netSales to netPurchases
+}
+
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
@@ -374,21 +388,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        var totalSales = 0L
-        var totalPurchases = 0L
-
-        for (inv in filteredInvoices) {
-            if (inv.status == "قطعی") {
-                when (inv.type) {
-                    "فروش" -> totalSales += inv.finalTotal
-                    "برگشت_فروش" -> totalSales -= inv.finalTotal
-                    "خرید" -> totalPurchases += inv.finalTotal
-                    "برگشت_خرید" -> totalPurchases -= inv.finalTotal
-                }
-            }
-        }
-        // Gross profit remains an explicitly disclosed estimate (25% of net sales),
-        // but sales and purchases correctly account for finalized return invoices.
+        val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
+        // Gross profit remains an explicitly disclosed estimate (25% of net sales).
         val totalGrossProfit = (totalSales * 0.25).toLong()
 
         var totalExpenses = 0L
