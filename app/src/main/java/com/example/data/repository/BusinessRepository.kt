@@ -290,7 +290,7 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         if (payments.isNotEmpty()) {
             require(payments.all { it.amount > 0L }) { "مبلغ هر ردیف پرداخت باید بزرگتر از صفر باشد." }
-            require(payments.all { it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE) }) {
+            require(payments.all { it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) }) {
                 "یکی از روش‌های پرداخت فاکتور معتبر نیست."
             }
             val paymentsTotal = payments.sumOf { it.amount }
@@ -522,6 +522,49 @@ class BusinessRepository(private val database: AppDatabase) {
                         if (payment.id > 0L) {
                             invoiceDao.updatePayment(payment.copy(chequeId = chequeId))
                         }
+                    }
+                    PaymentMethod.RECEIVED_CHEQUE -> {
+                        require(isPurchase) {
+                            "چک دریافتی از مشتری فقط برای تسویه فاکتور خرید قابل استفاده است."
+                        }
+                        val receivedChequeId = payment.chequeId
+                            ?: throw IllegalArgumentException("چک دریافتی انتخاب‌شده مشخص نیست.")
+                        val receivedCheque = chequeDao.getChequeByIdDirect(receivedChequeId)
+                            ?: throw IllegalArgumentException("چک دریافتی انتخاب‌شده یافت نشد.")
+                        require(receivedCheque.type == ChequeType.RECEIVABLE &&
+                            receivedCheque.status == ChequeStatus.PENDING) {
+                            "فقط چک دریافتیِ در انتظار وصول و خرج‌نشده قابل استفاده است."
+                        }
+                        require(receivedCheque.amount == payment.amount) {
+                            "مبلغ پرداخت باید دقیقاً برابر مبلغ چک انتخاب‌شده باشد."
+                        }
+                        require(receivedCheque.invoiceId != invoice.id) {
+                            "چک دریافتی نمی‌تواند برای تسویه همان فاکتوری که بابت آن دریافت شده استفاده شود."
+                        }
+                        val transferDate = normalizeAndValidateChequeDate(invoice.dateShamsi)
+                        chequeDao.updateCheque(receivedCheque.copy(
+                            status = ChequeStatus.TRANSFERRED,
+                            transferredToName = invoice.customerName,
+                            transferredDateShamsi = transferDate,
+                            transferNotes = "خرج بابت فاکتور خرید \${invoice.invoiceNumber}",
+                            notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید \${invoice.invoiceNumber}")
+                                .filter { it.isNotBlank() }.joinToString(" | ")
+                        ))
+                        transactionDao.insertTransaction(
+                            FinancialTransaction(
+                                type = settlementTransactionType,
+                                amount = payment.amount,
+                                customerId = if (invoice.customerId > 0) invoice.customerId else null,
+                                customerName = invoice.customerName,
+                                category = "تسویه فاکتور خرید \${invoice.invoiceNumber} با چک دریافتی",
+                                paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+                                trackingNumber = receivedCheque.chequeNumber,
+                                referenceInvoiceNumber = invoice.invoiceNumber,
+                                description = "واگذاری چک دریافتی شماره \${receivedCheque.chequeNumber} به \${invoice.customerName} بابت فاکتور خرید \${invoice.invoiceNumber}",
+                                timestamp = invoice.timestamp,
+                                dateShamsi = transferDate
+                            )
+                        )
                     }
                 }
             }
@@ -1416,7 +1459,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun deleteInvoicePayment(payment: InvoicePayment) = database.withTransaction {
         val invoice = invoiceDao.getInvoiceByIdDirect(payment.invoiceId)
-        if (payment.method == PaymentMethod.CHEQUE) {
+        if (payment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
             val linkedCheque = payment.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
                 ?: invoice?.let { inv ->
                     chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
