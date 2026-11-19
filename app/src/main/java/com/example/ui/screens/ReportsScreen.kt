@@ -92,7 +92,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "صورت سود و زیان جامع (${dateFilter.title})",
+                            text = "صورت سود و زیان تخمینی (${dateFilter.title})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -111,7 +111,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     ReportLine(
-                        label = "سود خالص نهایی",
+                        label = "سود خالص تخمینی",
                         value = CurrencyFormatter.formatAmount(metrics.netProfit, currency),
                         isBold = true,
                         color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
