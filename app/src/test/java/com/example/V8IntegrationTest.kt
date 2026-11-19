@@ -1021,6 +1021,61 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `refunded and voided cleared own cheques restore bank and record cash inflow`() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک پرداختی", type = "بانک", currentBalance = 1_000L)
+        )
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده چک", type = "تأمین‌کننده"))
+
+        val refundedId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "OWN-REFUND-01",
+                amount = 100L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۰۹/۰۵",
+                type = ChequeType.PAYABLE,
+                customerId = supplierId,
+                customerName = "تأمین‌کننده چک"
+            )
+        )
+        repository.clearCheque(refundedId, bankId)
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        repository.updateChequeStatusWithFinancialEffect(
+            refundedId,
+            ChequeStatus.REFUNDED,
+            actionDateShamsi = "۱۴۰۵/۰۹/۰۶",
+            reasonOrNotes = "آزمایش استرداد"
+        )
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val voidedId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "OWN-VOID-01",
+                amount = 200L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "۱۴۰۵/۰۹/۰۵",
+                type = ChequeType.PAYABLE,
+                customerId = supplierId,
+                customerName = "تأمین‌کننده چک"
+            )
+        )
+        repository.clearCheque(voidedId, bankId)
+        assertEquals(800L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        repository.updateChequeStatusWithFinancialEffect(
+            voidedId,
+            ChequeStatus.VOIDED,
+            actionDateShamsi = "۱۴۰۵/۰۹/۰۶",
+            reasonOrNotes = "آزمایش ابطال"
+        )
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val reversals = repository.getTransactionsForAccountDirect(bankId)
+            .filter { it.type == "برگشت_پرداخت_چک" }
+        assertEquals(2, reversals.size)
+        assertEquals(setOf("استرداد چک پرداختی", "ابطال چک پرداختی"), reversals.map { it.category }.toSet())
+    }
+
+    @Test
     fun `financial report nets finalized sales and purchase returns`() {
         val invoices = listOf(
             Invoice(invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
