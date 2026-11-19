@@ -884,6 +884,8 @@ class V8IntegrationTest {
 
     @Test
     fun `return invoices reverse cash settlement direction correctly`() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده برگشت خرید", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمایشی", type = "بانک", currentBalance = 1_000L)
         )
@@ -892,15 +894,18 @@ class V8IntegrationTest {
             Invoice(
                 invoiceNumber = "RETURN-SALE-CASH-01",
                 type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
                 dateShamsi = "1405/09/01",
                 finalTotal = 100L,
-                paidAmount = 100L,
+                paidAmount = 30L,
                 bankAccountId = bankId
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
-        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(970L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-70L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(
             "پرداخت_به_مشتری",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CASH-01").single().type
@@ -910,15 +915,18 @@ class V8IntegrationTest {
             Invoice(
                 invoiceNumber = "RETURN-PURCHASE-CASH-01",
                 type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
                 dateShamsi = "1405/09/01",
                 finalTotal = 100L,
-                paidAmount = 100L,
+                paidAmount = 30L,
                 bankAccountId = bankId
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
         assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(70L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(
             "دریافت_از_تأمین_کننده",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-PURCHASE-CASH-01").single().type
