@@ -818,6 +818,44 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
+    suspend fun spendReceivableChequeForExpense(
+        chequeId: Long,
+        expenseCategory: String,
+        transferDateShamsi: String,
+        recipientName: String = "",
+        notes: String = ""
+    ) = database.withTransaction {
+        require(expenseCategory.isNotBlank()) { "دسته‌بندی هزینه الزامی است." }
+        val validatedDate = normalizeAndValidateChequeDate(transferDateShamsi)
+        val cheque = chequeDao.getChequeByIdDirect(chequeId)
+            ?: throw IllegalArgumentException("چک دریافتی موردنظر یافت نشد.")
+        require(cheque.type == ChequeType.RECEIVABLE && cheque.status == ChequeStatus.PENDING) {
+            "فقط چک دریافتیِ در انتظار وصول و خرج‌نشده قابل ثبت به‌عنوان هزینه است."
+        }
+        val payee = recipientName.trim().ifBlank { expenseCategory }
+        val detail = notes.trim()
+        chequeDao.updateCheque(cheque.copy(
+            status = ChequeStatus.TRANSFERRED,
+            transferredToName = payee,
+            transferredDateShamsi = validatedDate,
+            transferNotes = listOf("هزینه: $expenseCategory", detail).filter { it.isNotBlank() }.joinToString(" | "),
+            notes = listOf(cheque.notes, "خرج بابت هزینه: $expenseCategory").filter { it.isNotBlank() }.joinToString(" | ")
+        ))
+        transactionDao.insertTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = cheque.amount,
+                category = expenseCategory,
+                paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+                trackingNumber = cheque.chequeNumber,
+                description = "پرداخت هزینه $expenseCategory با چک دریافتی شماره \${cheque.chequeNumber}" +
+                    if (detail.isNotBlank()) " | $detail" else "",
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = validatedDate
+            )
+        )
+    }
+
     suspend fun transferReceivableCheque(chequeId: Long, recipientName: String, transferDateShamsi: String, notes: String = "") = database.withTransaction {
         require(recipientName.isNotBlank()) { "نام شخص دریافت‌کننده چک الزامی است." }
         val validatedTransferDate = normalizeAndValidateChequeDate(transferDateShamsi)
