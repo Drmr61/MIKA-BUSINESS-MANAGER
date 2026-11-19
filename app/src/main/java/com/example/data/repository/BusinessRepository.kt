@@ -887,7 +887,9 @@ class BusinessRepository(private val database: AppDatabase) {
         accountAndSettingsDao.adjustAccountBalance(accountId, -cheque.amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
-                type = "هزینه",
+                // A bounced/refunded incoming cheque reverses a receipt; it is
+                // a cash outflow, not an operating expense in the profit report.
+                type = "برگشت_وصول_چک",
                 amount = cheque.amount,
                 customerId = cheque.customerId,
                 customerName = cheque.drawerName.ifBlank { cheque.customerName },
@@ -1001,7 +1003,8 @@ class BusinessRepository(private val database: AppDatabase) {
                         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
                         transactionDao.insertTransaction(
                             FinancialTransaction(
-                                type = "درآمد_متفرقه",
+                                // Reversal of our own cheque is a cash inflow, not revenue.
+                                type = "برگشت_پرداخت_چک",
                                 amount = cheque.amount,
                                 customerId = cheque.customerId,
                                 customerName = cheque.customerName,
