@@ -17,6 +17,8 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -41,6 +43,29 @@ class V8IntegrationTest {
     @After
     fun tearDown() {
         db.close()
+    }
+
+    @Test
+    fun `restore refuses conflicting customer ID without overwriting current data`() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری فعلی", phone = "09120000001", code = "CUS-001", currentBalance = 750_000L)
+        )
+        val oldBackup = JSONObject().put(
+            "customers",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", customerId)
+                    .put("name", "شخص دیگری")
+                    .put("phone", "09350000002")
+                    .put("code", "CUS-999")
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(oldBackup.toString(), repository))
+        val unchanged = db.customerDao().getCustomerByIdDirect(customerId)!!
+        assertEquals("مشتری فعلی", unchanged.name)
+        assertEquals("09120000001", unchanged.phone)
+        assertEquals(750_000L, unchanged.currentBalance)
     }
 
     @Test
