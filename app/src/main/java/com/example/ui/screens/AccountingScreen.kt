@@ -1447,8 +1447,8 @@ fun ChequeBookCard(
 
 @Composable
 fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
-    val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده")
-    val isIncome = tx.type in listOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
+    val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده", "پرداخت_به_مشتری")
+    val isIncome = tx.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1466,7 +1466,9 @@ fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
                 val readableType = when (tx.type) {
                     "هزینه" -> "هزینه (${tx.category})"
                     "دریافت_از_مشتری" -> "دریافت از مشتری: ${tx.customerName}"
+                    "دریافت_از_تأمین_کننده" -> "دریافت از تأمین‌کننده: ${tx.customerName}"
                     "پرداخت_به_تأمین_کننده" -> "پرداخت به تأمین‌کننده: ${tx.customerName}"
+                    "پرداخت_به_مشتری" -> "پرداخت به مشتری: ${tx.customerName}"
                     "درآمد_متفرقه" -> "درآمد متفرقه"
                     "انتقال_حساب" -> "انتقال وجه"
                     else -> tx.type.replace("_", " ")
