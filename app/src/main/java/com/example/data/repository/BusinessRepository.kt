@@ -572,6 +572,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val isPurchase = invoice.type == "خرید"
         val isReturnSale = invoice.type == "برگشت_فروش"
         val isReturnPurchase = invoice.type == "برگشت_خرید"
+        val isIncomingSettlement = isSale || isReturnPurchase
 
         // 1. Reverse Inventory Changes
         for (item in items) {
@@ -620,13 +621,13 @@ class BusinessRepository(private val database: AppDatabase) {
         // 3. Reverse bank/cash effects exactly once
         val payments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
         if (payments.isEmpty() && invoice.paidAmount > 0 && invoice.bankAccountId != null) {
-            val accDelta = if (isSale) -invoice.paidAmount else invoice.paidAmount
+            val accDelta = if (isIncomingSettlement) -invoice.paidAmount else invoice.paidAmount
             accountAndSettingsDao.adjustAccountBalance(invoice.bankAccountId, accDelta)
         }
 
         for (pay in payments) {
             if (pay.bankAccountId != null && (pay.method == "نقدی" || pay.method == "کارتخوان" || pay.method == "حواله_بانکی")) {
-                val delta = if (isSale) -pay.amount else pay.amount
+                val delta = if (isIncomingSettlement) -pay.amount else pay.amount
                 accountAndSettingsDao.adjustAccountBalance(pay.bankAccountId, delta)
             }
         }
