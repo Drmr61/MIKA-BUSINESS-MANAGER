@@ -46,7 +46,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_restore_refuses_conflicting_customer_id_without_overwriting_current_data_1() = runBlocking {
+    fun test_restore_refuses_conflicting_customer_id_without_overwriting_current_data_1(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری فعلی", phone = "09120000001", code = "CUS-001", currentBalance = 750_000L)
         )
@@ -69,7 +69,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_restore_merges_older_backup_without_overwriting_current_account_or_invoice_data_2() = runBlocking {
+    fun test_restore_merges_older_backup_without_overwriting_current_account_or_invoice_data_2(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "بانک فعلی", type = "بانک", accountNumber = "12345", currentBalance = 9_500_000L)
         )
@@ -124,7 +124,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_strict_persian_date_validation_checks_month_lengths_and_leap_years_3() {
+    fun test_strict_persian_date_validation_checks_month_lengths_and_leap_years_3(): Unit {
         assertTrue(PersianDateHelper.isValidPersianDate(1405, 10, 30))
         assertFalse(PersianDateHelper.isValidPersianDate(1405, 10, 31))
         assertTrue(PersianDateHelper.isValidPersianDate(1403, 12, 30))
@@ -139,7 +139,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_loan_installment_due_dates_are_normalized_and_invalid_dates_rejected_4() = runBlocking {
+    fun test_loan_installment_due_dates_are_normalized_and_invalid_dates_rejected_4(): Unit = runBlocking {
         val loanId = repository.saveLoan(
             Loan(loanName = "وام آزمایشی", bankName = "بانک آزمایشی", totalAmount = 10_000_000L)
         )
@@ -158,7 +158,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_cheque_clearing_rejects_invalid_action_date_without_changing_balances_or_status_5() { runBlocking {
+    fun test_cheque_clearing_rejects_invalid_action_date_without_changing_balances_or_status_5(): Unit { runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 5_000_000L)
         )
@@ -180,7 +180,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_invoice_created_cheque_rejects_invalid_due_date_before_saving_invoice_effects_6() { runBlocking {
+    fun test_invoice_created_cheque_rejects_invalid_due_date_before_saving_invoice_effects_6(): Unit { runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمایشی", type = "تأمین‌کننده"))
         val productId = repository.saveProduct(
             Product(name = "کالای آزمایشی", purchasePrice = 1_000_000L, salePrice = 1_500_000L, currentStock = 0.0)
@@ -225,7 +225,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_cheque_endorsement_rejects_invalid_dates_and_stores_normalized_persian_dates_7() { runBlocking {
+    fun test_cheque_endorsement_rejects_invalid_dates_and_stores_normalized_persian_dates_7(): Unit { runBlocking {
         val chequeId = repository.saveCheque(
             Cheque(
                 chequeNumber = "DATE-TEST-01",
@@ -263,7 +263,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_persian_and_arabic_digit_conversion_and_decimal_parsing_work_consistently_8() {
+    fun test_persian_and_arabic_digit_conversion_and_decimal_parsing_work_consistently_8(): Unit {
         assertEquals("10345764908", PersianDateHelper.toEnglishDigits("۱۰۳۴۵۷۶۴۹۰۸"))
         assertEquals("1405/08/25", PersianDateHelper.toEnglishDigits("١٤٠٥/٠٨/٢٥"))
         assertEquals("۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("10345764908"))
@@ -284,7 +284,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_receivable_cheque_endorsement_preserves_history_and_blocks_double_spending_or_bank_impact_9() { runBlocking {
+    fun test_receivable_cheque_endorsement_preserves_history_and_blocks_double_spending_or_bank_impact_9(): Unit { runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "ملت", type = "بانک", currentBalance = 50_000_000L))
         val custId = repository.saveCustomer(Customer(name = "فروشگاه آلفا", type = "مشتری"))
 
@@ -328,7 +328,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_cheque_book_enforces_used_delete_guard_range_normalized_duplicate_leaves_and_purchase_invoice_linking_10() { runBlocking {
+    fun test_cheque_book_enforces_used_delete_guard_range_normalized_duplicate_leaves_and_purchase_invoice_linking_10(): Unit { runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "جاری ملی", type = "بانک", currentBalance = 100_000_000L))
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده پارس", type = "تأمین‌کننده"))
         val prodId = repository.saveProduct(Product(name = "کالا ۱", purchasePrice = 1_000_000L, salePrice = 1_500_000L, currentStock = 0.0))
@@ -454,7 +454,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_customer_statement_filters_out_invoice_transactions_while_keeping_direct_transactions_11() { runBlocking {
+    fun test_customer_statement_filters_out_invoice_transactions_while_keeping_direct_transactions_11(): Unit { runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "صندوق", type = "صندوق", currentBalance = 0L))
         val custId = repository.saveCustomer(Customer(name = "رضا کریمی", type = "مشتری"))
         val prodId = repository.saveProduct(Product(name = "موس", salePrice = 1_000_000L, currentStock = 20.0))
@@ -504,7 +504,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_editing_finalized_invoice_does_not_duplicate_invoice_or_break_cleared_cheque_and_restores_customer_balance_correctly_12() { runBlocking {
+    fun test_editing_finalized_invoice_does_not_duplicate_invoice_or_break_cleared_cheque_and_restores_customer_balance_correctly_12(): Unit { runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "صندوق", type = "صندوق", currentBalance = 0L))
         val custId = repository.saveCustomer(Customer(name = "سارا احمدی", type = "مشتری"))
         val prodId = repository.saveProduct(Product(name = "کیبورد", salePrice = 2_000_000L, currentStock = 10.0))
@@ -561,7 +561,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_backup_export_and_restore_preserves_endorsed_cheques_notes_loans_installments_and_reads_legacy_v1_backup_13() { runBlocking {
+    fun test_backup_export_and_restore_preserves_endorsed_cheques_notes_loans_installments_and_reads_legacy_v1_backup_13(): Unit { runBlocking {
         // 1. Seed V8 records
         val loanId = repository.saveLoan(Loan(loanName = "وام تجهیز", bankName = "سپه", totalAmount = 200_000_000L))
         repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵/۱۰/۰۱", amount = 20_000_000L, isPaid = true))
@@ -605,7 +605,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_room_sqlite_migration_from_v7_to_v8_and_v6_to_v8_preserves_existing_data_cleanly_14() {
+    fun test_room_sqlite_migration_from_v7_to_v8_and_v6_to_v8_preserves_existing_data_cleanly_14(): Unit {
         val dbName = "migration_test_v7_v8.db"
         context.deleteDatabase(dbName)
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -748,7 +748,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_bank_account_deletion_preserves_financial_history_and_nonzero_balances_15() = runBlocking {
+    fun test_bank_account_deletion_preserves_financial_history_and_nonzero_balances_15(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب دارای سابقه", type = "بانک", currentBalance = 25_000L)
         )
@@ -788,7 +788,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_generateinvoicenumber_avoids_collision_when_earlier_invoice_was_deleted_16() { runBlocking {
+    fun test_generateinvoicenumber_avoids_collision_when_earlier_invoice_was_deleted_16(): Unit { runBlocking {
         repository.saveInvoiceWithItems(
             Invoice(invoiceNumber = "ف-05-0001", type = "فروش", dateShamsi = "۱۴۰۵/۰۹/۰۱", subtotal = 100L, finalTotal = 100L),
             emptyList(),
@@ -800,7 +800,7 @@ class V8IntegrationTest {
     } }
 
     @Test
-    fun test_added_invoice_payments_validate_cheque_dates_and_cannot_exceed_remaining_balance_17() = runBlocking {
+    fun test_added_invoice_payments_validate_cheque_dates_and_cannot_exceed_remaining_balance_17(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری پرداخت آزمایشی"))
         val invoice = Invoice(
             invoiceNumber = "ADD-PAY-VALIDATION-01",
@@ -853,7 +853,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_invoice_dates_are_normalized_and_invalid_invoice_dates_are_rejected_atomically_18() = runBlocking {
+    fun test_invoice_dates_are_normalized_and_invalid_invoice_dates_are_rejected_atomically_18(): Unit = runBlocking {
         val invalid = Invoice(
             invoiceNumber = "INVALID-INVOICE-DATE-01",
             dateShamsi = "۱۴۰۵/۱۰/۳۱",
@@ -878,7 +878,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_backup_restore_replaces_invoice_items_instead_of_retaining_stale_lines_19() = runBlocking {
+    fun test_backup_restore_replaces_invoice_items_instead_of_retaining_stale_lines_19(): Unit = runBlocking {
         val productId = repository.saveProduct(Product(name = "کالای پشتیبان", currentStock = 10.0))
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
@@ -938,7 +938,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_return_invoices_reverse_cash_settlement_direction_correctly_20() = runBlocking {
+    fun test_return_invoices_reverse_cash_settlement_direction_correctly_20(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده برگشت خرید", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
@@ -1076,7 +1076,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_refunded_and_voided_cleared_own_cheques_restore_bank_and_record_cash_inflow_21() = runBlocking {
+    fun test_refunded_and_voided_cleared_own_cheques_restore_bank_and_record_cash_inflow_21(): Unit = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب چک پرداختی", type = "بانک", currentBalance = 1_000L)
         )
@@ -1131,7 +1131,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_financial_report_nets_finalized_sales_and_purchase_returns_22() {
+    fun test_financial_report_nets_finalized_sales_and_purchase_returns_22(): Unit {
         val invoices = listOf(
             Invoice(invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
             Invoice(invoiceNumber = "S-2", type = "برگشت_فروش", finalTotal = 250L),
@@ -1144,7 +1144,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_note_and_cheque_book_dates_are_normalized_and_validated_on_save_23() = runBlocking {
+    fun test_note_and_cheque_book_dates_are_normalized_and_validated_on_save_23(): Unit = runBlocking {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveNote(
@@ -1198,7 +1198,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_customer_and_product_deletion_cannot_orphan_financial_or_stock_history_24() = runBlocking {
+    fun test_customer_and_product_deletion_cannot_orphan_financial_or_stock_history_24(): Unit = runBlocking {
         val customerWithBalance = repository.saveCustomer(Customer(name = "طرف حساب دارای مانده"))
         db.customerDao().adjustCustomerBalance(customerWithBalance, 100L)
         assertThrows(IllegalArgumentException::class.java) {
@@ -1251,7 +1251,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_received_customer_cheque_settles_purchase_invoice_without_changing_bank_balance_25() = runBlocking {
+    fun test_received_customer_cheque_settles_purchase_invoice_without_changing_bank_balance_25(): Unit = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 2_000_000L)
         )
@@ -1313,7 +1313,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_received_cheque_cannot_be_spent_twice_or_for_more_than_its_amount_26() = runBlocking {
+    fun test_received_cheque_cannot_be_spent_twice_or_for_more_than_its_amount_26(): Unit = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده", type = "تأمین‌کننده"))
         val chequeId = repository.saveCheque(
             Cheque(
@@ -1351,7 +1351,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_received_cheque_can_be_recorded_as_an_expense_without_bank_movement_27() = runBlocking {
+    fun test_received_cheque_can_be_recorded_as_an_expense_without_bank_movement_27(): Unit = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 1_250_000L)
         )
