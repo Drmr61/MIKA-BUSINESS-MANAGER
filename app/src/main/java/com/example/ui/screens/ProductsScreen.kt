@@ -220,7 +220,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
             onDismissRequest = { productPendingDelete = null },
             title = { Text("تأیید حذف کالا / خدمت") },
             text = {
-                Text("آیا مطمئن هستید «${product.name}» حذف شود؟ اطلاعات ثبت‌شده در فاکتورهای قبلی حفظ می‌شوند.")
+                Text("آیا مطمئن هستید «${product.name}» حذف شود؟ اگر موجودی یا سابقه فاکتور و گردش انبار داشته باشد، حذف انجام نمی‌شود.")
             },
             confirmButton = {
                 TextButton(
