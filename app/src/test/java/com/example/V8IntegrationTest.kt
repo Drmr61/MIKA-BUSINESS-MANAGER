@@ -856,4 +856,17 @@ class V8IntegrationTest {
         assertEquals(200L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
     }
 
+
+    @Test
+    fun `financial report nets finalized sales and purchase returns`() {
+        val invoices = listOf(
+            Invoice(invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
+            Invoice(invoiceNumber = "S-2", type = "برگشت_فروش", finalTotal = 250L),
+            Invoice(invoiceNumber = "P-1", type = "خرید", finalTotal = 800L),
+            Invoice(invoiceNumber = "P-2", type = "برگشت_خرید", finalTotal = 100L),
+            Invoice(invoiceNumber = "DRAFT", type = "فروش", finalTotal = 5_000L, status = "پیش‌نویس")
+        )
+        assertEquals(750L to 700L, com.example.ui.viewmodel.calculateNetSalesAndPurchases(invoices))
+    }
+
 }
