@@ -69,6 +69,61 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun `restore merges older backup without overwriting current account or invoice data`() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "بانک فعلی", type = "بانک", accountNumber = "12345", currentBalance = 9_500_000L)
+        )
+        val customerId = repository.saveCustomer(Customer(name = "مشتری فعلی", currentBalance = 700_000L))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RESTORE-MERGE-01",
+                customerId = customerId,
+                customerName = "مشتری فعلی",
+                dateShamsi = "1405/09/01",
+                subtotal = 1_000_000L,
+                finalTotal = 1_000_000L,
+                paidAmount = 300_000L,
+                remainingBalance = 700_000L,
+                notes = "یادداشت فعلی"
+            ),
+            emptyList()
+        )
+
+        val olderBackup = JSONObject()
+            .put("accounts", JSONArray().put(
+                JSONObject()
+                    .put("id", accountId)
+                    .put("title", "بانک فعلی")
+                    .put("type", "بانک")
+                    .put("accountNumber", "12345")
+                    .put("currentBalance", 100_000L)
+            ))
+            .put("invoices", JSONArray().put(
+                JSONObject()
+                    .put("id", invoiceId)
+                    .put("invoiceNumber", "RESTORE-MERGE-01")
+                    .put("type", "فروش")
+                    .put("customerId", customerId)
+                    .put("customerName", "مشتری قدیمی")
+                    .put("dateShamsi", "1405/08/01")
+                    .put("subtotal", 500_000L)
+                    .put("finalTotal", 500_000L)
+                    .put("paidAmount", 0L)
+                    .put("remainingBalance", 500_000L)
+                    .put("notes", "نسخه قدیمی")
+            ))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(olderBackup.toString(), repository))
+        assertEquals(9_500_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+
+        val preservedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals(1_000_000L, preservedInvoice.finalTotal)
+        assertEquals(300_000L, preservedInvoice.paidAmount)
+        assertEquals(700_000L, preservedInvoice.remainingBalance)
+        assertEquals("یادداشت فعلی", preservedInvoice.notes)
+    }
+
+    @Test
     fun `strict Persian date validation checks month lengths and leap years`() {
         assertTrue(PersianDateHelper.isValidPersianDate(1405, 10, 30))
         assertFalse(PersianDateHelper.isValidPersianDate(1405, 10, 31))
