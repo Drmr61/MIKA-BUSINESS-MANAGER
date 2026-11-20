@@ -1388,7 +1388,7 @@ class BusinessRepository(private val database: AppDatabase) {
         )) {
             "روش دریافت انتخاب‌شده معتبر نیست."
         }
-        require(payment.method != PaymentMethod.RECEIVED_CHEQUE || invoice.type != "فروش") {
+        require(payment.method != PaymentMethod.RECEIVED_CHEQUE || invoice.type == "خرید") {
             "چک دریافتی از مشتری فقط برای تسویه فاکتور خرید قابل استفاده است."
         }
         payment.bankAccountId?.let { accountId ->
