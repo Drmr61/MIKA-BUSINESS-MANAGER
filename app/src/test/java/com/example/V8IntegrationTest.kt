@@ -1656,4 +1656,127 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_purchase_invoice_own_cheque_reduces_bank_only_when_cleared_33(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک صادره", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک صادره", type = "تأمین‌کننده")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PUR-OWN-CHEQUE-33",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده چک صادره",
+                dateShamsi = "1405/09/03",
+                finalTotal = 500_000L,
+                paidAmount = 300_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 300_000L,
+                    trackingNumber = "OWN-PUR-33",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب چک صادره",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+
+        val cheque = db.chequeDao().getChequesForInvoiceDirect("PUR-OWN-CHEQUE-33").single()
+        assertEquals(ChequeType.PAYABLE, cheque.type)
+        assertEquals(ChequeStatus.PENDING, cheque.status)
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-200_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+
+        repository.clearCheque(cheque.id, bankId, "1405/10/20")
+
+        assertEquals(700_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.CLEARED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+        val clearingTx = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-OWN-CHEQUE-33")
+            .single { it.paymentMethod == PaymentMethod.CHEQUE }
+        assertEquals("پرداخت_به_تأمین_کننده", clearingTx.type)
+        assertEquals(300_000L, clearingTx.amount)
+        assertEquals(invoiceId, db.invoiceDao().getInvoiceByNumberDirect("PUR-OWN-CHEQUE-33")!!.id)
+    }
+
+    @Test
+    fun test_received_cheque_transfer_blocks_cancellation_of_both_linked_invoices_34(): Unit = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده زنجیره چک", type = "تأمین‌کننده")
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری زنجیره چک", type = "مشتری")
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-SOURCE-RCV-34",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری زنجیره چک",
+                dateShamsi = "1405/09/03",
+                finalTotal = 200_000L,
+                paidAmount = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100_000L,
+                    trackingNumber = "RCV-CHAIN-34",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+        val receivedCheque = db.chequeDao()
+            .getChequesForInvoiceDirect("SALE-SOURCE-RCV-34").single()
+
+        val purchaseInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PUR-USES-RCV-34",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده زنجیره چک",
+                dateShamsi = "1405/09/04",
+                finalTotal = 150_000L,
+                paidAmount = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.RECEIVED_CHEQUE,
+                    amount = 100_000L,
+                    chequeId = receivedCheque.id,
+                    trackingNumber = receivedCheque.chequeNumber
+                )
+            )
+        )
+
+        assertEquals(
+            ChequeStatus.TRANSFERRED,
+            db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status
+        )
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!) }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(purchaseInvoiceId)!!) }
+        }
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!.status)
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(purchaseInvoiceId)!!.status)
+        assertEquals(
+            ChequeStatus.TRANSFERRED,
+            db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status
+        )
+    }
+
 }
