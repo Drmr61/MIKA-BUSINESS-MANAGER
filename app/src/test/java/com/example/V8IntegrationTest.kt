@@ -1449,7 +1449,8 @@ class V8IntegrationTest {
         assertEquals(1, db.transactionDao().getAllTransactionsDirect().size)
         assertEquals(PaymentMethod.RECEIVED_CHEQUE, db.transactionDao().getAllTransactionsDirect().single().paymentMethod)
 
-        assertThrows(IllegalArgumentException::class.java) {
+        // The exact repeated payment is rejected by the duplicate-payment guard.
+        assertThrows(IllegalStateException::class.java) {
             runBlocking {
                 repository.addPaymentToInvoice(
                     invoiceId,
@@ -1460,6 +1461,21 @@ class V8IntegrationTest {
                         chequeId = chequeId
                     ),
                     paymentDateShamsi = "1405/09/03"
+                )
+            }
+        }
+        // Even with a different tracking number, the already-transferred cheque cannot be reused.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId,
+                    InvoicePayment(
+                        method = PaymentMethod.RECEIVED_CHEQUE,
+                        amount = 200_000L,
+                        trackingNumber = "ADD-RCV-CHEQUE-REUSE",
+                        chequeId = chequeId
+                    ),
+                    paymentDateShamsi = "1405/09/04"
                 )
             }
         }
