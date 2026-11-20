@@ -238,6 +238,7 @@ fun InvoicePreviewDialog(
                                                 "کارتخوان" -> "• کارتخوان (${p.bankAccountTitle})"
                                                 "حواله_بانکی" -> "• حواله بانکی (${p.bankAccountTitle})"
                                                 "چک" -> "• چک صیادی (${p.trackingNumber})"
+                                                "چک_دریافتی" -> if (p.trackingNumber.isNotBlank()) "• خرج چک دریافتی مشتری (${p.trackingNumber})" else "• خرج چک دریافتی مشتری"
                                                 else -> "• ${p.method}"
                                             }
                                             Text(methodLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
