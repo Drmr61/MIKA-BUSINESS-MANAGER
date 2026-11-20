@@ -915,9 +915,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(item.dueDateShamsi) || item.amount <= 0L) { _statusMessage.value = "تاریخ شمسی و مبلغ قسط معتبر نیست."; return@launch }
-            repository.updateLoanInstallment(item)
-            repository.recordAudit("ویرایش قسط", "قسط وام", item.id, "قسط با تاریخ ${item.dueDateShamsi} و مبلغ ${item.amount} ویرایش شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "قسط ویرایش شد."
+            runCatching {
+                repository.updateLoanInstallment(item)
+            }.onSuccess {
+                repository.recordAudit("ویرایش قسط", "قسط وام", item.id, "قسط با تاریخ ${item.dueDateShamsi} و مبلغ ${item.amount} ویرایش شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "قسط ویرایش شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ویرایش قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
