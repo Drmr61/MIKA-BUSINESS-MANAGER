@@ -892,9 +892,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteLoan(loan: Loan) {
         viewModelScope.launch {
-            repository.deleteLoan(loan)
-            repository.recordAudit("حذف", "وام", loan.id, "وام ${loan.loanName} و اقساط آن حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "وام حذف شد."
+            runCatching {
+                repository.deleteLoan(loan)
+            }.onSuccess {
+                repository.recordAudit("حذف", "وام", loan.id, "وام بدون قسط ${loan.loanName} حذف شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "وام حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف وام انجام نشد؛ سوابق مالی حفظ شدند."
+            }
         }
     }
 
@@ -925,8 +930,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
-            repository.deleteLoanInstallment(item.id)
-            repository.recordAudit("حذف قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} حذف شد", PersianDateHelper.getTodayPersianString())
+            runCatching {
+                repository.deleteLoanInstallment(item.id)
+            }.onSuccess {
+                repository.recordAudit("حذف قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} حذف شد", PersianDateHelper.getTodayPersianString())
+                _statusMessage.value = "قسط حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
