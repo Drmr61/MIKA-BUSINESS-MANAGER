@@ -1399,6 +1399,46 @@ class V8IntegrationTest {
         }
     }
     @Test
+    fun test_deleting_invoice_cash_payment_also_removes_its_single_ledger_row_30(): Unit = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده حذف پرداخت", type = "تأمین‌کننده"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب پرداخت", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "DELETE-CASH-PAYMENT-LEDGER-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده حذف پرداخت",
+                dateShamsi = "1405/09/02",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, db.transactionDao().getTransactionsForInvoiceDirect("DELETE-CASH-PAYMENT-LEDGER-01").size)
+
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        repository.deleteInvoicePayment(payment)
+
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertTrue(db.transactionDao().getTransactionsForInvoiceDirect("DELETE-CASH-PAYMENT-LEDGER-01").isEmpty())
+        assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+        assertEquals(-100_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+    }
+
+    @Test
     fun test_incremental_received_cheque_is_rejected_for_non_purchase_invoice_29(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
         val invoiceId = repository.saveInvoiceWithItems(
