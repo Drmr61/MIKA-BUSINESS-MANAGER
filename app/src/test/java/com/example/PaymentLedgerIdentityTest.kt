@@ -304,7 +304,6 @@ class PaymentLedgerIdentityTest {
         assertEquals(1, repository.getPaymentsForInvoiceDirect(invoiceId).size)
     }
 
-}
 
     @Test
     fun receipt_only_edit_applies_receipt_against_existing_customer_debt_without_losing_prior_balance() = runBlocking {
@@ -362,4 +361,4 @@ class PaymentLedgerIdentityTest {
             db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-EXISTING-DEBT").size
         )
     }
-
+}
