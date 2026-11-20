@@ -1399,6 +1399,36 @@ class V8IntegrationTest {
         }
     }
     @Test
+    fun test_incremental_payment_is_rejected_for_unfinalized_invoice_32(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری پیش‌نویس"))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "DRAFT-INCREMENTAL-PAYMENT-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری پیش‌نویس",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                status = "پیش‌نویس"
+            ),
+            emptyList()
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId,
+                    InvoicePayment(method = PaymentMethod.CASH, amount = 50_000L),
+                    paymentDateShamsi = "1405/09/02"
+                )
+            }
+        }
+        assertTrue(db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
+    @Test
     fun test_incremental_cash_settlement_uses_correct_direction_for_return_invoices_31(): Unit = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب برگشت‌ها", type = "بانک", currentBalance = 500_000L)
