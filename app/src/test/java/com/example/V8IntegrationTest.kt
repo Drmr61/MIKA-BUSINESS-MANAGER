@@ -1399,6 +1399,63 @@ class V8IntegrationTest {
         }
     }
     @Test
+    fun test_incremental_cash_settlement_uses_correct_direction_for_return_invoices_31(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب برگشت‌ها", type = "بانک", currentBalance = 500_000L)
+        )
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده برگشت خرید", type = "تأمین‌کننده"))
+        val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
+
+        val purchaseReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INCREMENTAL-RETURN-PURCHASE-01",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        repository.addPaymentToInvoice(
+            purchaseReturnId,
+            InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L, bankAccountId = bankId),
+            paymentDateShamsi = "1405/09/02"
+        )
+        assertEquals(540_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(
+            "دریافت_از_تأمین_کننده",
+            db.transactionDao().getTransactionsForInvoiceDirect("INCREMENTAL-RETURN-PURCHASE-01").single().type
+        )
+
+        val salesReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INCREMENTAL-RETURN-SALE-01",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        repository.addPaymentToInvoice(
+            salesReturnId,
+            InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L, bankAccountId = bankId),
+            paymentDateShamsi = "1405/09/02"
+        )
+        assertEquals(500_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(
+            "پرداخت_به_مشتری",
+            db.transactionDao().getTransactionsForInvoiceDirect("INCREMENTAL-RETURN-SALE-01").single().type
+        )
+    }
+
+    @Test
     fun test_deleting_invoice_cash_payment_also_removes_its_single_ledger_row_30(): Unit = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده حذف پرداخت", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
