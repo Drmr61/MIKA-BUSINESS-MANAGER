@@ -1779,4 +1779,46 @@ class V8IntegrationTest {
         )
     }
 
+
+    @Test
+    fun test_backup_restore_preserves_invoice_payment_ledger_identity() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری پشتیبان"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب پشتیبان", type = "بانک", currentBalance = 0L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "BACKUP-PAYMENT-LINK",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری پشتیبان",
+                dateShamsi = "1405/09/02",
+                finalTotal = 75_000L,
+                paidAmount = 75_000L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 75_000L, bankAccountId = bankId))
+        )
+        val originalPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val originalTransaction = db.transactionDao()
+            .getTransactionsForInvoiceDirect("BACKUP-PAYMENT-LINK").single()
+        assertEquals(originalPayment.id, originalTransaction.invoicePaymentId)
+
+        val backup = BackupHelper.createBackupJson(repository)
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val restoredRepository = BusinessRepository(restoredDb)
+        assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+
+        val restoredPayment = restoredRepository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val restoredTransaction = restoredDb.transactionDao()
+            .getTransactionsForInvoiceDirect("BACKUP-PAYMENT-LINK").single()
+        assertEquals(originalPayment.id, restoredPayment.id)
+        assertEquals(originalTransaction.id, restoredTransaction.id)
+        assertEquals(restoredPayment.id, restoredTransaction.invoicePaymentId)
+        restoredDb.close()
+    }
+
 }
