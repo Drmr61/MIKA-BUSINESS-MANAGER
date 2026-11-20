@@ -160,6 +160,24 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
     suspend fun getTransactionsForInvoiceDirect(invoiceNumber: String): List<FinancialTransaction>
 
+    @Query("""
+        SELECT * FROM financial_transactions
+        WHERE referenceInvoiceNumber = :invoiceNumber
+          AND type = :transactionType
+          AND amount = :amount
+          AND paymentMethod = :paymentMethod
+          AND trackingNumber = :trackingNumber
+        ORDER BY id DESC
+        LIMIT 1
+    """)
+    suspend fun getInvoicePaymentTransactionDirect(
+        invoiceNumber: String,
+        transactionType: String,
+        amount: Long,
+        paymentMethod: String,
+        trackingNumber: String
+    ): FinancialTransaction?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: FinancialTransaction): Long
 
