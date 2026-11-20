@@ -1805,7 +1805,15 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Loans & installments ---
     suspend fun saveLoan(loan: Loan): Long = if (loan.id == 0L) loanDao.insertLoan(loan) else { loanDao.updateLoan(loan); loan.id }
-    suspend fun deleteLoan(loan: Loan) = loanDao.deleteLoan(loan)
+    suspend fun deleteLoan(loan: Loan) = database.withTransaction {
+        val current = loanDao.getAllLoansDirect().firstOrNull { it.id == loan.id }
+            ?: return@withTransaction
+        val linkedInstallments = loanDao.getAllInstallmentsDirect().filter { it.loanId == current.id }
+        require(linkedInstallments.isEmpty()) {
+            "این وام دارای اقساط و سابقه پرداخت است؛ برای جلوگیری از حذف سوابق مالی، حذف وام مجاز نیست."
+        }
+        loanDao.deleteLoan(current)
+    }
     suspend fun addLoanInstallment(item: LoanInstallment): Long = database.withTransaction {
         val validated = item.copy(
             dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
@@ -1820,7 +1828,14 @@ class BusinessRepository(private val database: AppDatabase) {
         loanDao.updateInstallment(validated)
     }
     suspend fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) = loanDao.setInstallmentPaid(item.id, paid, if (paid) System.currentTimeMillis() else null)
-    suspend fun deleteLoanInstallment(id: Long) = loanDao.deleteInstallment(id)
+    suspend fun deleteLoanInstallment(id: Long) = database.withTransaction {
+        val installment = loanDao.getAllInstallmentsDirect().firstOrNull { it.id == id }
+            ?: return@withTransaction
+        require(!installment.isPaid) {
+            "قسط پرداخت‌شده قابل حذف نیست؛ برای حفظ سابقه پرداخت، وضعیت وام را از مسیر اصلاح مالی تعیین تکلیف کنید."
+        }
+        loanDao.deleteInstallment(id)
+    }
     fun getInstallments(loanId: Long): Flow<List<LoanInstallment>> = loanDao.getInstallments(loanId)
 
     // --- Operation history ---
