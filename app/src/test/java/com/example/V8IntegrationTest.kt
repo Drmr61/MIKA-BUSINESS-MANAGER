@@ -1821,4 +1821,69 @@ class V8IntegrationTest {
         restoredDb.close()
     }
 
+
+    @Test
+    fun test_restore_rejects_invoice_id_collision_without_overwriting_existing_invoice() = runBlocking {
+        val existingId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CURRENT-INVOICE-100",
+                type = "فروش",
+                customerName = "مشتری فعلی",
+                dateShamsi = "1405/09/02",
+                finalTotal = 90_000L,
+                paidAmount = 10_000L,
+                remainingBalance = 80_000L,
+                notes = "اطلاعات فعلی"
+            ),
+            emptyList()
+        )
+        val conflictingBackup = JSONObject().put(
+            "invoices",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existingId)
+                    .put("invoiceNumber", "OTHER-INVOICE-999")
+                    .put("type", "خرید")
+                    .put("customerName", "طرف حساب دیگر")
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = db.invoiceDao().getInvoiceByIdDirect(existingId)!!
+        assertEquals("CURRENT-INVOICE-100", preserved.invoiceNumber)
+        assertEquals(90_000L, preserved.finalTotal)
+        assertEquals("اطلاعات فعلی", preserved.notes)
+    }
+
+    @Test
+    fun test_restore_rejects_duplicate_invoice_number_with_different_id() = runBlocking {
+        val existingId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "UNIQUE-INVOICE-200",
+                type = "فروش",
+                customerName = "مشتری فعلی",
+                dateShamsi = "1405/09/02",
+                finalTotal = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val conflictingBackup = JSONObject().put(
+            "invoices",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existingId + 1000L)
+                    .put("invoiceNumber", "UNIQUE-INVOICE-200")
+                    .put("type", "خرید")
+                    .put("customerName", "تأمین‌کننده دیگر")
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        assertEquals(
+            existingId,
+            db.invoiceDao().getInvoiceByNumberDirect("UNIQUE-INVOICE-200")!!.id
+        )
+    }
+
 }
