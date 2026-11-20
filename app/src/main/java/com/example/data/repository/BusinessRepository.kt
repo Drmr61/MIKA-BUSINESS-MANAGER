@@ -625,6 +625,11 @@ class BusinessRepository(private val database: AppDatabase) {
             )
         }
         val cheques = chequeDao.getChequesForInvoiceDirect(invoice.invoiceNumber)
+        if (isCancel && cheques.any { it.status == ChequeStatus.CLEARED }) {
+            throw IllegalStateException(
+                "این فاکتور دارای چک وصول‌شده است؛ برای حفظ سابقه وصول و گردش بانکی، ابتدا وضعیت چک را از مسیر عملیات مالی تعیین تکلیف کنید. ابطال فاکتور انجام نشد."
+            )
+        }
         if (cheques.any { it.status == ChequeStatus.TRANSFERRED }) {
             throw IllegalStateException(
                 "این فاکتور دارای چک واگذارشده به غیر است و قابل ${if (isCancel) "ابطال" else "ویرایش"} نیست."
