@@ -355,7 +355,7 @@ fun NoteEditDialog(
 ) {
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var content by remember { mutableStateOf(initialNote?.content ?: "") }
-    var noteDateShamsi by remember { mutableStateOf(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString()) }
+    var noteDateShamsi by remember { mutableStateOf(PersianDateHelper.toPersianDigits(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString())) }
     var dueDateShamsi by remember { mutableStateOf(initialNote?.dueDateShamsi ?: "") }
     var priority by remember { mutableStateOf(initialNote?.priority ?: "عادی") }
     var isPinned by remember { mutableStateOf(initialNote?.isPinned ?: false) }
