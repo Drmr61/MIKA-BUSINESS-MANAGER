@@ -750,8 +750,15 @@ fun CreateInvoiceScreen(
                                                     fontWeight = FontWeight.Bold,
                                                     color = EmeraldSuccess
                                                 )
-                                                IconButton(onClick = { paymentDrafts.removeAt(index) }) {
-                                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense)
+                                                IconButton(
+                                                    onClick = { if (!isReceiptOnlySalesEdit) paymentDrafts.removeAt(index) },
+                                                    enabled = !isReceiptOnlySalesEdit
+                                                ) {
+                                                    Icon(
+                                                        Icons.Default.DeleteOutline,
+                                                        contentDescription = if (isReceiptOnlySalesEdit) "دریافت قطعی حفظ می‌شود" else "حذف دریافت",
+                                                        tint = if (isReceiptOnlySalesEdit) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f) else RoseExpense
+                                                    )
                                                 }
                                             }
                                         }
@@ -829,7 +836,7 @@ fun CreateInvoiceScreen(
                                 Text(if (isSale) "تسویه حواله" else "پرداخت حواله", fontSize = 11.sp)
                             }
 
-                            if (paymentDrafts.isNotEmpty()) {
+                            if (paymentDrafts.isNotEmpty() && !isReceiptOnlySalesEdit) {
                                 OutlinedButton(
                                     onClick = { paymentDrafts.clear() },
                                     modifier = Modifier.weight(0.9f),
