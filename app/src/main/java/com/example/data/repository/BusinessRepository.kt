@@ -1566,6 +1566,28 @@ class BusinessRepository(private val database: AppDatabase) {
                 chequeDao.deleteCheque(linkedCheque)
             }
         }
+        // Remove only the ledger row belonging to this payment. Deleting all invoice
+        // transactions here would erase unrelated settlements on the same invoice.
+        if (invoice != null && payment.method in listOf(
+                PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER
+            )
+        ) {
+            val transactionType = when (invoice.type) {
+                "فروش" -> "دریافت_از_مشتری"
+                "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
+                "خرید" -> "پرداخت_به_تأمین_کننده"
+                "برگشت_فروش" -> "پرداخت_به_مشتری"
+                else -> "تسویه_فاکتور"
+            }
+            transactionDao.getInvoicePaymentTransactionDirect(
+                invoiceNumber = invoice.invoiceNumber,
+                transactionType = transactionType,
+                amount = payment.amount,
+                paymentMethod = payment.method,
+                trackingNumber = payment.trackingNumber
+            )?.let { transactionDao.deleteTransaction(it) }
+        }
+
         invoiceDao.deletePayment(payment)
 
         // معکوس کردن اثر حساب و مشتری در صورت لزوم
