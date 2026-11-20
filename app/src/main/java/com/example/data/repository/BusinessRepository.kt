@@ -1382,8 +1382,14 @@ class BusinessRepository(private val database: AppDatabase) {
                 dueDateShamsi.ifBlank { invoice.dueDateShamsi.ifBlank { validatedPaymentDate } }
             )
         } else null
-        require(payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE)) {
+        require(payment.method in listOf(
+            PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER,
+            PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE
+        )) {
             "روش دریافت انتخاب‌شده معتبر نیست."
+        }
+        require(payment.method != PaymentMethod.RECEIVED_CHEQUE || invoice.type != "فروش") {
+            "چک دریافتی از مشتری فقط برای تسویه فاکتور خرید قابل استفاده است."
         }
         payment.bankAccountId?.let { accountId ->
             val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
@@ -1446,6 +1452,45 @@ class BusinessRepository(private val database: AppDatabase) {
                     dateShamsi = validatedPaymentDate
                 )
                 linkedChequeId = chequeDao.insertCheque(newCheque)
+            }
+            PaymentMethod.RECEIVED_CHEQUE -> {
+                val receivedChequeId = payment.chequeId
+                    ?: throw IllegalArgumentException("چک دریافتی انتخاب‌شده مشخص نیست.")
+                val receivedCheque = chequeDao.getChequeByIdDirect(receivedChequeId)
+                    ?: throw IllegalArgumentException("چک دریافتی انتخاب‌شده یافت نشد.")
+                require(receivedCheque.type == ChequeType.RECEIVABLE &&
+                    receivedCheque.status == ChequeStatus.PENDING) {
+                    "فقط چک دریافتیِ در انتظار وصول و خرج‌نشده قابل استفاده است."
+                }
+                require(receivedCheque.amount == payment.amount) {
+                    "مبلغ پرداخت باید دقیقاً برابر مبلغ چک انتخاب‌شده باشد."
+                }
+                require(receivedCheque.invoiceId != invoice.id) {
+                    "چک دریافتی نمی‌تواند برای تسویه همان فاکتوری که بابت آن دریافت شده استفاده شود."
+                }
+                chequeDao.updateCheque(receivedCheque.copy(
+                    status = ChequeStatus.TRANSFERRED,
+                    transferredToName = invoice.customerName,
+                    transferredDateShamsi = validatedPaymentDate,
+                    transferNotes = "خرج بابت فاکتور خرید ${invoice.invoiceNumber}",
+                    notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید ${invoice.invoiceNumber}")
+                        .filter { it.isNotBlank() }.joinToString(" | ")
+                ))
+                transactionDao.insertTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = payment.amount,
+                        customerId = if (invoice.customerId > 0) invoice.customerId else null,
+                        customerName = invoice.customerName,
+                        category = "تسویه فاکتور خرید ${invoice.invoiceNumber} با چک دریافتی",
+                        paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+                        trackingNumber = receivedCheque.chequeNumber,
+                        referenceInvoiceNumber = invoice.invoiceNumber,
+                        description = "واگذاری چک دریافتی شماره ${receivedCheque.chequeNumber} بابت فاکتور خرید ${invoice.invoiceNumber}",
+                        timestamp = System.currentTimeMillis(),
+                        dateShamsi = validatedPaymentDate
+                    )
+                )
             }
             PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER -> {
                 // دریافت‌های نقدی، کارتخوان یا حواله بلافاصله حساب مقصد را به‌روزرسانی می‌کنند
