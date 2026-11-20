@@ -191,4 +191,57 @@ class PaymentLedgerIdentityTest {
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
+
+    @Test
+    fun receipt_only_edit_preserves_split_cash_pos_and_transfer_receipts_without_double_counting() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری پرداخت ترکیبی"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب ترکیبی", type = "بانک", currentBalance = 500_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RECEIPT-ONLY-SPLIT",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری پرداخت ترکیبی",
+                dateShamsi = "1405/09/02",
+                finalTotal = 60_000L,
+                paidAmount = 60_000L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(method = PaymentMethod.CASH, amount = 10_000L, bankAccountId = bankId),
+                InvoicePayment(method = PaymentMethod.POS, amount = 20_000L, bankAccountId = bankId),
+                InvoicePayment(method = PaymentMethod.TRANSFER, amount = 30_000L, bankAccountId = bankId)
+            )
+        )
+
+        assertEquals(560_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        val original = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        repository.saveInvoiceWithItems(
+            original.copy(
+                subtotal = 0L,
+                discountAmount = 0L,
+                taxAmount = 0L,
+                finalTotal = 0L,
+                paidAmount = 60_000L,
+                remainingBalance = 0L
+            ),
+            emptyList(),
+            originalPayments
+        )
+
+        val retainedPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        val transactions = db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-SPLIT")
+        assertEquals(3, retainedPayments.size)
+        assertEquals(setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER), retainedPayments.map { it.method }.toSet())
+        assertEquals(3, transactions.size)
+        assertEquals(retainedPayments.map { it.id }.toSet(), transactions.mapNotNull { it.invoicePaymentId }.toSet())
+        assertEquals(-60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(560_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
 }
