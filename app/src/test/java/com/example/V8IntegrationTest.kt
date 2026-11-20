@@ -2079,7 +2079,7 @@ class V8IntegrationTest {
         )
         val pendingInvoice = db.invoiceDao().getInvoiceByIdDirect(pendingInvoiceId)!!
         assertEquals(0L, pendingInvoice.paidAmount)
-        assertEquals(400_000L, pendingInvoice.remainingAmount)
+        assertEquals(400_000L, pendingInvoice.remainingBalance)
         assertEquals(-400_000L, db.customerDao().getCustomerByIdDirect(pendingSupplierId)!!.currentBalance)
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
@@ -2121,7 +2121,7 @@ class V8IntegrationTest {
         )
         val clearedInvoice = db.invoiceDao().getInvoiceByIdDirect(clearedInvoiceId)!!
         assertEquals(0L, clearedInvoice.paidAmount)
-        assertEquals(300_000L, clearedInvoice.remainingAmount)
+        assertEquals(300_000L, clearedInvoice.remainingBalance)
         assertEquals(-300_000L, db.customerDao().getCustomerByIdDirect(clearedSupplierId)!!.currentBalance)
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(
