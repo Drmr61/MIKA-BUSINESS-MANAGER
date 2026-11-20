@@ -127,4 +127,68 @@ class PaymentLedgerIdentityTest {
         assertNotNull(remainingTransaction.invoicePaymentId)
         assertEquals(payments.last().id, remainingTransaction.invoicePaymentId)
     }
+
+    @Test
+    fun removing_all_sales_items_preserves_receipts_as_customer_credit() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری دریافت قطعی"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب دریافت قطعی", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RECEIPT-ONLY-EDIT",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری دریافت قطعی",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val original = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        repository.saveInvoiceWithItems(
+            original.copy(
+                subtotal = 0L,
+                discountAmount = 0L,
+                taxAmount = 0L,
+                finalTotal = 0L,
+                paidAmount = 40_000L,
+                remainingBalance = 0L
+            ),
+            emptyList(),
+            originalPayments
+        )
+
+        val editedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val retainedPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        val retainedTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("RECEIPT-ONLY-EDIT")
+
+        assertEquals(0L, editedInvoice.finalTotal)
+        assertEquals(40_000L, editedInvoice.paidAmount)
+        assertEquals(0L, editedInvoice.remainingBalance)
+        assertEquals(1, retainedPayments.size)
+        assertEquals(40_000L, retainedPayments.single().amount)
+        assertEquals(1, retainedTransactions.size)
+        assertEquals(retainedPayments.single().id, retainedTransactions.single().invoicePaymentId)
+        assertEquals("دریافت_از_مشتری", retainedTransactions.single().type)
+        assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
 }
