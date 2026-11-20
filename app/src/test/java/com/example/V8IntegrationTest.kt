@@ -1914,4 +1914,67 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_cancelling_invoice_with_cleared_cheque_is_blocked_and_history_preserved() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون ابطال", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون ابطال", type = "تأمین‌کننده")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PUR-CLEARED-CANCEL-GUARD",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون ابطال",
+                dateShamsi = "1405/09/03",
+                finalTotal = 300_000L,
+                paidAmount = 300_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 300_000L,
+                    trackingNumber = "OWN-CLEAR-CANCEL-01",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب آزمون ابطال",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+        val cheque = db.chequeDao()
+            .getChequesForInvoiceDirect("PUR-CLEARED-CANCEL-GUARD").single()
+        repository.clearCheque(cheque.id, bankId, "1405/10/20")
+
+        val balanceAfterClearing = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+            }
+        }
+
+        assertEquals(
+            ChequeStatus.CLEARED,
+            db.chequeDao().getChequeByIdDirect(cheque.id)!!.status
+        )
+        assertEquals(
+            balanceAfterClearing,
+            repository.getAccountByIdDirect(bankId)!!.currentBalance
+        )
+        assertEquals(
+            "قطعی",
+            db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status
+        )
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForInvoiceDirect("PUR-CLEARED-CANCEL-GUARD")
+                .count { it.paymentMethod == PaymentMethod.CHEQUE }
+        )
+    }
+
+
 }
