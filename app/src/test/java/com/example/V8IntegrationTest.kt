@@ -1886,4 +1886,32 @@ class V8IntegrationTest {
         )
     }
 
+
+    @Test
+    fun test_restore_rejects_duplicate_invoice_ids_inside_same_backup_file() = runBlocking {
+        val duplicatedId = 7001L
+        val malformedBackup = JSONObject().put(
+            "invoices",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("id", duplicatedId)
+                        .put("invoiceNumber", "DUPLICATE-INVOICE-A")
+                        .put("type", "فروش")
+                        .put("customerName", "مشتری اول")
+                )
+                .put(
+                    JSONObject()
+                        .put("id", duplicatedId)
+                        .put("invoiceNumber", "DUPLICATE-INVOICE-B")
+                        .put("type", "خرید")
+                        .put("customerName", "تأمین‌کننده دوم")
+                )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(malformedBackup.toString(), repository))
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+    }
+
+
 }
