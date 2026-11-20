@@ -380,6 +380,7 @@ class BusinessRepository(private val database: AppDatabase) {
                                 category = "تسویه نقدی فاکتور ${invoice.invoiceNumber}",
                                 paymentMethod = "نقدی",
                                 referenceInvoiceNumber = invoice.invoiceNumber,
+                                invoicePaymentId = payment.id,
                                 description = "دریافت نقدی بابت فاکتور ${invoice.invoiceNumber}",
                                 timestamp = invoice.timestamp,
                                 dateShamsi = invoice.dateShamsi
@@ -407,6 +408,7 @@ class BusinessRepository(private val database: AppDatabase) {
                                 paymentMethod = "کارتخوان",
                                 trackingNumber = payment.trackingNumber,
                                 referenceInvoiceNumber = invoice.invoiceNumber,
+                                invoicePaymentId = payment.id,
                                 description = "پرداخت کارتخوان بابت فاکتور ${invoice.invoiceNumber} (پیگیری: ${payment.trackingNumber})",
                                 timestamp = invoice.timestamp,
                                 dateShamsi = invoice.dateShamsi
@@ -434,6 +436,7 @@ class BusinessRepository(private val database: AppDatabase) {
                                 paymentMethod = "حواله_بانکی",
                                 trackingNumber = payment.trackingNumber,
                                 referenceInvoiceNumber = invoice.invoiceNumber,
+                                invoicePaymentId = payment.id,
                                 description = "واریز بانکی فاکتور ${invoice.invoiceNumber} (پیگیری: ${payment.trackingNumber})",
                                 timestamp = invoice.timestamp,
                                 dateShamsi = invoice.dateShamsi
@@ -560,6 +563,7 @@ class BusinessRepository(private val database: AppDatabase) {
                                 paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
                                 trackingNumber = receivedCheque.chequeNumber,
                                 referenceInvoiceNumber = invoice.invoiceNumber,
+                                invoicePaymentId = payment.id,
                                 description = "واگذاری چک دریافتی شماره ${receivedCheque.chequeNumber} به ${invoice.customerName} بابت فاکتور خرید ${invoice.invoiceNumber}",
                                 timestamp = invoice.timestamp,
                                 dateShamsi = transferDate
@@ -1420,6 +1424,15 @@ class BusinessRepository(private val database: AppDatabase) {
         val isIncomingSettlement = invoice.type in listOf("فروش", "برگشت_خرید")
         var linkedChequeId: Long? = payment.chequeId
 
+        // Persist payment identity before creating linked ledger transactions.
+        // The enclosing Room transaction rolls this row back if a later step fails.
+        val paymentToInsert = payment.copy(
+            invoiceId = invoiceId,
+            invoiceNumber = invoice.invoiceNumber,
+            chequeId = linkedChequeId
+        )
+        val paymentId = invoiceDao.insertInvoicePayment(paymentToInsert)
+
         // پردازش بر اساس روش دریافت
         when (payment.method) {
             PaymentMethod.CHEQUE -> {
@@ -1455,6 +1468,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     dateShamsi = validatedPaymentDate
                 )
                 linkedChequeId = chequeDao.insertCheque(newCheque)
+                invoiceDao.updatePayment(paymentToInsert.copy(id = paymentId, chequeId = linkedChequeId))
             }
             PaymentMethod.RECEIVED_CHEQUE -> {
                 val receivedChequeId = payment.chequeId
@@ -1487,6 +1501,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         customerName = invoice.customerName,
                         category = "تسویه فاکتور خرید ${invoice.invoiceNumber} با چک دریافتی",
                         paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+                        invoicePaymentId = paymentId,
                         trackingNumber = receivedCheque.chequeNumber,
                         referenceInvoiceNumber = invoice.invoiceNumber,
                         description = "واگذاری چک دریافتی شماره ${receivedCheque.chequeNumber} بابت فاکتور خرید ${invoice.invoiceNumber}",
@@ -1522,6 +1537,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         bankAccountName = accountTitle,
                         category = "تسویه فاکتور ${invoice.invoiceNumber}",
                         paymentMethod = payment.method,
+                        invoicePaymentId = paymentId,
                         trackingNumber = payment.trackingNumber,
                         referenceInvoiceNumber = invoice.invoiceNumber,
                         description = "ثبت تسویه (${payment.method}) بابت فاکتور ${invoice.invoiceNumber}",
@@ -1531,14 +1547,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             }
         }
-
-        // درج رکورد دریافت فاکتور
-        val paymentToInsert = payment.copy(
-            invoiceId = invoiceId,
-            invoiceNumber = invoice.invoiceNumber,
-            chequeId = linkedChequeId
-        )
-        val paymentId = invoiceDao.insertInvoicePayment(paymentToInsert)
 
         // به‌روزرسانی مانده حساب مشتری
         if (invoice.customerId > 0) {
@@ -1578,7 +1586,7 @@ class BusinessRepository(private val database: AppDatabase) {
         // Remove only the ledger row belonging to this payment. Deleting all invoice
         // transactions here would erase unrelated settlements on the same invoice.
         if (invoice != null && payment.method in listOf(
-                PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER
+                PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.RECEIVED_CHEQUE
             )
         ) {
             val transactionType = when (invoice.type) {
@@ -1588,13 +1596,22 @@ class BusinessRepository(private val database: AppDatabase) {
                 "برگشت_فروش" -> "پرداخت_به_مشتری"
                 else -> "تسویه_فاکتور"
             }
-            transactionDao.getInvoicePaymentTransactionDirect(
-                invoiceNumber = invoice.invoiceNumber,
-                transactionType = transactionType,
-                amount = payment.amount,
-                paymentMethod = payment.method,
-                trackingNumber = payment.trackingNumber
-            )?.let { transactionDao.deleteTransaction(it) }
+            val exactLinkedTransaction = if (payment.id > 0L) {
+                transactionDao.getTransactionByInvoicePaymentIdDirect(payment.id)
+            } else null
+            val transactionToDelete = exactLinkedTransaction ?: run {
+                // Legacy records have no identity. Never guess when multiple identical
+                // candidates exist; preserving the ledger is safer than deleting the wrong row.
+                val legacyCandidates = transactionDao.getLegacyInvoicePaymentTransactionsDirect(
+                    invoiceNumber = invoice.invoiceNumber,
+                    transactionType = transactionType,
+                    amount = payment.amount,
+                    paymentMethod = payment.method,
+                    trackingNumber = payment.trackingNumber
+                )
+                legacyCandidates.singleOrNull()
+            }
+            transactionToDelete?.let { transactionDao.deleteTransaction(it) }
         }
 
         invoiceDao.deletePayment(payment)
