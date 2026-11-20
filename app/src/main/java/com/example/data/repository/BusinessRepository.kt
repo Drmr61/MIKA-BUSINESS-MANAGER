@@ -1414,7 +1414,7 @@ class BusinessRepository(private val database: AppDatabase) {
             throw IllegalStateException("این دریافت قبلاً با شماره پیگیری «${payment.trackingNumber}» برای این فاکتور ثبت شده است.")
         }
 
-        val isSale = invoice.type == "فروش"
+        val isIncomingSettlement = invoice.type in listOf("فروش", "برگشت_خرید")
         var linkedChequeId: Long? = payment.chequeId
 
         // پردازش بر اساس روش دریافت
@@ -1423,8 +1423,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 // دریافت چک یا صدور چک نباید به اشتباه معادل وجه نقد وصول شده بلافاصله در بانک منظور شود
                 // چک با وضعیت "در انتظار وصول" ثبت می‌شود و موجودی حساب بانکی فعلاً کسر یا اضافه نمی‌شود
                 val chequeNumber = payment.trackingNumber.ifBlank { "چک-${invoice.invoiceNumber}-${System.currentTimeMillis()}" }
-                val chequeType = if (isSale) ChequeType.RECEIVABLE else ChequeType.PAYABLE
-                val drawer = if (isSale) {
+                val chequeType = if (isIncomingSettlement) ChequeType.RECEIVABLE else ChequeType.PAYABLE
+                val drawer = if (isIncomingSettlement) {
                     invoice.customerName.ifBlank { "مشتری" }
                 } else {
                     val owner = accountAndSettingsDao.getSettingsDirect()?.ownerName
@@ -1434,7 +1434,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 val newCheque = Cheque(
                     chequeNumber = chequeNumber,
                     amount = payment.amount,
-                    bankName = payment.bankAccountTitle.ifBlank { if (isSale) "بانک صادرکننده" else "بانک جاری" },
+                    bankName = payment.bankAccountTitle.ifBlank { if (isIncomingSettlement) "بانک صادرکننده" else "بانک جاری" },
                     drawerName = drawer,
                     dueDateShamsi = requireNotNull(validatedChequeDueDate),
                     status = ChequeStatus.PENDING,
@@ -1445,7 +1445,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     invoiceId = invoice.id,
                     depositedBankAccountId = payment.bankAccountId,
                     notes = payment.notes.ifBlank {
-                        if (isSale) "دریافت چک بابت فاکتور ${invoice.invoiceNumber}"
+                        if (isIncomingSettlement) "دریافت چک بابت فاکتور ${invoice.invoiceNumber}"
                         else "صدور چک به تأمین‌کننده بابت فاکتور خرید ${invoice.invoiceNumber}"
                     },
                     timestamp = System.currentTimeMillis(),
@@ -1495,7 +1495,7 @@ class BusinessRepository(private val database: AppDatabase) {
             PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER -> {
                 // دریافت‌های نقدی، کارتخوان یا حواله بلافاصله حساب مقصد را به‌روزرسانی می‌کنند
                 payment.bankAccountId?.let { accId ->
-                    val delta = if (isSale) payment.amount else -payment.amount
+                    val delta = if (isIncomingSettlement) payment.amount else -payment.amount
                     accountAndSettingsDao.adjustAccountBalance(accId, delta)
                 }
 
@@ -1505,17 +1505,23 @@ class BusinessRepository(private val database: AppDatabase) {
 
                 transactionDao.insertTransaction(
                     FinancialTransaction(
-                        type = if (isSale) "دریافت_از_مشتری" else "پرداخت_به_تأمین_کننده",
+                        type = when (invoice.type) {
+                            "فروش" -> "دریافت_از_مشتری"
+                            "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
+                            "خرید" -> "پرداخت_به_تأمین_کننده"
+                            "برگشت_فروش" -> "پرداخت_به_مشتری"
+                            else -> "تسویه_فاکتور"
+                        },
                         amount = payment.amount,
                         customerId = if (invoice.customerId > 0) invoice.customerId else null,
                         customerName = invoice.customerName,
                         bankAccountId = payment.bankAccountId,
                         bankAccountName = accountTitle,
-                        category = "دریافت وجه فاکتور ${invoice.invoiceNumber}",
+                        category = "تسویه فاکتور ${invoice.invoiceNumber}",
                         paymentMethod = payment.method,
                         trackingNumber = payment.trackingNumber,
                         referenceInvoiceNumber = invoice.invoiceNumber,
-                        description = "دریافت وجه (${payment.method}) بابت فاکتور ${invoice.invoiceNumber}",
+                        description = "ثبت تسویه (${payment.method}) بابت فاکتور ${invoice.invoiceNumber}",
                         timestamp = System.currentTimeMillis(),
                         dateShamsi = validatedPaymentDate
                     )
@@ -1533,7 +1539,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // به‌روزرسانی مانده حساب مشتری
         if (invoice.customerId > 0) {
-            val customerDelta = if (isSale) -payment.amount else payment.amount
+            val customerDelta = if (isIncomingSettlement) -payment.amount else payment.amount
             customerDao.adjustCustomerBalance(invoice.customerId, customerDelta)
         }
 
