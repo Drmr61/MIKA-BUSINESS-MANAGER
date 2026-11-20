@@ -285,8 +285,17 @@ class BusinessRepository(private val database: AppDatabase) {
             else -> "تسویه_فاکتور"
         }
 
-        require(invoice.paidAmount >= 0L && invoice.paidAmount <= invoice.finalTotal) {
-            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد."
+        // When every item is removed from an already-existing sales invoice,
+        // its finalized receipts remain real customer receipts. They may exceed
+        // the now-zero invoice total and become customer credit (negative balance).
+        val isReceiptOnlySalesEdit = invoice.id > 0L &&
+            invoice.type == "فروش" &&
+            items.isEmpty() &&
+            payments.isNotEmpty()
+        require(invoice.paidAmount >= 0L &&
+            (invoice.paidAmount <= invoice.finalTotal || isReceiptOnlySalesEdit)
+        ) {
+            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد؛ مگر در ویرایش فاکتور فروشِ بدون اقلام که دریافت‌ها به‌عنوان بستانکاری مشتری ثبت می‌شوند."
         }
         if (payments.isNotEmpty()) {
             require(payments.all { it.amount > 0L }) { "مبلغ هر ردیف پرداخت باید بزرگتر از صفر باشد." }
