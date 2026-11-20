@@ -361,6 +361,41 @@ object BackupHelper {
      * cross-record ID collisions before any restore writes are made.
      */
     private fun rejectIdentityConflicts(root: JSONObject, currentData: Map<String, Any>) {
+        // REPLACE inserts can silently discard an earlier item when a malformed backup
+        // repeats a primary key inside the same JSON array. Validate the incoming file
+        // itself before checking collisions against the current database.
+        val identityArrays = listOf(
+            "accounts", "customers", "products", "invoices", "invoice_items", "payments",
+            "stock_movements", "transactions", "cheques", "cheque_books", "notes",
+            "loans", "loan_installments", "audit_logs"
+        )
+        identityArrays.forEach { key ->
+            val array = root.optJSONArray(key) ?: return@forEach
+            val seenIds = HashSet<Long>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optLong("id", 0L)
+                // Zero/negative IDs are auto-generated and are not primary-key collisions.
+                if (id > 0L) {
+                    require(seenIds.add(id)) {
+                        "بازیابی متوقف شد: در فایل پشتیبان شناسهٔ تکراری در بخش «$key» وجود دارد. هیچ اطلاعاتی تغییر نکرد."
+                    }
+                }
+            }
+        }
+
+        root.optJSONArray("invoices")?.let { array ->
+            val seenNumbers = HashSet<String>()
+            for (index in 0 until array.length()) {
+                val invoice = array.optJSONObject(index) ?: continue
+                val number = invoice.optString("invoiceNumber").trim()
+                if (number.isNotEmpty()) {
+                    require(seenNumbers.add(number)) {
+                        "بازیابی متوقف شد: شمارهٔ یک فاکتور در خود فایل پشتیبان تکرار شده است. هیچ اطلاعاتی تغییر نکرد."
+                    }
+                }
+            }
+        }
         fun <T> check(
             key: String,
             existing: List<T>,
