@@ -1399,6 +1399,54 @@ class V8IntegrationTest {
         }
     }
     @Test
+    fun test_incremental_received_cheque_is_rejected_for_non_purchase_invoice_29(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "ADD-RCV-CHEQUE-RETURN-SALE",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/02",
+                subtotal = 300_000L,
+                finalTotal = 300_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "ADD-RCV-CHEQUE-RETURN-01",
+                amount = 100_000L,
+                bankName = "بانک مشتری",
+                drawerName = "مشتری",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId,
+                    InvoicePayment(
+                        method = PaymentMethod.RECEIVED_CHEQUE,
+                        amount = 100_000L,
+                        trackingNumber = "ADD-RCV-CHEQUE-RETURN-01",
+                        chequeId = chequeId
+                    ),
+                    paymentDateShamsi = "1405/09/02"
+                )
+            }
+        }
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertTrue(db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+    }
+
+    @Test
     fun test_incremental_purchase_payment_can_spend_a_received_cheque_once_without_bank_movement_28(): Unit = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده پرداخت مرحله‌ای", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
