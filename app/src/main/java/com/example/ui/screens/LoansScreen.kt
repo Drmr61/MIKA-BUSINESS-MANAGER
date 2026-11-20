@@ -71,7 +71,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
                                         Text(if (item.isPaid) "پرداخت شده" else "در انتظار پرداخت", style = MaterialTheme.typography.labelSmall, color = if (item.isPaid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                                     }
                                     Checkbox(checked = item.isPaid, onCheckedChange = { viewModel.setLoanInstallmentPaid(item, it) })
-                                    IconButton(onClick = { editingInstallment = item }) { Icon(Icons.Default.Edit, contentDescription = "ویرایش قسط") }
+                                    IconButton(enabled = !item.isPaid, onClick = { editingInstallment = item }) { Icon(Icons.Default.Edit, contentDescription = "ویرایش قسط") }
                                     IconButton(enabled = !item.isPaid, onClick = { viewModel.deleteLoanInstallment(item) }) { Icon(Icons.Default.Delete, contentDescription = "حذف قسط") }
                                 }
                             }
