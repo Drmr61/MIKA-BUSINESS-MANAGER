@@ -637,6 +637,11 @@ object BackupHelper {
                 }
 
                 // Step 6: Invoice Items (Foreign Key -> invoices.id)
+                // Existing invoices are append-only during restore: never import their old line items or payments.
+                // This also covers legacy backups whose child rows have id=0.
+                @Suppress("UNCHECKED_CAST")
+                val existingInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                    .mapTo(HashSet()) { it.id }
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
                 if (hasInvoiceItems) {
                     val itemArray = root.getJSONArray("invoice_items")
@@ -661,7 +666,12 @@ object BackupHelper {
                         )
                     }
                     if (itemsList.isNotEmpty()) {
-                        repository.insertInvoiceItemsDirect(onlyNewRecords(itemsList, currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()) { it.id })
+                        repository.insertInvoiceItemsDirect(
+                            onlyNewRecords(
+                                itemsList.filter { it.invoiceId !in existingInvoiceIds },
+                                currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()
+                            ) { it.id }
+                        )
                     }
                 }
 
@@ -691,7 +701,12 @@ object BackupHelper {
                         )
                     }
                     if (paymentsList.isNotEmpty()) {
-                        repository.insertInvoicePayments(onlyNewRecords(paymentsList, currentData["payments"] as? List<InvoicePayment> ?: emptyList()) { it.id })
+                        repository.insertInvoicePayments(
+                            onlyNewRecords(
+                                paymentsList.filter { it.invoiceId !in existingInvoiceIds },
+                                currentData["payments"] as? List<InvoicePayment> ?: emptyList()
+                            ) { it.id }
+                        )
                     }
                 }
 
