@@ -355,6 +355,7 @@ fun NoteEditDialog(
 ) {
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var content by remember { mutableStateOf(initialNote?.content ?: "") }
+    var noteDateShamsi by remember { mutableStateOf(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString()) }
     var dueDateShamsi by remember { mutableStateOf(initialNote?.dueDateShamsi ?: "") }
     var priority by remember { mutableStateOf(initialNote?.priority ?: "عادی") }
     var isPinned by remember { mutableStateOf(initialNote?.isPinned ?: false) }
@@ -391,6 +392,24 @@ fun NoteEditDialog(
                         .fillMaxWidth()
                         .height(110.dp),
                     maxLines = 5
+                )
+
+                OutlinedTextField(
+                    value = noteDateShamsi,
+                    onValueChange = {
+                        noteDateShamsi = PersianDateHelper.formatDateInput(it)
+                        errorMessage = null
+                    },
+                    label = { Text("تاریخ ثبت یادداشت شمسی *") },
+                    modifier = Modifier.fillMaxWidth().testTag("note_date_input"),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
+                    trailingIcon = {
+                        TextButton(onClick = {
+                            noteDateShamsi = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString())
+                        }) { Text("امروز") }
+                    }
                 )
 
                 OutlinedTextField(
@@ -465,6 +484,12 @@ fun NoteEditDialog(
                         errorMessage = "عنوان یادداشت الزامی است."
                         return@Button
                     }
+                    val normalizedNoteDate = runCatching {
+                        PersianDateHelper.normalizeAndValidateDate(noteDateShamsi)
+                    }.getOrElse {
+                        errorMessage = "تاریخ ثبت یادداشت معتبر نیست؛ سال، ماه و روز را بررسی کنید."
+                        return@Button
+                    }
                     val normalizedReminderDate = if (dueDateShamsi.isBlank()) "" else {
                         runCatching { PersianDateHelper.normalizeAndValidateDate(dueDateShamsi) }.getOrElse {
                             errorMessage = "تاریخ یادآوری معتبر نیست؛ سال، ماه و روز را بررسی کنید."
@@ -474,10 +499,11 @@ fun NoteEditDialog(
                     val note = (initialNote ?: Note(
                         title = "",
                         content = "",
-                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                        dateShamsi = normalizedNoteDate
                     )).copy(
                         title = title.trim(),
                         content = content.trim(),
+                        dateShamsi = normalizedNoteDate,
                         dueDateShamsi = normalizedReminderDate,
                         priority = priority,
                         isPinned = isPinned,
