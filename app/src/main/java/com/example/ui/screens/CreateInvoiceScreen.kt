@@ -167,6 +167,10 @@ fun CreateInvoiceScreen(
         paymentDrafts.sumOf { it.amount }
     }
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
+    val isReceiptOnlySalesEdit = editingInvoice != null &&
+        invoiceType == "فروش" &&
+        invoiceItems.isEmpty() &&
+        paymentDrafts.isNotEmpty()
 
     Scaffold(
         topBar = {
@@ -186,10 +190,6 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            val isReceiptOnlySalesEdit = editingInvoice != null &&
-                                invoiceType == "فروش" &&
-                                invoiceItems.isEmpty() &&
-                                paymentDrafts.isNotEmpty()
                             if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
                                 errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید؛ مگر اینکه در حال نگه‌داشتن دریافت‌های قطعی مشتری پس از حذف همه اقلام فاکتور فروش باشید."
                                 return@TextButton
@@ -619,6 +619,14 @@ fun CreateInvoiceScreen(
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (isReceiptOnlySalesEdit) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                "دریافت‌های قطعی حفظ می‌شوند؛ مبلغ آن‌ها از بدهی مشتری کم می‌شود و مانده اضافه به‌عنوان بستانکاری او ثبت خواهد شد.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = EmeraldSuccess
                             )
                         }
                     }
