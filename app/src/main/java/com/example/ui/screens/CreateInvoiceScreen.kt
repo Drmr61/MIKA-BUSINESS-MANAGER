@@ -186,8 +186,12 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            if (invoiceItems.isEmpty()) {
-                                errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید."
+                            val isReceiptOnlySalesEdit = editingInvoice != null &&
+                                invoiceType == "فروش" &&
+                                invoiceItems.isEmpty() &&
+                                paymentDrafts.isNotEmpty()
+                            if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
+                                errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید؛ مگر اینکه در حال نگه‌داشتن دریافت‌های قطعی مشتری پس از حذف همه اقلام فاکتور فروش باشید."
                                 return@TextButton
                             }
                             if (selectedCustomer == null) {
@@ -195,8 +199,9 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // Prevent accidental over-settlement: it would inflate cash/bank balances.
-                            if (totalPaid > finalTotal) {
+                            // For a receipt-only edit of a finalized sales invoice, keep
+                            // the original receipts as customer credit instead of discarding them.
+                            if (totalPaid > finalTotal && !isReceiptOnlySalesEdit) {
                                 errorMessage = "مجموع پرداخت‌ها/دریافت‌ها نباید از مبلغ نهایی فاکتور بیشتر باشد."
                                 return@TextButton
                             }
