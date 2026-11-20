@@ -188,6 +188,36 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_paid_loan_installment_cannot_be_edited_or_deleted_but_unpaid_installment_can_be_removed() = runBlocking {
+        val loanId = repository.saveLoan(
+            Loan(loanName = "وام آزمایشی", bankName = "بانک", totalAmount = 2_000_000L)
+        )
+        val paidId = repository.addLoanInstallment(
+            LoanInstallment(
+                loanId = loanId,
+                dueDateShamsi = "1405/10/20",
+                amount = 400_000L,
+                isPaid = true,
+                paidAt = System.currentTimeMillis()
+            )
+        )
+        val paid = db.loanDao().getAllInstallmentsDirect().single()
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.updateLoanInstallment(paid.copy(amount = 900_000L)) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteLoanInstallment(paidId) }
+        }
+        assertEquals(400_000L, db.loanDao().getAllInstallmentsDirect().single().amount)
+
+        repository.setLoanInstallmentPaid(paid, false)
+        repository.updateLoanInstallment(paid.copy(isPaid = false, amount = 450_000L))
+        assertEquals(450_000L, db.loanDao().getAllInstallmentsDirect().single().amount)
+        repository.deleteLoanInstallment(paidId)
+        assertTrue(db.loanDao().getAllInstallmentsDirect().isEmpty())
+    }
+
+    @Test
     fun test_cheque_clearing_rejects_invalid_action_date_without_changing_balances_or_status_5(): Unit { runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 5_000_000L)
