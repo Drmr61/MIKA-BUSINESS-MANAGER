@@ -305,3 +305,61 @@ class PaymentLedgerIdentityTest {
     }
 
 }
+
+    @Test
+    fun receipt_only_edit_applies_receipt_against_existing_customer_debt_without_losing_prior_balance() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری دارای بدهی قبلی", currentBalance = 25_000L)
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب بدهی قبلی", type = "بانک", currentBalance = 300_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RECEIPT-ONLY-EXISTING-DEBT",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری دارای بدهی قبلی",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        assertEquals(85_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        val original = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        repository.saveInvoiceWithItems(
+            original.copy(
+                subtotal = 0L,
+                discountAmount = 0L,
+                taxAmount = 0L,
+                finalTotal = 0L,
+                paidAmount = 40_000L,
+                remainingBalance = 0L
+            ),
+            emptyList(),
+            originalPayments
+        )
+
+        // The old invoice debt is removed, the original 25,000 debt remains,
+        // and the retained 40,000 receipt creates a net 15,000 customer credit.
+        assertEquals(-15_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(340_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, repository.getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-EXISTING-DEBT").size
+        )
+    }
+
