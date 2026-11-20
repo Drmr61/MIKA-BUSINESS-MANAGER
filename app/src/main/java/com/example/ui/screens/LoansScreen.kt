@@ -72,7 +72,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
                                     }
                                     Checkbox(checked = item.isPaid, onCheckedChange = { viewModel.setLoanInstallmentPaid(item, it) })
                                     IconButton(onClick = { editingInstallment = item }) { Icon(Icons.Default.Edit, contentDescription = "ویرایش قسط") }
-                                    IconButton(onClick = { viewModel.deleteLoanInstallment(item) }) { Icon(Icons.Default.Delete, contentDescription = "حذف قسط") }
+                                    IconButton(enabled = !item.isPaid, onClick = { viewModel.deleteLoanInstallment(item) }) { Icon(Icons.Default.Delete, contentDescription = "حذف قسط") }
                                 }
                             }
                             OutlinedButton(onClick = { selectedLoanForInstallment = loan }, modifier = Modifier.fillMaxWidth()) {
@@ -101,7 +101,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
         })
     }
     loanToDelete?.let { loan ->
-        AlertDialog(onDismissRequest = { loanToDelete = null }, title = { Text("حذف وام") }, text = { Text("با حذف این وام، اقساط ثبت‌شده آن نیز حذف می‌شوند. ادامه می‌دهید؟") },
+        AlertDialog(onDismissRequest = { loanToDelete = null }, title = { Text("حذف وام") }, text = { Text("برای حفظ سابقه مالی، وامی که قسط ثبت‌شده دارد قابل حذف نیست. همچنین قسط پرداخت‌شده حذف نمی‌شود؛ فقط وامِ بدون قسط را می‌توان حذف کرد.") },
             confirmButton = { TextButton(onClick = { viewModel.deleteLoan(loan); loanToDelete = null }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { loanToDelete = null }) { Text("انصراف") } })
     }
