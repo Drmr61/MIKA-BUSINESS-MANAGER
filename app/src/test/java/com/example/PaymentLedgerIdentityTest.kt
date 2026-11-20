@@ -244,4 +244,64 @@ class PaymentLedgerIdentityTest {
         assertEquals(560_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
+
+    @Test
+    fun receipt_only_edit_preserves_cleared_customer_cheque_and_bank_settlement() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری چک وصول‌شده"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب وصول چک", type = "بانک", currentBalance = 500_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RECEIPT-ONLY-CLEARED-CHEQUE",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چک وصول‌شده",
+                dateShamsi = "1405/09/02",
+                finalTotal = 75_000L,
+                paidAmount = 75_000L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 75_000L,
+                    bankAccountId = bankId,
+                    trackingNumber = "RCPT-75000"
+                )
+            )
+        )
+        val originalCheque = db.chequeDao().getChequesForInvoiceDirect(
+            "RECEIPT-ONLY-CLEARED-CHEQUE"
+        ).single()
+        repository.clearCheque(originalCheque.id, bankId, "1405/09/03")
+        assertEquals(575_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val originalInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        repository.saveInvoiceWithItems(
+            originalInvoice.copy(
+                subtotal = 0L,
+                discountAmount = 0L,
+                taxAmount = 0L,
+                finalTotal = 0L,
+                paidAmount = 75_000L,
+                remainingBalance = 0L
+            ),
+            emptyList(),
+            originalPayments
+        )
+
+        val retainedCheque = db.chequeDao().getChequeByIdDirect(originalCheque.id)
+        assertNotNull(retainedCheque)
+        assertEquals(ChequeStatus.CLEARED, retainedCheque!!.status)
+        assertEquals(75_000L, retainedCheque.amount)
+        assertEquals(bankId, retainedCheque.depositedBankAccountId)
+        assertEquals(-75_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(575_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, repository.getPaymentsForInvoiceDirect(invoiceId).size)
+    }
+
 }
