@@ -1372,6 +1372,9 @@ class BusinessRepository(private val database: AppDatabase) {
     ): Long = database.withTransaction {
         val invoice = invoiceDao.getInvoiceByIdDirect(invoiceId)
             ?: throw IllegalArgumentException("فاکتور با شناسه $invoiceId یافت نشد.")
+        require(invoice.status == "قطعی") {
+            "ثبت پرداخت مرحله‌ای فقط برای فاکتور قطعی مجاز است."
+        }
 
         if (payment.amount <= 0) {
             throw IllegalArgumentException("مبلغ دریافت باید بزرگتر از صفر باشد.")
