@@ -427,6 +427,23 @@ object BackupHelper {
 
         @Suppress("UNCHECKED_CAST")
         val existingInvoices = currentData["invoices"] as? List<Invoice> ?: emptyList()
+        val existingInvoicesById = existingInvoices.associateBy { it.id }
+        val existingInvoiceIdsByNumber = existingInvoices.associate { it.invoiceNumber to it.id }
+        root.optJSONArray("invoices")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                val incomingNumber = incoming.optString("invoiceNumber")
+                val sameId = existingInvoicesById[incomingId]
+                require(sameId == null || sameId.invoiceNumber == incomingNumber) {
+                    "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
+                }
+                val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
+                require(sameNumberId == null || sameNumberId == incomingId) {
+                    "بازیابی متوقف شد: شماره فاکتور در دستگاه با شناسهٔ دیگری ثبت شده است. اطلاعات فعلی حفظ شد."
+                }
+            }
+        }
         val existingInvoiceNumbers = existingInvoices.associate { it.id to it.invoiceNumber }
         val incomingInvoiceNumbers = mutableMapOf<Long, String>()
         root.optJSONArray("invoices")?.let { array ->
