@@ -1822,7 +1822,14 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     suspend fun updateLoanInstallment(item: LoanInstallment) = database.withTransaction {
+        val current = loanDao.getAllInstallmentsDirect().firstOrNull { it.id == item.id }
+            ?: throw IllegalArgumentException("قسط موردنظر یافت نشد.")
+        require(!current.isPaid) {
+            "قسط پرداخت‌شده قابل ویرایش نیست؛ برای حفظ سابقه پرداخت، ابتدا وضعیت پرداخت آن را اصلاح کنید."
+        }
         val validated = item.copy(
+            isPaid = current.isPaid,
+            paidAt = current.paidAt,
             dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
         )
         loanDao.updateInstallment(validated)
