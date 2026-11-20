@@ -158,6 +158,36 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_loan_with_installment_history_cannot_be_deleted_and_paid_installment_is_protected() = runBlocking {
+        val loanId = repository.saveLoan(
+            Loan(loanName = "وام دارای سابقه", bankName = "بانک آزمایشی", totalAmount = 5_000_000L)
+        )
+        val installmentId = repository.addLoanInstallment(
+            LoanInstallment(
+                loanId = loanId,
+                dueDateShamsi = "1405/10/20",
+                amount = 500_000L,
+                isPaid = true,
+                paidAt = System.currentTimeMillis()
+            )
+        )
+        val loan = db.loanDao().getAllLoansDirect().single()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteLoan(loan) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteLoanInstallment(installmentId) }
+        }
+
+        assertEquals(1, db.loanDao().getAllLoansDirect().size)
+        val preserved = db.loanDao().getAllInstallmentsDirect().single()
+        assertEquals(installmentId, preserved.id)
+        assertTrue(preserved.isPaid)
+        assertEquals(500_000L, preserved.amount)
+    }
+
+    @Test
     fun test_cheque_clearing_rejects_invalid_action_date_without_changing_balances_or_status_5(): Unit { runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "بانک آزمایشی", type = "بانک", currentBalance = 5_000_000L)
