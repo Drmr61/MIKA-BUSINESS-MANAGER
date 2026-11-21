@@ -840,8 +840,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveChequeBook(book: ChequeBook) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveChequeBook(book)
-                repository.recordAudit(if (book.id == 0L) "ثبت دسته‌چک" else "ویرایش دسته‌چک", "دسته‌چک", savedId, "دسته‌چک ${book.seriesNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
+                repository.saveChequeBook(book)
                 _statusMessage.value = "اطلاعات دسته‌چک با موفقیت ذخیره شد."
                 closeChequeBookDialog()
             } catch (e: Exception) {
@@ -854,7 +853,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteChequeBook(book)
-                repository.recordAudit("حذف دسته‌چک", "دسته‌چک", book.id, "دسته‌چک ${book.seriesNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "دسته‌چک حذف شد."
                 closeChequeBookDialog()
             } catch (e: IllegalArgumentException) {
