@@ -615,9 +615,30 @@ class V8IntegrationTest {
         repository.bounceCheque(chequesAfter.first().id, "عدم موجودی")
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(5_000_000L, db.customerDao().getCustomerByIdDirect(custId)!!.currentBalance)
-        val bouncedInv = repository.getInvoiceWithItemsDirect(initialInvId)!!.invoice
+        val bouncedData = repository.getInvoiceWithItemsDirect(initialInvId)!!
+        val bouncedInv = bouncedData.invoice
         assertEquals(1_000_000L, bouncedInv.paidAmount)
         assertEquals(5_000_000L, bouncedInv.remainingBalance)
+
+        // Editing after the bounce must rebuild ordinary invoice payments without
+        // deleting the bank reversal transaction that documents the bounced cheque.
+        val reversalBeforeEdit = db.transactionDao()
+            .getTransactionsForInvoiceDirect("ف-05-0010")
+            .filter { it.type == "برگشت_وصول_چک" && it.trackingNumber == chequesAfter.first().chequeNumber }
+        assertEquals(1, reversalBeforeEdit.size)
+
+        repository.saveInvoiceWithItems(
+            bouncedInv.copy(subtotal = 6_000_000L, finalTotal = 6_000_000L, paidAmount = 1_000_000L, remainingBalance = 5_000_000L),
+            bouncedData.items,
+            bouncedData.payments
+        )
+
+        val reversalAfterEdit = db.transactionDao()
+            .getTransactionsForInvoiceDirect("ف-05-0010")
+            .filter { it.type == "برگشت_وصول_چک" && it.trackingNumber == chequesAfter.first().chequeNumber }
+        assertEquals("Historical bounced-cheque bank reversal must remain in the ledger", 1, reversalAfterEdit.size)
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(5_000_000L, db.customerDao().getCustomerByIdDirect(custId)!!.currentBalance)
     } }
 
     @Test
