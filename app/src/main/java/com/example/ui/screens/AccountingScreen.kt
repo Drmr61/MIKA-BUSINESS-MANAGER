@@ -59,6 +59,14 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var transferAsExpense by remember { mutableStateOf(false) }
     var transferExpenseCategory by remember { mutableStateOf("متفرقه") }
     var accountPendingDelete by remember { mutableStateOf<BankAccount?>(null) }
+    var statementAccount by remember { mutableStateOf<BankAccount?>(null) }
+    var statementTransactions by remember { mutableStateOf<List<FinancialTransaction>>(emptyList()) }
+
+    LaunchedEffect(statementAccount?.id) {
+        val selectedAccount = statementAccount
+        statementTransactions = if (selectedAccount == null) emptyList()
+        else viewModel.repository.getTransactionsForAccountDirect(selectedAccount.id)
+    }
     var chequePendingDelete by remember { mutableStateOf<Cheque?>(null) }
 
     val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
@@ -412,6 +420,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                         }
 
                                         Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(onClick = { statementAccount = account }) {
+                                                Text("گردش حساب", fontSize = 11.sp)
+                                            }
                                             IconButton(
                                                 onClick = { viewModel.openAccountDialog(account) },
                                                 modifier = Modifier.size(32.dp)
@@ -695,6 +706,35 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 }
             }
         }
+    }
+
+    if (statementAccount != null) {
+        val account = statementAccount!!
+        AlertDialog(
+            onDismissRequest = { statementAccount = null },
+            title = { Text("گردش حساب: ${account.title}") },
+            text = {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text("موجودی فعلی: ${CurrencyFormatter.formatAmount(account.currentBalance, currency)}", fontWeight = FontWeight.Bold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    if (statementTransactions.isEmpty()) {
+                        Text("برای این حساب هنوز تراکنشی ثبت نشده است.")
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(statementTransactions) { tx ->
+                                TransactionItemCard(tx = tx, currency = currency, accountId = account.id)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { statementAccount = null }) { Text("بستن") }
+            }
+        )
     }
 
     // Confirm destructive financial-record actions before touching stored history.
@@ -1488,9 +1528,16 @@ fun ChequeBookCard(
 }
 
 @Composable
-fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
+fun TransactionItemCard(tx: FinancialTransaction, currency: String, accountId: Long? = null) {
     val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده", "پرداخت_به_مشتری", "برگشت_وصول_چک")
     val isIncome = tx.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک")
+    val isTransfer = tx.type == "انتقال_حساب"
+    val transferDirection = when {
+        !isTransfer || accountId == null -> 0
+        tx.bankAccountId == accountId -> -1
+        tx.toBankAccountId == accountId -> 1
+        else -> 0
+    }
     val isTransfer = tx.type == "انتقال_حساب"
 
     Card(
@@ -1529,12 +1576,12 @@ fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
             }
 
             Text(
-                text = (when { isTransfer -> ""; isExpense -> "- "; else -> "+ " }) + CurrencyFormatter.formatAmount(tx.amount, currency),
+                text = (when { transferDirection < 0 -> "- "; transferDirection > 0 -> "+ "; isTransfer -> ""; isExpense -> "- "; else -> "+ " }) + CurrencyFormatter.formatAmount(tx.amount, currency),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = when {
-                    isExpense -> RoseExpense
-                    isIncome -> EmeraldSuccess
+                    isExpense || transferDirection < 0 -> RoseExpense
+                    isIncome || transferDirection > 0 -> EmeraldSuccess
                     isTransfer -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primary
                 }
