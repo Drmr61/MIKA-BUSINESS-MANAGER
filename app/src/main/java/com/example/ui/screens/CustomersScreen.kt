@@ -393,7 +393,7 @@ fun CustomerEditDialog(
     var altPhone by remember { mutableStateOf(initialCustomer.altPhone) }
     var address by remember { mutableStateOf(initialCustomer.address) }
     var type by remember { mutableStateOf(initialCustomer.type) } // مشتری, تأمین‌کننده, هر دو
-    var creditLimit by remember { mutableStateOf(initialCustomer.creditLimit.toString()) }
+    var creditLimit by remember { mutableStateOf(CurrencyFormatter.formatInput(initialCustomer.creditLimit.toString())) }
     var notes by remember { mutableStateOf(initialCustomer.notes) }
 
     AlertDialog(
