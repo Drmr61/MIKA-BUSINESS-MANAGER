@@ -212,6 +212,7 @@ object BackupHelper {
             obj.put("timestamp", tx.timestamp)
             obj.put("dateShamsi", tx.dateShamsi)
             if (tx.invoicePaymentId != null) obj.put("invoicePaymentId", tx.invoicePaymentId)
+            if (tx.toBankAccountId != null) obj.put("toBankAccountId", tx.toBankAccountId)
             transactionsArray.put(obj)
         }
         root.put("transactions", transactionsArray)
@@ -815,7 +816,8 @@ object BackupHelper {
                                 description = obj.optString("description"),
                                 timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                                 dateShamsi = obj.optString("dateShamsi"),
-                                invoicePaymentId = if (obj.has("invoicePaymentId") && !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) obj.optLong("invoicePaymentId") else null
+                                invoicePaymentId = if (obj.has("invoicePaymentId") && !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) obj.optLong("invoicePaymentId") else null,
+                                toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
                             )
                         )
                     }
