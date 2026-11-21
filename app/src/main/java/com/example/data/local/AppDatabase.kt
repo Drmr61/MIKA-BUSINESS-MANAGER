@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -458,6 +458,21 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`financial_transactions`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("toBankAccountId")) {
+                    db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `toBankAccountId` INTEGER")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_transactions_toBankAccountId` ON `financial_transactions` (`toBankAccountId`)")
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -532,7 +547,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_5_8,
                         MIGRATION_4_8,
                         MIGRATION_1_8,
-                        MIGRATION_8_9
+                        MIGRATION_8_9,
+                        MIGRATION_9_10
                     )
                     .addCallback(DatabaseCallback())
                     .build()
