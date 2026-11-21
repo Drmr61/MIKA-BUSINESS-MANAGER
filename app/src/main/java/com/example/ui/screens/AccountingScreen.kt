@@ -1282,7 +1282,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 val s = CurrencyFormatter.parseLongInput(startNumberInput)
                                 val e = CurrencyFormatter.parseLongInput(it)
                                 if (s != null && e != null && e >= s) {
-                                    totalLeavesInput = (e - s + 1).toString()
+                                    totalLeavesInput = CurrencyFormatter.formatInput((e - s + 1).toString())
                                 }
                             },
                             label = { Text("تا شماره *") },
