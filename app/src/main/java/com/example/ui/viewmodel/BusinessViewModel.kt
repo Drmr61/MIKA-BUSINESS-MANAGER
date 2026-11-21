@@ -561,7 +561,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val prod = _stockAdjustProduct.value ?: return
         viewModelScope.launch {
             repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
-            repository.recordAudit("اصلاح موجودی", "انبار", prod.id, "اصلاح موجودی ${prod.name}: $reason", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
             closeStockAdjustDialog()
         }
@@ -628,7 +627,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveCheque(cheque: Cheque) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveCheque(cheque)
+                repository.saveCheque(cheque)
                 _statusMessage.value = if (cheque.type == ChequeType.PAYABLE) "اطلاعات چک پرداختی ذخیره شد." else "اطلاعات چک دریافتی ذخیره شد."
                 closeChequeDialog()
             } catch (e: Exception) {
