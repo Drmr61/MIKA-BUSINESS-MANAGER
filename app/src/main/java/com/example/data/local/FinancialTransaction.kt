@@ -10,6 +10,7 @@ import androidx.room.PrimaryKey
         Index(value = ["timestamp"]),
         Index(value = ["customerId"]),
         Index(value = ["bankAccountId"]),
+        Index(value = ["toBankAccountId"]),
         Index(value = ["invoicePaymentId"])
     ]
 )
@@ -30,5 +31,7 @@ data class FinancialTransaction(
     val timestamp: Long = System.currentTimeMillis(),
     val dateShamsi: String = "",
     // Exact source payment row; null for legacy or non-invoice transactions.
-    val invoicePaymentId: Long? = null
+    val invoicePaymentId: Long? = null,
+    // Destination account for a single-row inter-account transfer; null for other transactions.
+    val toBankAccountId: Long? = null
 )
