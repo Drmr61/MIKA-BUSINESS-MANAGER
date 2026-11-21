@@ -2132,4 +2132,73 @@ class V8IntegrationTest {
     }
 
 
+    @Test
+    fun test_removing_all_sales_items_preserves_customer_receipts_as_credit_36(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری حذف کامل اقلام", type = "مشتری"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب دریافت فروش", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای حذف‌شونده", salePrice = 100_000L, currentStock = 5.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "EDIT-REMOVE-ALL-ITEMS-36",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری حذف کامل اقلام",
+                dateShamsi = "1405/10/20",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای حذف‌شونده",
+                    quantity = 1.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 100_000L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val loaded = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val edited = loaded.invoice.copy(
+            subtotal = 0L,
+            finalTotal = 0L,
+            paidAmount = 40_000L,
+            remainingBalance = 0L
+        )
+        val savedId = repository.saveInvoiceWithItems(edited, emptyList(), loaded.payments)
+
+        assertEquals(invoiceId, savedId)
+        val updated = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertTrue(updated.items.isEmpty())
+        assertEquals(1, updated.payments.size)
+        assertEquals(40_000L, updated.invoice.paidAmount)
+        assertEquals(0L, updated.invoice.remainingBalance)
+        // The original receipt remains real: it becomes customer credit instead of being erased.
+        assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36").size
+        )
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
+
 }
