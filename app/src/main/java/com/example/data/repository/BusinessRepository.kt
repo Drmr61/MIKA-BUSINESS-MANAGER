@@ -723,17 +723,22 @@ class BusinessRepository(private val database: AppDatabase) {
             chequeDao.deleteCheque(ch)
         }
 
-        // Remove non-cheque invoice transactions (if any cleared cheques are preserved on edit, keep their cheque transactions)
-        if (preservedChequeIds.isEmpty()) {
-            transactionDao.deleteTransactionsForInvoice(invoice.invoiceNumber)
-        } else {
-            val preservedNumbers = cheques.filter { it.id in preservedChequeIds }.map { it.chequeNumber }.toSet()
-            val invoiceTxs = transactionDao.getTransactionsForInvoiceDirect(invoice.invoiceNumber)
-            for (tx in invoiceTxs) {
-                val isPreservedClearedChequeTx = tx.paymentMethod == PaymentMethod.CHEQUE && tx.trackingNumber in preservedNumbers
-                if (!isPreservedClearedChequeTx) {
-                    transactionDao.deleteTransaction(tx)
-                }
+        // Rebuild ordinary invoice transactions, but never erase the audit trail of a
+        // cheque that has already reached a terminal state (bounced/refunded/voided),
+        // nor the transactions of a cleared cheque explicitly preserved during edit.
+        val chequeNumbersToKeep = cheques
+            .filter {
+                it.status in listOf(ChequeStatus.BOUNCED, ChequeStatus.REFUNDED, ChequeStatus.VOIDED) ||
+                    (!isCancel && it.status == ChequeStatus.CLEARED && it.id in preservedChequeIds)
+            }
+            .map { it.chequeNumber }
+            .toSet()
+        val invoiceTransactions = transactionDao.getTransactionsForInvoiceDirect(invoice.invoiceNumber)
+        for (tx in invoiceTransactions) {
+            val isHistoricalChequeTransaction =
+                tx.paymentMethod == PaymentMethod.CHEQUE && tx.trackingNumber in chequeNumbersToKeep
+            if (!isHistoricalChequeTransaction) {
+                transactionDao.deleteTransaction(tx)
             }
         }
         invoiceDao.deleteItemsForInvoice(invoice.id)
