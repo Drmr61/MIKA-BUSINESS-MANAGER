@@ -1298,6 +1298,12 @@ class BusinessRepository(private val database: AppDatabase) {
                 dateShamsi = PersianDateHelper.getTodayPersianString()
             )
         )
+        insertAuditInCurrentTransaction(
+            action = "اصلاح موجودی",
+            entityType = "انبار",
+            entityId = productId,
+            description = "اصلاح موجودی ${product.name}: $reason"
+        )
     }
 
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
