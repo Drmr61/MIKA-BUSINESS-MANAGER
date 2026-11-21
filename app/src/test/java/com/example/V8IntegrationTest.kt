@@ -2375,4 +2375,35 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_invoice_audit_is_atomic_with_save_and_cancel_41(): Unit = runBlocking {
+        val invoice = Invoice(
+            invoiceNumber = "AUDIT-ATOMIC-41",
+            type = "فروش",
+            dateShamsi = "1405/08/01",
+            subtotal = 0L,
+            finalTotal = 0L,
+            paidAmount = 0L,
+            remainingBalance = 0L
+        )
+
+        val invoiceId = repository.saveInvoiceWithItems(invoice, emptyList())
+        var logs = db.auditLogDao().getAllDirect()
+        assertEquals(1, logs.size)
+        assertEquals("ثبت فاکتور", logs.single().action)
+        assertEquals(invoiceId, logs.single().entityId)
+
+        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(2, logs.size)
+        assertEquals("ابطال", logs.last().action)
+
+        val duplicate = invoice.copy(id = 0, invoiceNumber = "AUDIT-ATOMIC-41")
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(duplicate, emptyList()) }
+        }
+        assertEquals("شکست عملیات نباید رویداد تاریخچه نیمه‌کاره بسازد", 2, db.auditLogDao().getAllDirect().size)
+    }
+
 }
