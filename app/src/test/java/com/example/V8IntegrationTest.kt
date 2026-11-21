@@ -2483,6 +2483,36 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_cheque_book_save_and_delete_audit_are_atomic_43(): Unit = runBlocking {
+        val savedId = repository.saveChequeBook(
+            ChequeBook(
+                bankTitle = "بانک آزمون",
+                seriesNumber = "AUDIT-BOOK-43",
+                startNumber = 1001L,
+                endNumber = 1050L,
+                totalLeaves = 50,
+                issueDateShamsi = "1405/10/20"
+            )
+        )
+        var logs = db.auditLogDao().getAllDirect()
+        assertEquals(1, logs.size)
+        assertEquals("ثبت دسته‌چک", logs.single().action)
+        assertEquals(savedId, logs.single().entityId)
+
+        val book = db.chequeBookDao().getChequeBookByIdDirect(savedId)!!
+        repository.saveChequeBook(book.copy(notes = "ویرایش آزمایشی"))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(2, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش دسته‌چک" && it.entityId == savedId })
+
+        repository.deleteChequeBook(db.chequeBookDao().getChequeBookByIdDirect(savedId)!!)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(3, logs.size)
+        assertTrue(logs.any { it.action == "حذف دسته‌چک" && it.entityId == savedId })
+        assertNull(db.chequeBookDao().getChequeBookByIdDirect(savedId))
+    }
+
+    @Test
     fun test_invoice_audit_is_atomic_with_save_and_cancel_41(): Unit = runBlocking {
         val invoice = Invoice(
             invoiceNumber = "AUDIT-ATOMIC-41",
