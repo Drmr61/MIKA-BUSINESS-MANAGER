@@ -1850,7 +1850,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- ChequeBooks Operations ---
-    suspend fun saveChequeBook(book: ChequeBook): Long {
+    suspend fun saveChequeBook(book: ChequeBook): Long = database.withTransaction {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
         require(book.startNumber <= book.endNumber) { "شماره شروع دسته‌چک باید کوچکتر یا مساوی شماره پایان باشد." }
         require(book.totalLeaves > 0) { "تعداد کل برگ‌ها باید بزرگتر از صفر باشد." }
@@ -1858,12 +1858,25 @@ class BusinessRepository(private val database: AppDatabase) {
             issueDateShamsi = book.issueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
-        return if (validatedBook.id == 0L) {
+        val isNew = validatedBook.id == 0L
+        val savedId = if (isNew) {
             chequeBookDao.insertChequeBook(validatedBook)
         } else {
+            val current = chequeBookDao.getChequeBookByIdDirect(validatedBook.id)
+                ?: throw IllegalArgumentException("دسته‌چک موردنظر یافت نشد.")
+            require(validatedBook.usedLeaves == current.usedLeaves) {
+                "تعداد برگ‌های مصرف‌شده فقط از طریق ثبت یا حذف امن چک قابل تغییر است."
+            }
             chequeBookDao.updateChequeBook(validatedBook)
             validatedBook.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ثبت دسته‌چک" else "ویرایش دسته‌چک",
+            entityType = "دسته‌چک",
+            entityId = savedId,
+            description = "دسته‌چک ${validatedBook.seriesNumber} ذخیره شد"
+        )
+        savedId
     }
 
     suspend fun deleteChequeBook(book: ChequeBook) = database.withTransaction {
@@ -1873,6 +1886,12 @@ class BusinessRepository(private val database: AppDatabase) {
         require(linkedCheques == 0 && current.usedLeaves == 0) {
             "این دسته‌چک دارای برگ استفاده‌شده یا چک ثبت‌شده است و قابل حذف نیست. برای حفظ سوابق، ابتدا آن را غیرفعال کنید."
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف دسته‌چک",
+            entityType = "دسته‌چک",
+            entityId = current.id,
+            description = "دسته‌چک ${current.seriesNumber} حذف شد"
+        )
         chequeBookDao.deleteChequeBook(current)
     }
 
