@@ -152,7 +152,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "هشدار: ${PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString())} چک دریافتی در انتظار وصول",
+                                    text = "هشدار: ${CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString())} چک دریافتی در انتظار وصول",
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF92400E),
                                     style = MaterialTheme.typography.bodyMedium
@@ -354,14 +354,14 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
                     title = "چک‌های در انتظار وصول",
-                    amount = "${CurrencyFormatter.formatAmount(metrics.pendingChequesAmount, currency)} (${PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString())} فقره)",
+                    amount = "${CurrencyFormatter.formatAmount(metrics.pendingChequesAmount, currency)} (${CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString())} فقره)",
                     icon = Icons.Default.ReceiptLong,
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
                     title = "فاکتورهای پرداخت‌نشده",
-                    amount = "${PersianDateHelper.toPersianDigits(metrics.unpaidInvoiceCount.toString())} فاکتور نسیه",
+                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور نسیه",
                     icon = Icons.Default.Receipt,
                     accentColor = RoseExpense,
                     modifier = Modifier.weight(1f)
@@ -417,7 +417,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = AmberWarning)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "هشدار کمبود موجودی (${PersianDateHelper.toPersianDigits(lowStockProducts.size.toString())} کالا)",
+                                text = "هشدار کمبود موجودی (${CurrencyFormatter.formatInput(lowStockProducts.size.toString())} کالا)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberWarning
@@ -459,7 +459,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                                 Icon(Icons.Default.StickyNote2, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "دفترچه یادداشت و یادآوری‌ها (${PersianDateHelper.toPersianDigits(pendingNotes.size.toString())})",
+                                    text = "دفترچه یادداشت و یادآوری‌ها (${CurrencyFormatter.formatInput(pendingNotes.size.toString())})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
