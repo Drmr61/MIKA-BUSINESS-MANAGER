@@ -629,7 +629,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 val savedId = repository.saveCheque(cheque)
-                repository.recordAudit(if (cheque.id == 0L) "ثبت چک" else "ویرایش چک", "چک", savedId, "چک شماره ${cheque.chequeNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = if (cheque.type == ChequeType.PAYABLE) "اطلاعات چک پرداختی ذخیره شد." else "اطلاعات چک دریافتی ذخیره شد."
                 closeChequeDialog()
             } catch (e: Exception) {
@@ -650,13 +649,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 repository.spendReceivableChequeForExpense(
                     cheque.id, category, dateShamsi, recipientName, notes
                 )
-                repository.recordAudit(
-                    "خرج چک دریافتی بابت هزینه",
-                    "چک",
-                    cheque.id,
-                    "چک شماره ${cheque.chequeNumber} بابت هزینه $category خرج شد",
-                    dateShamsi
-                )
                 _statusMessage.value = "هزینه با چک دریافتی ثبت شد و چک در سوابق «خرج‌شده» قرار گرفت."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "ثبت هزینه با چک دریافتی انجام نشد."
@@ -672,7 +664,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
                 repository.transferReceivableCheque(cheque.id, recipientName, dateShamsi, notes)
-                repository.recordAudit("واگذاری چک مشتری", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} به $recipientName واگذار شد", dateShamsi)
                 _statusMessage.value = "چک با موفقیت به $recipientName واگذار شد و در سوابق حفظ گردید."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "واگذاری چک انجام نشد."
@@ -684,7 +675,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteCheque(cheque)
-                repository.recordAudit("حذف چک", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک حذف شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "امکان حذف این چک وجود ندارد."
@@ -706,7 +696,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 val ch = _clearingCheque.value
                 val isPayable = ch?.type == ChequeType.PAYABLE
                 repository.clearCheque(chequeId, bankAccountId, clearDateShamsi)
-                repository.recordAudit("وصول چک", "چک", chequeId, "چک به حساب بانکی منتقل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = if (isPayable) "چک پرداختی با موفقیت وصول و از حساب کسر شد." else "چک دریافتی با موفقیت وصول و به حساب واریز شد."
                 closeClearChequeDialog()
             } catch (e: Exception) {
@@ -727,7 +716,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.bounceCheque(chequeId, reason)
-                repository.recordAudit("برگشت چک", "چک", chequeId, "چک برگشت خورد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "وضعیت چک به برگشتی تغییر یافت."
                 closeBounceChequeDialog()
             } catch (e: Exception) {
@@ -740,7 +728,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.voidCheque(chequeId, reason)
-                repository.recordAudit("ابطال چک", "چک", chequeId, "چک باطل شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت باطل شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در ابطال چک."
@@ -752,7 +739,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.refundCheque(chequeId, reason)
-                repository.recordAudit("استرداد چک", "چک", chequeId, "چک مسترد شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت مسترد شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در استرداد چک."
