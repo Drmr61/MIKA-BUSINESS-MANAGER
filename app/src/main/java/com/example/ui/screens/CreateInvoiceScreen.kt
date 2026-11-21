@@ -275,7 +275,7 @@ fun CreateInvoiceScreen(
                                         )
                                     }
 
-                                    val savedInvoiceId = viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
+                                    viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
                                     onClose()
                                 } catch (e: Exception) {
                                     errorMessage = e.message ?: "خطا در ثبت فاکتور"
