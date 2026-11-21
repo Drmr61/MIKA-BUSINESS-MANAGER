@@ -419,7 +419,7 @@ fun CreateInvoiceScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "اقلام فاکتور (${PersianDateHelper.toPersianDigits(invoiceItems.size.toString())} ردیف)",
+                        text = "اقلام فاکتور (${CurrencyFormatter.formatInput(invoiceItems.size.toString())} ردیف)",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold
                     )
