@@ -62,7 +62,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var statementAccount by remember { mutableStateOf<BankAccount?>(null) }
     var statementTransactions by remember { mutableStateOf<List<FinancialTransaction>>(emptyList()) }
 
-    LaunchedEffect(statementAccount?.id) {
+    LaunchedEffect(statementAccount?.id, transactions) {
         val selectedAccount = statementAccount
         statementTransactions = if (selectedAccount == null) emptyList()
         else viewModel.repository.getTransactionsForAccountDirect(selectedAccount.id)
@@ -709,7 +709,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     }
 
     if (statementAccount != null) {
-        val account = statementAccount!!
+        val account = accounts.firstOrNull { it.id == statementAccount!!.id } ?: statementAccount!!
         AlertDialog(
             onDismissRequest = { statementAccount = null },
             title = { Text("گردش حساب: ${account.title}") },
@@ -1538,7 +1538,6 @@ fun TransactionItemCard(tx: FinancialTransaction, currency: String, accountId: L
         tx.toBankAccountId == accountId -> 1
         else -> 0
     }
-    val isTransfer = tx.type == "انتقال_حساب"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
