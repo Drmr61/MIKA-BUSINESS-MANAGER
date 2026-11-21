@@ -2377,6 +2377,82 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_cheque_audit_events_are_atomic_and_not_duplicated_42(): Unit = runBlocking {
+        val transferableId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "AUDIT-TRANSFER-42",
+                amount = 100_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        var logs = db.auditLogDao().getAllDirect()
+        assertEquals(1, logs.size)
+        assertEquals("ثبت چک", logs.single().action)
+
+        val transferable = db.chequeDao().getChequeByIdDirect(transferableId)!!
+        repository.saveCheque(transferable.copy(notes = "ویرایش توضیحات"))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(2, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش چک" })
+
+        repository.transferReceivableCheque(transferableId, "تأمین‌کننده آزمون", "1405/09/05")
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(3, logs.size)
+        assertTrue(logs.any { it.action == "واگذاری چک مشتری" })
+
+        val bankId = repository.saveAccount(BankAccount(title = "بانک وصول آزمون", type = "بانک", currentBalance = 500_000L))
+        val clearingId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "AUDIT-CLEAR-42",
+                amount = 50_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        repository.clearCheque(clearingId, bankId, "1405/10/21")
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(5, logs.size)
+        assertTrue(logs.any { it.action == "وصول چک" && it.entityId == clearingId })
+
+        repository.bounceCheque(clearingId, "آزمایش برگشت")
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(6, logs.size)
+        assertTrue(logs.any { it.action == "برگشت چک" && it.entityId == clearingId })
+
+        val expenseId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "AUDIT-EXPENSE-42",
+                amount = 25_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        repository.spendReceivableChequeForExpense(expenseId, "هزینه آزمون", "1405/10/22")
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(8, logs.size)
+        assertTrue(logs.any { it.action == "خرج چک دریافتی بابت هزینه" && it.entityId == expenseId })
+
+        val deleteId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "AUDIT-DELETE-42",
+                amount = 10_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        repository.deleteCheque(db.chequeDao().getChequeByIdDirect(deleteId)!!)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(10, logs.size)
+        assertTrue(logs.any { it.action == "حذف چک" && it.entityId == deleteId })
+        assertNull(db.chequeDao().getChequeByIdDirect(deleteId))
+    }
+
+    @Test
     fun test_invoice_audit_is_atomic_with_save_and_cancel_41(): Unit = runBlocking {
         val invoice = Invoice(
             invoiceNumber = "AUDIT-ATOMIC-41",
