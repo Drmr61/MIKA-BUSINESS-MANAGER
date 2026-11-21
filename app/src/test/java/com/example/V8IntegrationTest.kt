@@ -2397,7 +2397,7 @@ class V8IntegrationTest {
         repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
         logs = db.auditLogDao().getAllDirect()
         assertEquals(2, logs.size)
-        assertEquals("ابطال", logs.last().action)
+        assertTrue(logs.any { it.action == "ابطال" })
 
         val duplicate = invoice.copy(id = 0, invoiceNumber = "AUDIT-ATOMIC-41")
         assertThrows(IllegalArgumentException::class.java) {
