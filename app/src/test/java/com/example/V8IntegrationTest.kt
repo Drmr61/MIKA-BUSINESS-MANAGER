@@ -2222,4 +2222,35 @@ class V8IntegrationTest {
     }
 
 
+    @Test
+    fun test_repeated_backup_restore_is_idempotent_and_preserves_newer_balance_37(): Unit = runBlocking {
+        val sourceCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری پشتیبان", code = "BACKUP-IDEMPOTENT-37", currentBalance = 450_000L)
+        )
+        val backupJson = BackupHelper.createBackupJson(repository)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val restoredRepository = BusinessRepository(restoredDb)
+        try {
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val firstRestore = restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!
+            assertEquals(450_000L, firstRestore.currentBalance)
+
+            // A later local balance must never be overwritten by replaying an older backup.
+            restoredRepository.saveCustomer(firstRestore.copy(currentBalance = 900_000L))
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+
+            val customers = restoredRepository.allCustomers.first()
+            assertEquals(1, customers.count { it.code == "BACKUP-IDEMPOTENT-37" })
+            assertEquals(
+                900_000L,
+                restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!.currentBalance
+            )
+        } finally {
+            restoredDb.close()
+        }
+    }
+
 }
