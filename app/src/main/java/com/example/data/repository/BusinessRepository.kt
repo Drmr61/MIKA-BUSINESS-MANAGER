@@ -261,6 +261,12 @@ class BusinessRepository(private val database: AppDatabase) {
             )
         }
 
+        insertAuditInCurrentTransaction(
+            action = if (invoice.id == 0L) "ثبت فاکتور" else "ویرایش فاکتور",
+            entityType = "فاکتور",
+            entityId = invoiceId,
+            description = "${finalInvoice.type} شماره ${finalInvoice.invoiceNumber} ثبت شد"
+        )
         invoiceId
     }
 
@@ -751,14 +757,21 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Cancel Invoice ---
     suspend fun cancelInvoice(invoice: Invoice) = database.withTransaction {
-        if (invoice.status == "باطل شده") return@withTransaction
-        if (invoice.status == "قطعی") {
-            reverseFinalizedInvoiceEffects(invoice, isCancel = true)
+        val current = invoiceDao.getInvoiceByIdDirect(invoice.id) ?: return@withTransaction
+        if (current.status == "باطل شده") return@withTransaction
+        if (current.status == "قطعی") {
+            reverseFinalizedInvoiceEffects(current, isCancel = true)
         } else {
-            invoiceDao.deleteItemsForInvoice(invoice.id)
-            invoiceDao.deletePaymentsForInvoice(invoice.id)
-            invoiceDao.updateInvoice(invoice.copy(status = "باطل شده"))
+            invoiceDao.deleteItemsForInvoice(current.id)
+            invoiceDao.deletePaymentsForInvoice(current.id)
+            invoiceDao.updateInvoice(current.copy(status = "باطل شده"))
         }
+        insertAuditInCurrentTransaction(
+            action = "ابطال",
+            entityType = "فاکتور",
+            entityId = current.id,
+            description = "فاکتور شماره ${current.invoiceNumber} باطل شد"
+        )
     }
 
     private suspend fun validateAndConsumeChequeBookLeaf(cheque: Cheque) {
@@ -1296,6 +1309,12 @@ class BusinessRepository(private val database: AppDatabase) {
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = todayShamsi
             )
+        )
+        insertAuditInCurrentTransaction(
+            action = "انتقال وجه",
+            entityType = "حساب بانکی",
+            entityId = fromAccountId,
+            description = "انتقال مبلغ $amount از ${fromAccount.title} به ${toAccount.title}: $description"
         )
     }
 
@@ -1850,6 +1869,23 @@ class BusinessRepository(private val database: AppDatabase) {
         loanDao.deleteInstallment(id)
     }
     fun getInstallments(loanId: Long): Flow<List<LoanInstallment>> = loanDao.getInstallments(loanId)
+
+    private suspend fun insertAuditInCurrentTransaction(
+        action: String,
+        entityType: String,
+        entityId: Long?,
+        description: String
+    ) {
+        auditLogDao.insert(
+            AuditLog(
+                action = action,
+                entityType = entityType,
+                entityId = entityId,
+                description = description,
+                dateShamsi = PersianDateHelper.getTodayPersianString()
+            )
+        )
+    }
 
     // --- Operation history ---
     suspend fun recordAudit(action: String, entityType: String, entityId: Long?, description: String, dateShamsi: String) {
