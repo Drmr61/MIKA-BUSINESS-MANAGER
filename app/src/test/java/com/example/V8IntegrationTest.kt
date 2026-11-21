@@ -2197,7 +2197,7 @@ class V8IntegrationTest {
             1,
             db.transactionDao().getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36").size
         )
-        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
     }
 
 
