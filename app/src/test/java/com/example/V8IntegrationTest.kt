@@ -2404,6 +2404,13 @@ class V8IntegrationTest {
             runBlocking { repository.saveInvoiceWithItems(duplicate, emptyList()) }
         }
         assertEquals("شکست عملیات نباید رویداد تاریخچه نیمه‌کاره بسازد", 2, db.auditLogDao().getAllDirect().size)
+
+        repository.recordTransaction(
+            FinancialTransaction(type = "هزینه", amount = 1_250L, category = "آزمایش")
+        )
+        val afterTransaction = db.auditLogDao().getAllDirect()
+        assertEquals(3, afterTransaction.size)
+        assertTrue(afterTransaction.any { it.action == "ثبت تراکنش" && it.description.contains("1250") })
     }
 
 }
