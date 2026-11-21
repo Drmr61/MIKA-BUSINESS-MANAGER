@@ -478,7 +478,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.cancelInvoice(invoice)
-                repository.recordAudit("ابطال", "فاکتور", invoice.id, "فاکتور شماره ${invoice.invoiceNumber} باطل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "فاکتور شماره ${invoice.invoiceNumber} با موفقیت باطل شد."
                 _previewInvoice.value = null
             } catch (e: Exception) {
@@ -604,7 +603,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.transferBetweenAccounts(fromId, toId, amount, description)
-                repository.recordAudit("انتقال وجه", "حساب بانکی", fromId, "انتقال مبلغ $amount به حساب دیگر: $description", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "انتقال وجه بین حساب‌ها با موفقیت انجام شد."
                 closeTransferDialog()
             } catch (e: Exception) {
