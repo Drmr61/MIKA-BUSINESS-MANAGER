@@ -62,7 +62,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
                                 IconButton(onClick = { loanToDelete = loan }) { Icon(Icons.Default.Delete, contentDescription = "حذف وام") }
                             }
                             Text("مبلغ کل: ${CurrencyFormatter.formatAmount(loan.totalAmount, currency)}")
-                            Text("اقساط ثبت‌شده: ${PersianDateHelper.toPersianDigits(rows.size.toString())}  |  پرداخت‌شده: ${PersianDateHelper.toPersianDigits(rows.count { it.isPaid }.toString())}", style = MaterialTheme.typography.bodySmall)
+                            Text("اقساط ثبت‌شده: ${CurrencyFormatter.formatInput(rows.size.toString())}  |  پرداخت‌شده: ${CurrencyFormatter.formatInput(rows.count { it.isPaid }.toString())}", style = MaterialTheme.typography.bodySmall)
                             rows.forEach { item ->
                                 Divider()
                                 Row(verticalAlignment = Alignment.CenterVertically) {
