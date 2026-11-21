@@ -148,10 +148,10 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE customerId = :customerId ORDER BY timestamp DESC")
     fun getTransactionsForCustomer(customerId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     fun getTransactionsForAccount(bankAccountId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     suspend fun getTransactionsForAccountDirect(bankAccountId: Long): List<FinancialTransaction>
 
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
