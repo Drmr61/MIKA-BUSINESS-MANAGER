@@ -670,7 +670,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
         assertEquals("آقای تهرانی", restoredCheque.transferredToName)
         assertEquals("1405/09/02", restoredCheque.transferredDateShamsi)
-        assertEquals("Cheque transfer is audited atomically, alongside the explicit test log", 2, restoredDb.auditLogDao().getAllDirect().size)
+        assertEquals("Cheque creation, transfer, and the explicit test log must all survive backup restore", 3, restoredDb.auditLogDao().getAllDirect().size)
 
         // Restore legacy v1 backup missing notes/loans/installments/audit_logs/transferred* fields
         val legacyJson = """
