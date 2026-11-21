@@ -1491,6 +1491,7 @@ fun ChequeBookCard(
 fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
     val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده", "پرداخت_به_مشتری", "برگشت_وصول_چک")
     val isIncome = tx.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک")
+    val isTransfer = tx.type == "انتقال_حساب"
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1528,12 +1529,13 @@ fun TransactionItemCard(tx: FinancialTransaction, currency: String) {
             }
 
             Text(
-                text = (if (isExpense) "- " else "+ ") + CurrencyFormatter.formatAmount(tx.amount, currency),
+                text = (when { isTransfer -> ""; isExpense -> "- "; else -> "+ " }) + CurrencyFormatter.formatAmount(tx.amount, currency),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = when {
                     isExpense -> RoseExpense
                     isIncome -> EmeraldSuccess
+                    isTransfer -> MaterialTheme.colorScheme.primary
                     else -> MaterialTheme.colorScheme.primary
                 }
             )
