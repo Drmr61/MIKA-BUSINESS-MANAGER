@@ -186,7 +186,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         if (pendingChequeCount > 0) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Badge(containerColor = Color(0xFFD97706)) {
-                                Text(PersianDateHelper.toPersianDigits(pendingChequeCount.toString()))
+                                Text(CurrencyFormatter.formatInput(pendingChequeCount.toString()))
                             }
                         }
                     }
@@ -201,7 +201,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         if (pendingPayableChequeCount > 0) {
                             Spacer(modifier = Modifier.width(4.dp))
                             Badge(containerColor = RoseExpense) {
-                                Text(PersianDateHelper.toPersianDigits(pendingPayableChequeCount.toString()))
+                                Text(CurrencyFormatter.formatInput(pendingPayableChequeCount.toString()))
                             }
                         }
                     }
@@ -250,7 +250,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         Text("حساب‌های بانکی، کارتخوان‌ها و صندوق‌ها", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         val activeCount = accounts.count { it.isActive }
                         Text(
-                            "${PersianDateHelper.toPersianDigits(activeCount.toString())} حساب فعال از مجموع ${PersianDateHelper.toPersianDigits(accounts.size.toString())} حساب",
+                            "${CurrencyFormatter.formatInput(activeCount.toString())} حساب فعال از مجموع ${CurrencyFormatter.formatInput(accounts.size.toString())} حساب",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -457,7 +457,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     color = Color(0xFF92400E)
                                 )
                                 Text(
-                                    text = "${CurrencyFormatter.formatAmount(totalPendingAmount, currency)} (${PersianDateHelper.toPersianDigits(pendingChequeCount.toString())} فقره)",
+                                    text = "${CurrencyFormatter.formatAmount(totalPendingAmount, currency)} (${CurrencyFormatter.formatInput(pendingChequeCount.toString())} فقره)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF92400E)
@@ -559,7 +559,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     color = RoseExpense
                                 )
                                 Text(
-                                    text = "${CurrencyFormatter.formatAmount(totalPendingPayableAmount, currency)} (${PersianDateHelper.toPersianDigits(pendingPayableChequeCount.toString())} فقره)",
+                                    text = "${CurrencyFormatter.formatAmount(totalPendingPayableAmount, currency)} (${CurrencyFormatter.formatInput(pendingPayableChequeCount.toString())} فقره)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = RoseExpense
@@ -650,7 +650,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 )
                                 val activeChequeBooks = chequeBooks.count { it.isActive }
                                 Text(
-                                    text = "${PersianDateHelper.toPersianDigits(activeChequeBooks.toString())} دسته‌چک فعال (${PersianDateHelper.toPersianDigits(chequeBooks.size.toString())} کل)",
+                                    text = "${CurrencyFormatter.formatInput(activeChequeBooks.toString())} دسته‌چک فعال (${CurrencyFormatter.formatInput(chequeBooks.size.toString())} کل)",
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
@@ -1124,7 +1124,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     },
                                     label = {
                                         Text(
-                                            "${book.bankTitle} (${PersianDateHelper.toPersianDigits(book.remainingLeaves.toString())} برگ)",
+                                            "${book.bankTitle} (${CurrencyFormatter.formatInput(book.remainingLeaves.toString())} برگ)",
                                             fontSize = 11.sp
                                         )
                                     }
