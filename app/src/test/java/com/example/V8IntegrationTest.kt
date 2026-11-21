@@ -2256,4 +2256,123 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_account_transfer_is_one_row_and_appears_outgoing_and_incoming_in_account_ledgers_38(): Unit = runBlocking {
+        val sourceId = repository.saveAccount(
+            BankAccount(title = "حساب مبدأ", type = "بانک", currentBalance = 1_000L)
+        )
+        val destinationId = repository.saveAccount(
+            BankAccount(title = "حساب مقصد", type = "بانک", currentBalance = 500L)
+        )
+
+        repository.transferBetweenAccounts(sourceId, destinationId, 200L, "آزمایش انتقال")
+
+        assertEquals(800L, repository.getAccountByIdDirect(sourceId)!!.currentBalance)
+        assertEquals(700L, repository.getAccountByIdDirect(destinationId)!!.currentBalance)
+
+        val sourceLedger = db.transactionDao().getTransactionsForAccountDirect(sourceId)
+        val destinationLedger = db.transactionDao().getTransactionsForAccountDirect(destinationId)
+        assertEquals(1, sourceLedger.size)
+        assertEquals(1, destinationLedger.size)
+        assertEquals(sourceLedger.single().id, destinationLedger.single().id)
+        assertEquals(sourceId, sourceLedger.single().bankAccountId)
+        assertEquals(destinationId, destinationLedger.single().toBankAccountId)
+
+        val globalTransfers = repository.allTransactions.first().filter { it.type == "انتقال_حساب" }
+        assertEquals("فهرست کلی باید فقط یک ردیف انتقال داشته باشد", 1, globalTransfers.size)
+    }
+
+    @Test
+    fun test_transfer_destination_survives_backup_restore_and_legacy_transactions_default_to_null_39(): Unit = runBlocking {
+        val sourceId = repository.saveAccount(BankAccount(title = "مبدأ پشتیبان", type = "بانک", currentBalance = 2_000L))
+        val destinationId = repository.saveAccount(BankAccount(title = "مقصد پشتیبان", type = "بانک", currentBalance = 0L))
+        repository.transferBetweenAccounts(sourceId, destinationId, 350L, "انتقال قابل پشتیبان‌گیری")
+        val backup = BackupHelper.createBackupJson(repository)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+            val restoredTransfer = restoredDb.transactionDao().getAllTransactionsDirect().single { it.type == "انتقال_حساب" }
+            assertEquals(sourceId, restoredTransfer.bankAccountId)
+            assertEquals(destinationId, restoredTransfer.toBankAccountId)
+            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(sourceId).size)
+            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(destinationId).size)
+
+            val legacyTransactionBackup = JSONObject().put(
+                "transactions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9001L)
+                        .put("type", "درآمد_متفرقه")
+                        .put("amount", 125L)
+                        .put("bankAccountId", sourceId)
+                        .put("bankAccountName", "مبدأ پشتیبان")
+                )
+            ).toString()
+            assertTrue(BackupHelper.restoreBackupFromJson(legacyTransactionBackup, restoredRepository))
+            val legacyTransaction = restoredDb.transactionDao().getAllTransactionsDirect().single { it.id == 9001L }
+            assertNull(legacyTransaction.toBankAccountId)
+        } finally {
+            restoredDb.close()
+        }
+    }
+
+    @Test
+    fun test_room_migration_9_to_10_adds_transfer_destination_without_losing_transactions_40(): Unit {
+        val dbName = "migration_test_v9_v10.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(9) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `financial_transactions` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `type` TEXT NOT NULL,
+                                `amount` INTEGER NOT NULL,
+                                `bankAccountId` INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("INSERT INTO financial_transactions (id, type, amount, bankAccountId) VALUES (1, 'انتقال_حساب', 250, 10)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_9_10.migrate(sqliteDb)
+            val columns = mutableSetOf<String>()
+            sqliteDb.query("PRAGMA table_info(`financial_transactions`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) columns.add(cursor.getString(nameIndex))
+            }
+            assertTrue(columns.contains("toBankAccountId"))
+            sqliteDb.query("SELECT id, amount, toBankAccountId FROM financial_transactions WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals(250L, cursor.getLong(1))
+                assertTrue(cursor.isNull(2))
+            }
+            sqliteDb.query("PRAGMA index_list(`financial_transactions`)").use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) == "index_financial_transactions_toBankAccountId") found = true
+                }
+                assertTrue(found)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+
 }
