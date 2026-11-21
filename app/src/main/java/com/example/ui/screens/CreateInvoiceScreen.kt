@@ -1445,7 +1445,7 @@ fun CreateInvoiceScreen(
                                             },
                                             label = {
                                                 Text(
-                                                    "${book.bankTitle} (${PersianDateHelper.toPersianDigits(book.remainingLeaves.toString())} برگ)",
+                                                    "${book.bankTitle} (${CurrencyFormatter.formatInput(book.remainingLeaves.toString())} برگ)",
                                                     fontSize = 11.sp
                                                 )
                                             }
