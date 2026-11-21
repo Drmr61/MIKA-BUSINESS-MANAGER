@@ -1277,6 +1277,12 @@ class BusinessRepository(private val database: AppDatabase) {
                 customerDao.adjustCustomerBalance(custId, transaction.amount) // کاهش بدهی
             }
         }
+        insertAuditInCurrentTransaction(
+            action = "ثبت تراکنش",
+            entityType = "تراکنش مالی",
+            entityId = null,
+            description = "${transaction.type} به مبلغ ${transaction.amount} ثبت شد"
+        )
     }
 
     suspend fun transferBetweenAccounts(
