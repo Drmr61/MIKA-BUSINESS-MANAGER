@@ -2377,6 +2377,36 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_manual_stock_adjustment_audit_is_atomic_43(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون تاریخچه", currentStock = 4.0)
+        )
+
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = -1.0,
+            type = "خروج_دستی",
+            reason = "مصرف آزمایشی"
+        )
+
+        val product = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(3.0, product.currentStock, 0.001)
+        val logs = db.auditLogDao().getAllDirect()
+        assertEquals(1, logs.size)
+        assertEquals("اصلاح موجودی", logs.single().action)
+        assertEquals(productId, logs.single().entityId)
+        assertTrue(logs.single().description.contains("مصرف آزمایشی"))
+
+        repository.recordManualStockAdjustment(
+            productId = Long.MAX_VALUE,
+            quantityDelta = 5.0,
+            type = "ورود_دستی",
+            reason = "کالای ناموجود"
+        )
+        assertEquals("عملیات نامعتبر نباید سابقه ایجاد کند", 1, db.auditLogDao().getAllDirect().size)
+    }
+
+    @Test
     fun test_cheque_audit_events_are_atomic_and_not_duplicated_42(): Unit = runBlocking {
         val transferableId = repository.saveCheque(
             Cheque(
