@@ -1227,7 +1227,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         var seriesNumber by remember(book) { mutableStateOf(book.seriesNumber) }
         var startNumberInput by remember(book) { mutableStateOf(if (book.startNumber > 0) book.startNumber.toString() else "") }
         var endNumberInput by remember(book) { mutableStateOf(if (book.endNumber > 0) book.endNumber.toString() else "") }
-        var totalLeavesInput by remember(book) { mutableStateOf(if (book.totalLeaves > 0) book.totalLeaves.toString() else "") }
+        var totalLeavesInput by remember(book) { mutableStateOf(if (book.totalLeaves > 0) CurrencyFormatter.formatInput(book.totalLeaves.toString()) else "") }
         var issueDateShamsi by remember(book) { mutableStateOf(book.issueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
         var notes by remember(book) { mutableStateOf(book.notes) }
         var isActive by remember(book) { mutableStateOf(book.isActive) }
@@ -1267,7 +1267,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 val s = CurrencyFormatter.parseLongInput(it)
                                 val e = CurrencyFormatter.parseLongInput(endNumberInput)
                                 if (s != null && e != null && e >= s) {
-                                    totalLeavesInput = (e - s + 1).toString()
+                                    totalLeavesInput = CurrencyFormatter.formatInput((e - s + 1).toString())
                                 }
                             },
                             label = { Text("از شماره *") },
@@ -1293,7 +1293,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     }
                     OutlinedTextField(
                         value = totalLeavesInput,
-                        onValueChange = { totalLeavesInput = it },
+                        onValueChange = { totalLeavesInput = CurrencyFormatter.formatInput(it) },
                         label = { Text("تعداد کل برگه‌ها *") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),
@@ -1336,8 +1336,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     onClick = {
                         val sNum = CurrencyFormatter.parseLongInput(startNumberInput) ?: 1L
                         val eNum = CurrencyFormatter.parseLongInput(endNumberInput) ?: sNum
-                        val total = PersianDateHelper.toEnglishDigits(totalLeavesInput).trim().toIntOrNull()
-                            ?: maxOf(1, (eNum - sNum + 1).toInt())
+                        val total = CurrencyFormatter.parseLongInput(totalLeavesInput)
+                            ?.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+                            ?: maxOf(1, (eNum - sNum + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                         if (bankTitle.isNotBlank() && seriesNumber.isNotBlank()) {
                             viewModel.saveChequeBook(
                                 book.copy(
@@ -1435,7 +1436,7 @@ fun ChequeBookCard(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    text = "${PersianDateHelper.toPersianDigits(chequeBook.usedLeaves.toString())} مصرف‌شده از ${PersianDateHelper.toPersianDigits(chequeBook.totalLeaves.toString())} برگ",
+                    text = "${CurrencyFormatter.formatInput(chequeBook.usedLeaves.toString())} مصرف‌شده از ${CurrencyFormatter.formatInput(chequeBook.totalLeaves.toString())} برگ",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1446,9 +1447,9 @@ fun ChequeBookCard(
             val clearedCount = issuedCheques.count { it.status == ChequeStatus.CLEARED }
             val pendingCount = issuedCheques.count { it.status == ChequeStatus.PENDING }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("صادرشده: ${PersianDateHelper.toPersianDigits(issuedCount.toString())}", style = MaterialTheme.typography.labelSmall)
-                Text("وصول‌شده: ${PersianDateHelper.toPersianDigits(clearedCount.toString())}", style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
-                Text("در انتظار: ${PersianDateHelper.toPersianDigits(pendingCount.toString())}", style = MaterialTheme.typography.labelSmall, color = RoseExpense)
+                Text("صادرشده: ${CurrencyFormatter.formatInput(issuedCount.toString())}", style = MaterialTheme.typography.labelSmall)
+                Text("وصول‌شده: ${CurrencyFormatter.formatInput(clearedCount.toString())}", style = MaterialTheme.typography.labelSmall, color = EmeraldSuccess)
+                Text("در انتظار: ${CurrencyFormatter.formatInput(pendingCount.toString())}", style = MaterialTheme.typography.labelSmall, color = RoseExpense)
             }
 
             val progress = if (chequeBook.totalLeaves > 0) {
@@ -1469,7 +1470,7 @@ fun ChequeBookCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "باقی‌مانده: ${PersianDateHelper.toPersianDigits(chequeBook.remainingLeaves.toString())} برگ",
+                    text = "باقی‌مانده: ${CurrencyFormatter.formatInput(chequeBook.remainingLeaves.toString())} برگ",
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (chequeBook.remainingLeaves == 0) RoseExpense else EmeraldSuccess
