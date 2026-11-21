@@ -413,7 +413,9 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
 
-        val pendingCh = chList.filter { it.status == "در_انتظار_وصول" }
+        val pendingCh = chList.filter {
+            it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
+        }
         val pendingChequeCount = pendingCh.size
         val pendingChequesAmount = pendingCh.sumOf { it.amount }
 
