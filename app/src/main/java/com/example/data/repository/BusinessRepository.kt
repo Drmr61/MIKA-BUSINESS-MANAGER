@@ -1290,6 +1290,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 amount = amount,
                 bankAccountId = fromAccountId,
                 bankAccountName = fromAccount.title,
+                toBankAccountId = toAccountId,
                 category = "انتقال بین حساب‌ها",
                 description = "انتقال وجه از [${fromAccount.title}] به [${toAccount.title}]: $description",
                 timestamp = System.currentTimeMillis(),
