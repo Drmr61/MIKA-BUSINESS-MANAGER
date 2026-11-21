@@ -825,7 +825,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val validatedCheque = cheque.copy(
             dueDateShamsi = normalizeAndValidateChequeDate(cheque.dueDateShamsi)
         )
-        if (validatedCheque.id == 0L) {
+        val savedId = if (validatedCheque.id == 0L) {
             require(validatedCheque.status == ChequeStatus.PENDING) {
                 "چک جدید فقط با وضعیت «در انتظار وصول» قابل ثبت است."
             }
@@ -858,6 +858,13 @@ class BusinessRepository(private val database: AppDatabase) {
             chequeDao.updateCheque(validatedCheque)
             validatedCheque.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (validatedCheque.id == 0L) "ثبت چک" else "ویرایش چک",
+            entityType = "چک",
+            entityId = savedId,
+            description = "چک شماره ${validatedCheque.chequeNumber} ذخیره شد"
+        )
+        savedId
     }
 
     suspend fun spendReceivableChequeForExpense(
@@ -896,6 +903,13 @@ class BusinessRepository(private val database: AppDatabase) {
                 dateShamsi = validatedDate
             )
         )
+        insertAuditInCurrentTransaction(
+            action = "خرج چک دریافتی بابت هزینه",
+            entityType = "چک",
+            entityId = cheque.id,
+            description = "چک شماره ${cheque.chequeNumber} بابت هزینه $expenseCategory خرج شد",
+            dateShamsi = validatedDate
+        )
     }
 
     suspend fun transferReceivableCheque(chequeId: Long, recipientName: String, transferDateShamsi: String, notes: String = "") = database.withTransaction {
@@ -911,6 +925,13 @@ class BusinessRepository(private val database: AppDatabase) {
             transferredDateShamsi = validatedTransferDate,
             transferNotes = notes.trim()
         ))
+        insertAuditInCurrentTransaction(
+            action = "واگذاری چک مشتری",
+            entityType = "چک",
+            entityId = current.id,
+            description = "چک شماره ${current.chequeNumber} به ${recipientName.trim()} واگذار شد",
+            dateShamsi = validatedTransferDate
+        )
     }
 
     suspend fun deleteCheque(cheque: Cheque) = database.withTransaction {
@@ -923,6 +944,12 @@ class BusinessRepository(private val database: AppDatabase) {
         if (current.chequeBookId != null) {
             chequeBookDao.decrementUsedLeaves(current.chequeBookId)
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف چک",
+            entityType = "چک",
+            entityId = current.id,
+            description = "چک شماره ${current.chequeNumber} حذف شد"
+        )
         chequeDao.deleteCheque(current)
     }
 
@@ -1223,6 +1250,27 @@ class BusinessRepository(private val database: AppDatabase) {
 
             else -> throw IllegalArgumentException("وضعیت جدید چک معتبر نیست.")
         }
+        val auditAction = when (newStatus) {
+            ChequeStatus.CLEARED -> "وصول چک"
+            ChequeStatus.BOUNCED -> "برگشت چک"
+            ChequeStatus.VOIDED -> "ابطال چک"
+            ChequeStatus.REFUNDED -> "استرداد چک"
+            else -> "تغییر وضعیت چک"
+        }
+        val auditDetail = when (newStatus) {
+            ChequeStatus.CLEARED -> "چک شماره ${cheque.chequeNumber} به حساب بانکی منتقل شد"
+            ChequeStatus.BOUNCED -> "چک شماره ${cheque.chequeNumber} برگشت خورد: $reasonOrNotes"
+            ChequeStatus.VOIDED -> "چک شماره ${cheque.chequeNumber} باطل شد: $reasonOrNotes"
+            ChequeStatus.REFUNDED -> "چک شماره ${cheque.chequeNumber} مسترد شد: $reasonOrNotes"
+            else -> "وضعیت چک شماره ${cheque.chequeNumber} تغییر کرد"
+        }
+        insertAuditInCurrentTransaction(
+            action = auditAction,
+            entityType = "چک",
+            entityId = chequeId,
+            description = auditDetail,
+            dateShamsi = validatedActionDateShamsi
+        )
     }
 
     // --- Record Manual Stock Adjustment ---
@@ -1880,7 +1928,8 @@ class BusinessRepository(private val database: AppDatabase) {
         action: String,
         entityType: String,
         entityId: Long?,
-        description: String
+        description: String,
+        dateShamsi: String = PersianDateHelper.getTodayPersianString()
     ) {
         auditLogDao.insert(
             AuditLog(
@@ -1888,7 +1937,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 entityType = entityType,
                 entityId = entityId,
                 description = description,
-                dateShamsi = PersianDateHelper.getTodayPersianString()
+                dateShamsi = dateShamsi
             )
         )
     }
