@@ -215,8 +215,8 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     Spacer(Modifier.height(8.dp))
                     ReportLine(label = "موجودی نقد و بانک", value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency))
                     ReportLine(label = "ارزش تقریبی موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
-                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = PersianDateHelper.toPersianDigits(metrics.unpaidInvoiceCount.toString()))
-                    ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString()))
+                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
+                    ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
                 }
             }
         }
