@@ -581,7 +581,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.recordTransaction(tx)
-                repository.recordAudit("ثبت تراکنش", "تراکنش مالی", null, "${tx.type} به مبلغ ${tx.amount} ثبت شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "تراکنش مالی ثبت گردید."
                 closeTransactionDialog()
             } catch (e: Exception) {
