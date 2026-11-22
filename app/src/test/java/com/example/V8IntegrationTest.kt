@@ -2433,6 +2433,9 @@ class V8IntegrationTest {
         assertTrue(logs.any { it.action == "واگذاری چک مشتری" })
 
         val bankId = repository.saveAccount(BankAccount(title = "بانک وصول آزمون", type = "بانک", currentBalance = 500_000L))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(4, logs.size)
+        assertTrue(logs.any { it.action == "ایجاد حساب" })
         val clearingId = repository.saveCheque(
             Cheque(
                 chequeNumber = "AUDIT-CLEAR-42",
@@ -2444,12 +2447,12 @@ class V8IntegrationTest {
         )
         repository.clearCheque(clearingId, bankId, "1405/10/21")
         logs = db.auditLogDao().getAllDirect()
-        assertEquals(5, logs.size)
+        assertEquals(6, logs.size)
         assertTrue(logs.any { it.action == "وصول چک" && it.entityId == clearingId })
 
         repository.bounceCheque(clearingId, "آزمایش برگشت")
         logs = db.auditLogDao().getAllDirect()
-        assertEquals(6, logs.size)
+        assertEquals(7, logs.size)
         assertTrue(logs.any { it.action == "برگشت چک" && it.entityId == clearingId })
 
         val expenseId = repository.saveCheque(
@@ -2463,7 +2466,7 @@ class V8IntegrationTest {
         )
         repository.spendReceivableChequeForExpense(expenseId, "هزینه آزمون", "1405/10/22")
         logs = db.auditLogDao().getAllDirect()
-        assertEquals(8, logs.size)
+        assertEquals(9, logs.size)
         assertTrue(logs.any { it.action == "خرج چک دریافتی بابت هزینه" && it.entityId == expenseId })
 
         val deleteId = repository.saveCheque(
@@ -2477,7 +2480,7 @@ class V8IntegrationTest {
         )
         repository.deleteCheque(db.chequeDao().getChequeByIdDirect(deleteId)!!)
         logs = db.auditLogDao().getAllDirect()
-        assertEquals(10, logs.size)
+        assertEquals(11, logs.size)
         assertTrue(logs.any { it.action == "حذف چک" && it.entityId == deleteId })
         assertNull(db.chequeDao().getChequeByIdDirect(deleteId))
     }
