@@ -3342,4 +3342,46 @@ class V8IntegrationTest {
         assertEquals(315_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
     }
 
+
+    @Test
+    fun test_ambiguous_legacy_cheque_match_blocks_invoice_payment_deletion() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری چک‌های مشابه", type = "مشتری")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "AMBIGUOUS-LEGACY-CHEQUE-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چک‌های مشابه",
+                dateShamsi = "1405/09/05",
+                finalTotal = 200_000L,
+                paidAmount = 200_000L,
+                remainingBalance = 0L,
+                paymentMethod = "ترکیبی_همزمان",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(method = PaymentMethod.CHEQUE, amount = 100_000L),
+                InvoicePayment(method = PaymentMethod.CHEQUE, amount = 100_000L)
+            )
+        )
+
+        val payments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        assertEquals(2, payments.size)
+        val legacyPayment = payments.first().copy(chequeId = null, trackingNumber = "")
+        db.invoiceDao().updatePayment(legacyPayment)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(legacyPayment) }
+        }
+
+        assertEquals(2, repository.getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(
+            2,
+            db.chequeDao().getChequesForInvoiceDirect("AMBIGUOUS-LEGACY-CHEQUE-01").size
+        )
+    }
+
 }
