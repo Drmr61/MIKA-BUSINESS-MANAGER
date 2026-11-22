@@ -2015,6 +2015,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     suspend fun addLoanInstallment(item: LoanInstallment): Long = database.withTransaction {
+        require(item.amount > 0L) { "مبلغ قسط باید بزرگتر از صفر باشد." }
         val validated = item.copy(
             dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
         )
@@ -2034,6 +2035,7 @@ class BusinessRepository(private val database: AppDatabase) {
         require(!current.isPaid) {
             "قسط پرداخت‌شده قابل ویرایش نیست؛ برای حفظ سابقه پرداخت، ابتدا وضعیت پرداخت آن را اصلاح کنید."
         }
+        require(item.amount > 0L) { "مبلغ قسط باید بزرگتر از صفر باشد." }
         val validated = item.copy(
             isPaid = current.isPaid,
             paidAt = current.paidAt,
