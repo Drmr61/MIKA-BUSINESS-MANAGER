@@ -1836,6 +1836,15 @@ class BusinessRepository(private val database: AppDatabase) {
             val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
             invoiceDao.updateInvoiceFinancials(payment.invoiceId, totalPaid, remaining)
         }
+
+        insertAuditInCurrentTransaction(
+            action = "حذف پرداخت فاکتور",
+            entityType = "پرداخت فاکتور",
+            entityId = payment.id.takeIf { it > 0L },
+            description = "ردیف پرداخت به مبلغ \${payment.amount} از فاکتور \${invoice?.invoiceNumber ?: payment.invoiceNumber} حذف شد",
+            dateShamsi = invoice?.dateShamsi?.takeIf { it.isNotBlank() }
+                ?: PersianDateHelper.getTodayPersianString()
+        )
     }
 
     // --- Data Access for PDF & Direct Operations ---
