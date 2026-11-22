@@ -756,8 +756,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveAccount(account: BankAccount) {
         viewModelScope.launch {
-            val savedId = repository.saveAccount(account)
-            repository.recordAudit(if (account.id == 0L) "ایجاد حساب" else "ویرایش حساب", "حساب بانکی", savedId, "حساب ${account.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveAccount(account)
             _statusMessage.value = "حساب بانکی / صندوق ذخیره شد."
             closeAccountDialog()
         }
@@ -767,7 +766,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteAccount(account)
-                repository.recordAudit("حذف حساب", "حساب بانکی", account.id, "حساب ${account.title} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "حساب حذف گردید."
                 closeAccountDialog()
             } catch (error: Exception) {
@@ -794,7 +792,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(newSettings: BusinessSettings) {
         viewModelScope.launch {
             repository.updateSettings(newSettings)
-            repository.recordAudit("ویرایش تنظیمات", "تنظیمات", newSettings.id.toLong(), "تنظیمات کسب‌وکار تغییر کرد", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "تنظیمات کسب‌وکار ذخیره شد."
         }
     }
