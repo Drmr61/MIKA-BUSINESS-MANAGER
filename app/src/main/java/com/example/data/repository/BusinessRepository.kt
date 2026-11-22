@@ -110,13 +110,23 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- Accounts & Settings ---
-    suspend fun saveAccount(account: BankAccount): Long {
-        return if (account.id == 0L) {
+    suspend fun saveAccount(account: BankAccount): Long = database.withTransaction {
+        val isNew = account.id == 0L
+        val savedId = if (isNew) {
             accountAndSettingsDao.insertAccount(account)
         } else {
+            val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
+                ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
             accountAndSettingsDao.updateAccount(account)
-            account.id
+            current.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ایجاد حساب" else "ویرایش حساب",
+            entityType = "حساب بانکی",
+            entityId = savedId,
+            description = "حساب ${account.title} ذخیره شد"
+        )
+        savedId
     }
 
     suspend fun deleteAccount(account: BankAccount) = database.withTransaction {
@@ -145,11 +155,23 @@ class BusinessRepository(private val database: AppDatabase) {
             "این حساب سابقه مالی، فاکتور یا چک مرتبط دارد و حذف آن مجاز نیست. برای حفظ سوابق، حساب را غیرفعال کنید."
         }
 
+        insertAuditInCurrentTransaction(
+            action = "حذف حساب",
+            entityType = "حساب بانکی",
+            entityId = current.id,
+            description = "حساب ${current.title} حذف شد"
+        )
         accountAndSettingsDao.deleteAccount(current)
     }
 
-    suspend fun updateSettings(settings: BusinessSettings) {
+    suspend fun updateSettings(settings: BusinessSettings) = database.withTransaction {
         accountAndSettingsDao.insertOrUpdateSettings(settings)
+        insertAuditInCurrentTransaction(
+            action = "ویرایش تنظیمات",
+            entityType = "تنظیمات",
+            entityId = settings.id.toLong(),
+            description = "تنظیمات کسب‌وکار تغییر کرد"
+        )
     }
 
     suspend fun getSettingsDirect(): BusinessSettings {
@@ -1385,8 +1407,17 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun getAccountByIdDirect(id: Long): BankAccount? = accountAndSettingsDao.getAccountByIdDirect(id)
 
-    suspend fun setAccountActiveStatus(id: Long, isActive: Boolean) {
+    suspend fun setAccountActiveStatus(id: Long, isActive: Boolean) = database.withTransaction {
+        val current = accountAndSettingsDao.getAccountByIdDirect(id)
+            ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
+        if (current.isActive == isActive) return@withTransaction
         accountAndSettingsDao.setAccountActiveStatus(id, isActive)
+        insertAuditInCurrentTransaction(
+            action = if (isActive) "فعال‌سازی حساب" else "غیرفعال‌سازی حساب",
+            entityType = "حساب بانکی",
+            entityId = id,
+            description = "حساب ${current.title} ${if (isActive) "فعال" else "غیرفعال"} شد"
+        )
     }
 
     suspend fun recordAccountDeposit(
