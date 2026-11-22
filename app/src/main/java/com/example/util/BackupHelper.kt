@@ -418,6 +418,62 @@ object BackupHelper {
             }
         }
 
+        // Validate child-to-parent links before opening the restore transaction.
+        // This turns malformed/incomplete backups into a clear refusal instead of a
+        // late SQLite foreign-key failure after several tables have been processed.
+        fun validateParentReferences(
+            childKey: String,
+            parentKey: String,
+            foreignKey: String,
+            existingParentIds: Set<Long>
+        ) {
+            if (!root.has(childKey)) return
+            val children = root.optJSONArray(childKey)
+                ?: throw IllegalArgumentException("بازیابی متوقف شد: ساختار بخش «$childKey» معتبر نیست.")
+            val availableParentIds = existingParentIds.toMutableSet()
+            val incomingParents = root.optJSONArray(parentKey)
+            if (incomingParents != null) {
+                for (index in 0 until incomingParents.length()) {
+                    val parent = incomingParents.optJSONObject(index) ?: continue
+                    val parentId = parent.optLong("id", 0L)
+                    if (parentId > 0L) availableParentIds.add(parentId)
+                }
+            }
+            for (index in 0 until children.length()) {
+                val child = children.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: یک رکورد در بخش «$childKey» معتبر نیست.")
+                val parentId = child.optLong(foreignKey, 0L)
+                require(parentId > 0L && parentId in availableParentIds) {
+                    "بازیابی متوقف شد: رکوردی در بخش «$childKey» به رکورد والد معتبری در «$parentKey» متصل نیست. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "invoice_items",
+            parentKey = "invoices",
+            foreignKey = "invoiceId",
+            existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "payments",
+            parentKey = "invoices",
+            foreignKey = "invoiceId",
+            existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "loan_installments",
+            parentKey = "loans",
+            foreignKey = "loanId",
+            existingParentIds = (currentData["loans"] as? List<Loan> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
