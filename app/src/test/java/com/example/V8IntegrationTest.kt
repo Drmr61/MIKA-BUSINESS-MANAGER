@@ -2955,7 +2955,7 @@ class V8IntegrationTest {
         assertEquals(1, db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).size)
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(0L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(2, db.auditLogDao().getAllDirect().count { it.entityId == invoiceId })
+        assertEquals(2, db.auditLogDao().getAllDirect().count { it.entityType == "فاکتور" && it.entityId == invoiceId })
     }
 
     @Test
