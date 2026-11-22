@@ -2610,6 +2610,18 @@ class V8IntegrationTest {
         }
         assertEquals("تاریخ نامعتبر نباید سابقه ناقص بسازد", 2, db.auditLogDao().getAllDirect().size)
 
+        for (invalidAmount in listOf(0L, -1L)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.addLoanInstallment(
+                        LoanInstallment(loanId = loanId, dueDateShamsi = "1405/10/20", amount = invalidAmount)
+                    )
+                }
+            }
+        }
+        assertTrue("قسط با مبلغ نامعتبر نباید ذخیره شود", db.loanDao().getAllInstallmentsDirect().isEmpty())
+        assertEquals("مبلغ نامعتبر نباید سابقه بسازد", 2, db.auditLogDao().getAllDirect().size)
+
         val installmentId = repository.addLoanInstallment(
             LoanInstallment(loanId = loanId, dueDateShamsi = "1405/10/20", amount = 300_000L)
         )
@@ -2622,6 +2634,16 @@ class V8IntegrationTest {
         logs = db.auditLogDao().getAllDirect()
         assertEquals(4, logs.size)
         assertTrue(logs.any { it.action == "ویرایش قسط" && it.entityId == installmentId })
+
+        for (invalidAmount in listOf(0L, -1L)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.updateLoanInstallment(installment.copy(amount = invalidAmount))
+                }
+            }
+        }
+        assertEquals("ویرایش نامعتبر نباید مبلغ قسط را تغییر دهد", 350_000L, db.loanDao().getAllInstallmentsDirect().single().amount)
+        assertEquals("ویرایش نامعتبر نباید سابقه بسازد", 4, db.auditLogDao().getAllDirect().size)
 
         val updated = db.loanDao().getAllInstallmentsDirect().single()
         repository.setLoanInstallmentPaid(updated, true)
