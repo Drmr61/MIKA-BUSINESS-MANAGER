@@ -2035,6 +2035,46 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_cheque_book_identity_collision_when_range_changes() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب دسته‌چک بازیابی", type = "بانک")
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = accountId,
+                bankTitle = "بانک آزمون",
+                seriesNumber = "RESTORE-BOOK-IDENTITY-01",
+                startNumber = 9201L,
+                endNumber = 9210L,
+                totalLeaves = 10
+            )
+        )
+
+        val conflictingBackup = JSONObject().put(
+            "cheque_books",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", bookId)
+                    .put("bankAccountId", accountId)
+                    .put("bankTitle", "بانک آزمون")
+                    .put("seriesNumber", "RESTORE-BOOK-IDENTITY-01")
+                    .put("startNumber", 9201L)
+                    .put("endNumber", 9299L)
+                    .put("totalLeaves", 99)
+                    .put("usedLeaves", 0)
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = repository.getChequeBookById(bookId)!!
+        assertEquals(9201L, preserved.startNumber)
+        assertEquals(9210L, preserved.endNumber)
+        assertEquals(10, preserved.totalLeaves)
+        assertEquals(accountId, preserved.bankAccountId)
+    }
+
+
+    @Test
     fun test_cancelling_invoice_with_cleared_cheque_is_blocked_and_history_preserved() = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمون ابطال", type = "بانک", currentBalance = 1_000_000L)
