@@ -3384,4 +3384,72 @@ class V8IntegrationTest {
         )
     }
 
+
+
+    @Test
+    fun test_deleting_pending_invoice_cheque_reverses_customer_settlement_and_keeps_ledger_consistent() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری حذف چک فاکتور", type = "مشتری")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "DELETE-PENDING-INVOICE-CHEQUE-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری حذف چک فاکتور",
+                dateShamsi = "1405/09/08",
+                finalTotal = 250_000L,
+                paidAmount = 250_000L,
+                remainingBalance = 0L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 250_000L,
+                    trackingNumber = "DELETE-PENDING-CHEQUE-01",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+
+        val paymentBefore = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val chequeBefore = db.chequeDao()
+            .getChequeByIdDirect(paymentBefore.chequeId!!)!!
+        val balanceBefore = db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        val transactionsBefore = db.transactionDao()
+            .getTransactionsForInvoiceDirect("DELETE-PENDING-INVOICE-CHEQUE-01")
+
+        assertEquals(ChequeStatus.PENDING, chequeBefore.status)
+        assertEquals(250_000L, paymentBefore.amount)
+
+        repository.deleteCheque(chequeBefore)
+
+        val updatedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertNull(db.chequeDao().getChequeByIdDirect(chequeBefore.id))
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+        assertEquals(0L, updatedInvoice.paidAmount)
+        assertEquals(250_000L, updatedInvoice.remainingBalance)
+        assertEquals(
+            balanceBefore + 250_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+        assertEquals(
+            transactionsBefore.map { it.id },
+            db.transactionDao().getTransactionsForInvoiceDirect("DELETE-PENDING-INVOICE-CHEQUE-01").map { it.id }
+        )
+        assertTrue(
+            db.auditLogDao().getAllDirect().any {
+                it.action == "حذف پرداخت فاکتور" && it.entityType == "پرداخت فاکتور"
+            }
+        )
+        assertTrue(
+            db.auditLogDao().getAllDirect().any {
+                it.action == "حذف چک" && it.entityId == chequeBefore.id
+            }
+        )
+    }
+
 }
