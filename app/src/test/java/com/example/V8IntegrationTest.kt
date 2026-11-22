@@ -3282,4 +3282,64 @@ class V8IntegrationTest {
         assertEquals(1, unchangedBook.usedLeaves)
     }
 
+
+    @Test
+    fun test_legacy_invoice_payment_without_cheque_id_cannot_orphan_transferred_cheque_history() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک قدیمی", type = "تأمین‌کننده")
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "LEGACY-RCV-CHEQUE-01",
+                amount = 315_000L,
+                bankName = "بانک صادرکننده",
+                drawerName = "مشتری واگذارکننده",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-RCV-PAYMENT-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده چک قدیمی",
+                dateShamsi = "1405/09/04",
+                finalTotal = 315_000L,
+                paidAmount = 315_000L,
+                remainingBalance = 0L,
+                paymentMethod = "ترکیبی_همزمان",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.RECEIVED_CHEQUE,
+                    amount = 315_000L,
+                    chequeId = chequeId,
+                    trackingNumber = "LEGACY-RCV-CHEQUE-01"
+                )
+            )
+        )
+
+        val savedPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val legacyPayment = savedPayment.copy(chequeId = null)
+        db.invoiceDao().updatePayment(legacyPayment)
+
+        assertEquals(
+            ChequeStatus.TRANSFERRED,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(legacyPayment) }
+        }
+
+        assertEquals(chequeId, db.chequeDao().getChequeByIdDirect(chequeId)!!.id)
+        assertEquals(
+            savedPayment.id,
+            repository.getPaymentsForInvoiceDirect(invoiceId).single().id
+        )
+        assertEquals(315_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+    }
+
 }
