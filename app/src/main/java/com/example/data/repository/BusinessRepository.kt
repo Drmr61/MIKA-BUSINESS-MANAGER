@@ -1968,8 +1968,16 @@ class BusinessRepository(private val database: AppDatabase) {
                 "تعداد برگ‌های مصرف‌شده فقط از طریق ثبت یا حذف امن چک قابل تغییر است."
             }
             val linkedCheques = chequeBookDao.countLinkedCheques(current.id)
-            require(validatedBook.bankAccountId == current.bankAccountId || linkedCheques == 0) {
-                "حساب بانکی دسته‌چک دارای چک ثبت‌شده قابل تغییر نیست؛ برای حفظ ارتباط سوابق، ابتدا چک‌ها را تعیین تکلیف کنید."
+            if (linkedCheques > 0) {
+                require(
+                    validatedBook.bankAccountId == current.bankAccountId &&
+                        validatedBook.seriesNumber == current.seriesNumber &&
+                        validatedBook.startNumber == current.startNumber &&
+                        validatedBook.endNumber == current.endNumber &&
+                        validatedBook.totalLeaves == current.totalLeaves
+                ) {
+                    "حساب، سری و محدوده شماره برگ‌های دسته‌چک پس از ثبت چک قابل تغییر نیست؛ برای حفظ سوابق، فقط توضیحات و وضعیت دسته‌چک را ویرایش کنید."
+                }
             }
             chequeBookDao.updateChequeBook(validatedBook)
             validatedBook.id
