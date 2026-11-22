@@ -3071,4 +3071,55 @@ class V8IntegrationTest {
         assertNull(repository.getAccountByIdDirect(accountId))
     }
 
+
+    @Test
+    fun test_cheque_book_rejects_missing_account_and_prevents_relinking_after_cheques_exist() = runBlocking {
+        val missingAccountBook = ChequeBook(
+            bankAccountId = 999_999L,
+            bankTitle = "بانک ناموجود",
+            seriesNumber = "MISSING-ACCOUNT-BOOK",
+            startNumber = 8001L,
+            endNumber = 8010L,
+            totalLeaves = 10
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveChequeBook(missingAccountBook) }
+        }
+
+        val firstAccountId = repository.saveAccount(
+            BankAccount(title = "حساب اول دسته‌چک", type = "بانک")
+        )
+        val secondAccountId = repository.saveAccount(
+            BankAccount(title = "حساب دوم دسته‌چک", type = "بانک")
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = firstAccountId,
+                bankTitle = "بانک اول",
+                seriesNumber = "ACCOUNT-LINK-LOCK-01",
+                startNumber = 8101L,
+                endNumber = 8110L,
+                totalLeaves = 10
+            )
+        )
+        repository.saveCheque(
+            Cheque(
+                chequeNumber = "8101",
+                amount = 10_000L,
+                bankName = "بانک اول",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.PAYABLE,
+                chequeBookId = bookId
+            )
+        )
+
+        val book = repository.getChequeBookById(bookId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveChequeBook(book.copy(bankAccountId = secondAccountId))
+            }
+        }
+        assertEquals(firstAccountId, repository.getChequeBookById(bookId)!!.bankAccountId)
+    }
+
 }
