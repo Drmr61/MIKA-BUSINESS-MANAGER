@@ -2893,4 +2893,110 @@ class V8IntegrationTest {
         assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
     }
 
+ 
+    @Test
+    fun test_cancelling_invoice_preserves_items_and_payment_history_and_is_idempotent() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "صندوق آزمون حفظ سابقه", type = "صندوق", currentBalance = 0L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون حفظ سابقه", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون ابطال", salePrice = 1_000L, currentStock = 5.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CANCEL-HISTORY-KEEP-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری آزمون حفظ سابقه",
+                dateShamsi = "1405/09/10",
+                subtotal = 2_000L,
+                finalTotal = 2_000L,
+                paidAmount = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ابطال",
+                    quantity = 2.0,
+                    unitPrice = 1_000L,
+                    totalPrice = 2_000L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 1_000L,
+                    bankAccountId = bankId,
+                    bankAccountTitle = "صندوق آزمون حفظ سابقه"
+                )
+            )
+        )
+
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+
+        val cancelled = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals("باطل شده", cancelled.status)
+        assertEquals(1, db.invoiceDao().getItemsForInvoiceDirect(invoiceId).size)
+        assertEquals(1, db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        repository.cancelInvoice(cancelled)
+
+        assertEquals(1, db.invoiceDao().getItemsForInvoiceDirect(invoiceId).size)
+        assertEquals(1, db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(2, db.auditLogDao().getAllDirect().count { it.entityId == invoiceId })
+    }
+
+    @Test
+    fun test_cancelling_draft_invoice_preserves_items_and_payment_history() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری پیش‌نویس", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای پیش‌نویس", currentStock = 3.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CANCEL-DRAFT-HISTORY-01",
+                customerId = customerId,
+                customerName = "مشتری پیش‌نویس",
+                dateShamsi = "1405/09/10",
+                status = "پیش‌نویس"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای پیش‌نویس",
+                    quantity = 1.0,
+                    unitPrice = 500L,
+                    totalPrice = 500L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100L
+                )
+            )
+        )
+
+        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+
+        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(1, db.invoiceDao().getItemsForInvoiceDirect(invoiceId).size)
+        assertEquals(1, db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
 }
