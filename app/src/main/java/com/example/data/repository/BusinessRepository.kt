@@ -801,8 +801,13 @@ class BusinessRepository(private val database: AppDatabase) {
                 transactionDao.deleteTransaction(tx)
             }
         }
-        invoiceDao.deleteItemsForInvoice(invoice.id)
-        invoiceDao.deletePaymentsForInvoice(invoice.id)
+        // Editing replaces the old detail rows with the user's revised rows.
+        // Cancellation is different: keep invoice items and payment rows as an immutable
+        // historical record for customer statements and invoice review.
+        if (!isCancel) {
+            invoiceDao.deleteItemsForInvoice(invoice.id)
+            invoiceDao.deletePaymentsForInvoice(invoice.id)
+        }
 
         if (isCancel) {
             invoiceDao.updateInvoice(invoice.copy(status = "باطل شده"))
