@@ -2891,6 +2891,40 @@ class V8IntegrationTest {
             )
         assertFalse(BackupHelper.restoreBackupFromJson(orphanPaymentBackup.toString(), repository))
         assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+        val orphanChequeBookBackup = JSONObject()
+            .put("accounts", accountBackup(907L))
+            .put(
+                "cheque_books",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 908L)
+                        .put("bankAccountId", 999L)
+                        .put("bankTitle", "بانک آزمایشی")
+                        .put("seriesNumber", "ORPHAN-BOOK")
+                        .put("startNumber", 1L)
+                        .put("endNumber", 10L)
+                        .put("totalLeaves", 10)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanChequeBookBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+
+        val orphanChequeBackup = JSONObject()
+            .put("accounts", accountBackup(909L))
+            .put(
+                "cheques",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 910L)
+                        .put("chequeNumber", "ORPHAN-CHEQUE")
+                        .put("amount", 1_000L)
+                        .put("bankName", "بانک آزمایشی")
+                        .put("dueDateShamsi", "1405/10/20")
+                        .put("chequeBookId", 999L)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanChequeBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
     }
 
  
