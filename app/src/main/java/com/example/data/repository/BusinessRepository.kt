@@ -1968,7 +1968,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "تعداد برگ‌های مصرف‌شده فقط از طریق ثبت یا حذف امن چک قابل تغییر است."
             }
             val linkedCheques = chequeBookDao.countLinkedCheques(current.id)
-            if (linkedCheques > 0) {
+            if (linkedCheques > 0 || current.usedLeaves > 0) {
                 require(
                     validatedBook.bankAccountId == current.bankAccountId &&
                         validatedBook.seriesNumber == current.seriesNumber &&
