@@ -559,11 +559,9 @@ object BackupHelper {
             "transactions", "accounts", "toBankAccountId",
             (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
         )
-        @Suppress("UNCHECKED_CAST")
-        validateOptionalParentReferences(
-            "transactions", "payments", "invoicePaymentId",
-            (currentData["payments"] as? List<InvoicePayment> ?: emptyList()).mapTo(HashSet()) { it.id }
-        )
+        // invoicePaymentId is a historical trace and can intentionally point to an
+        // earlier payment row after a finalized invoice edit preserves a cleared cheque.
+        // Do not treat that legacy/audit reference as a live parent foreign key.
 
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
