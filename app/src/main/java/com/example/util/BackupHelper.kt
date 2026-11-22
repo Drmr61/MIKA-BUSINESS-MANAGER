@@ -519,8 +519,8 @@ object BackupHelper {
         check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
             old.loanId != incoming.optLong("loanId", 0L) ||
-                (old.dueDateShamsi != incoming.optString("dueDateShamsi") &&
-                    old.amount != incoming.optLong("amount", 0L))
+                old.dueDateShamsi != incoming.optString("dueDateShamsi") ||
+                old.amount != incoming.optLong("amount", 0L)
         }
         @Suppress("UNCHECKED_CAST")
         check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
