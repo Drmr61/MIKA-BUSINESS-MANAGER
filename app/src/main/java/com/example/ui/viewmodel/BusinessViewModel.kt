@@ -497,8 +497,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveCustomer(customer: Customer) {
         viewModelScope.launch {
-            val savedId = repository.saveCustomer(customer)
-            repository.recordAudit(if (customer.id == 0L) "ایجاد" else "ویرایش", "طرف حساب", savedId, "اطلاعات طرف حساب ${customer.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveCustomer(customer)
             _statusMessage.value = "اطلاعات با موفقیت ذخیره شد."
             closeCustomerDialog()
         }
@@ -508,7 +507,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteCustomer(customer)
-                repository.recordAudit("حذف", "طرف حساب", customer.id, "طرف حساب ${customer.name} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "طرف حساب حذف شد."
                 closeCustomerDialog()
             } catch (error: Exception) {
@@ -528,8 +526,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveProduct(product: Product) {
         viewModelScope.launch {
-            val savedId = repository.saveProduct(product)
-            repository.recordAudit(if (product.id == 0L) "ایجاد" else "ویرایش", "کالا", savedId, "اطلاعات کالا ${product.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveProduct(product)
             _statusMessage.value = "اطلاعات کالا ذخیره شد."
             closeProductDialog()
         }
@@ -539,7 +536,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteProduct(product)
-                repository.recordAudit("حذف", "کالا", product.id, "کالا ${product.name} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "کالا حذف شد."
                 closeProductDialog()
             } catch (error: Exception) {
@@ -926,8 +922,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 _statusMessage.value = "تاریخ یادآوری باید به شکل شمسی سال/ماه/روز معتبر باشد."
                 return@launch
             }
-            val id = repository.saveNote(note)
-            repository.recordAudit(if (note.id == 0L) "ایجاد" else "ویرایش", "یادداشت", id, if (note.isPrivateReminder) "یادداشت خصوصی ذخیره شد" else "یادداشت ${note.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveNote(note)
             _statusMessage.value = "یادداشت با موفقیت ذخیره شد."
         }
     }
@@ -935,7 +930,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun deleteNote(note: Note) {
         viewModelScope.launch {
             repository.deleteNote(note)
-            repository.recordAudit("حذف", "یادداشت", note.id, "یادداشت حذف شد", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "یادداشت حذف شد."
         }
     }
@@ -943,7 +937,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun toggleNoteStatus(note: Note) {
         viewModelScope.launch {
             repository.setNoteStatus(note.id, !note.isDone)
-            repository.recordAudit(if (!note.isDone) "تکمیل یادداشت" else "بازگشایی یادداشت", "یادداشت", note.id, "وضعیت یادداشت تغییر کرد", PersianDateHelper.getTodayPersianString())
         }
     }
 
