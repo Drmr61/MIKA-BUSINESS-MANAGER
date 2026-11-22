@@ -1949,6 +1949,11 @@ class BusinessRepository(private val database: AppDatabase) {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
         require(book.startNumber <= book.endNumber) { "شماره شروع دسته‌چک باید کوچکتر یا مساوی شماره پایان باشد." }
         require(book.totalLeaves > 0) { "تعداد کل برگ‌ها باید بزرگتر از صفر باشد." }
+        book.bankAccountId?.let { accountId ->
+            require(accountAndSettingsDao.getAccountByIdDirect(accountId) != null) {
+                "حساب بانکی متصل به دسته‌چک وجود ندارد."
+            }
+        }
         val validatedBook = book.copy(
             issueDateShamsi = book.issueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
@@ -1961,6 +1966,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?: throw IllegalArgumentException("دسته‌چک موردنظر یافت نشد.")
             require(validatedBook.usedLeaves == current.usedLeaves) {
                 "تعداد برگ‌های مصرف‌شده فقط از طریق ثبت یا حذف امن چک قابل تغییر است."
+            }
+            val linkedCheques = chequeBookDao.countLinkedCheques(current.id)
+            require(validatedBook.bankAccountId == current.bankAccountId || linkedCheques == 0) {
+                "حساب بانکی دسته‌چک دارای چک ثبت‌شده قابل تغییر نیست؛ برای حفظ ارتباط سوابق، ابتدا چک‌ها را تعیین تکلیف کنید."
             }
             chequeBookDao.updateChequeBook(validatedBook)
             validatedBook.id
