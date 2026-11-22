@@ -1763,7 +1763,9 @@ class BusinessRepository(private val database: AppDatabase) {
             val linkedCheque = payment.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
                 ?: invoice?.let { inv ->
                     chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
-                        it.status == ChequeStatus.PENDING &&
+                        // Match every status before validating it below. Filtering to PENDING
+                        // here would hide a cleared/transferred legacy cheque when chequeId is null,
+                        // allowing its invoice payment row to be deleted and orphaning history.
                         it.amount == payment.amount &&
                         (it.chequeNumber == payment.trackingNumber || payment.trackingNumber.isBlank())
                     }.singleOrNull()
