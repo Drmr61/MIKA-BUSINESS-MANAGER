@@ -2832,4 +2832,65 @@ class V8IntegrationTest {
         assertEquals("حذف دوباره یادداشت حذف‌شده نباید سابقه بسازد", 14, db.auditLogDao().getAllDirect().size)
     }
 
+
+    @Test
+    fun test_restore_rejects_orphan_invoice_and_loan_children_before_writing_anything() = runBlocking {
+        fun accountBackup(id: Long) = JSONArray().put(
+            JSONObject()
+                .put("id", id)
+                .put("title", "حساب آزمایشی")
+                .put("type", "بانک")
+                .put("currentBalance", 50_000L)
+        )
+
+        val orphanInstallmentBackup = JSONObject()
+            .put("accounts", accountBackup(901L))
+            .put(
+                "loan_installments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 902L)
+                        .put("loanId", 999L)
+                        .put("dueDateShamsi", "1405/10/20")
+                        .put("amount", 1_000L)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanInstallmentBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+
+        val orphanInvoiceItemBackup = JSONObject()
+            .put("accounts", accountBackup(903L))
+            .put(
+                "invoice_items",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 904L)
+                        .put("invoiceId", 999L)
+                        .put("productId", 0L)
+                        .put("productName", "کالای آزمایشی")
+                        .put("quantity", 1.0)
+                        .put("unitPrice", 1_000L)
+                        .put("totalPrice", 1_000L)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanInvoiceItemBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+
+        val orphanPaymentBackup = JSONObject()
+            .put("accounts", accountBackup(905L))
+            .put(
+                "payments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 906L)
+                        .put("invoiceId", 999L)
+                        .put("invoiceNumber", "ORPHAN-PAYMENT")
+                        .put("method", PaymentMethod.CASH)
+                        .put("amount", 1_000L)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanPaymentBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+    }
+
 }
