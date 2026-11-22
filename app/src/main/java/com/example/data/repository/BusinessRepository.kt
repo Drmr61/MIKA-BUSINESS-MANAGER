@@ -177,12 +177,15 @@ class BusinessRepository(private val database: AppDatabase) {
             invoiceDao.getAllInvoicesDirect().any { it.bankAccountId == current.id }
         val hasChequeHistory =
             chequeDao.getAllChequesDirect().any { it.depositedBankAccountId == current.id }
+        val hasChequeBookHistory =
+            chequeBookDao.getAllChequeBooksDirect().any { it.bankAccountId == current.id }
 
         require(
             !hasTransactionHistory &&
                 !hasInvoicePaymentHistory &&
                 !hasInvoiceHistory &&
-                !hasChequeHistory
+                !hasChequeHistory &&
+                !hasChequeBookHistory
         ) {
             "این حساب سابقه مالی، فاکتور یا چک مرتبط دارد و حذف آن مجاز نیست. برای حفظ سوابق، حساب را غیرفعال کنید."
         }
