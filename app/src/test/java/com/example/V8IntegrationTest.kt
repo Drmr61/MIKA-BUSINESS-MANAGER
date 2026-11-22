@@ -1420,6 +1420,9 @@ class V8IntegrationTest {
                 customerName = "تأمین‌کننده حفاظت چک",
                 dateShamsi = "1405/09/03",
                 finalTotal = 420_000L,
+                paidAmount = 420_000L,
+                remainingBalance = 0L,
+                paymentMethod = "ترکیبی_همزمان",
                 status = "قطعی"
             ),
             emptyList(),
