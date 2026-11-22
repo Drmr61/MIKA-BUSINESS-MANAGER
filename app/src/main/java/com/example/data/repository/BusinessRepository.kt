@@ -837,8 +837,8 @@ class BusinessRepository(private val database: AppDatabase) {
         if (current.status == "قطعی") {
             reverseFinalizedInvoiceEffects(current, isCancel = true)
         } else {
-            invoiceDao.deleteItemsForInvoice(current.id)
-            invoiceDao.deletePaymentsForInvoice(current.id)
+            // Drafts have no applied financial effects to reverse, but their original
+            // line items and entered payments are still part of the cancelled document history.
             invoiceDao.updateInvoice(current.copy(status = "باطل شده"))
         }
         insertAuditInCurrentTransaction(
