@@ -866,8 +866,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Loan management and auditable operations
     fun saveLoan(loan: Loan) {
         viewModelScope.launch {
-            val id = repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
-            repository.recordAudit(if (loan.id == 0L) "ایجاد" else "ویرایش", "وام", id, "وام ${loan.loanName} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
             _statusMessage.value = "اطلاعات وام ذخیره شد."
         }
     }
@@ -877,7 +876,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 repository.deleteLoan(loan)
             }.onSuccess {
-                repository.recordAudit("حذف", "وام", loan.id, "وام بدون قسط ${loan.loanName} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "وام حذف شد."
             }.onFailure { error ->
                 _statusMessage.value = error.message ?: "حذف وام انجام نشد؛ سوابق مالی حفظ شدند."
@@ -888,8 +886,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun addLoanInstallment(loanId: Long, dueDateShamsi: String, amount: Long, notes: String = "") {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(dueDateShamsi) || amount <= 0L) { _statusMessage.value = "تاریخ شمسی را به شکل سال/ماه/روز و مبلغ معتبر وارد کنید."; return@launch }
-            val id = repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
-            repository.recordAudit("ثبت قسط", "قسط وام", id, "قسط وام به مبلغ $amount برای تاریخ $dueDateShamsi ثبت شد", PersianDateHelper.getTodayPersianString())
+            repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
             _statusMessage.value = "قسط ثبت شد."
         }
     }
@@ -900,7 +897,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 repository.updateLoanInstallment(item)
             }.onSuccess {
-                repository.recordAudit("ویرایش قسط", "قسط وام", item.id, "قسط با تاریخ ${item.dueDateShamsi} و مبلغ ${item.amount} ویرایش شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "قسط ویرایش شد."
             }.onFailure { error ->
                 _statusMessage.value = error.message ?: "ویرایش قسط انجام نشد؛ سابقه پرداخت حفظ شد."
@@ -911,7 +907,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) {
         viewModelScope.launch {
             repository.setLoanInstallmentPaid(item, paid)
-            repository.recordAudit(if (paid) "پرداخت قسط" else "بازگشت وضعیت قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} به مبلغ ${item.amount}", PersianDateHelper.getTodayPersianString())
         }
     }
 
@@ -920,7 +915,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             runCatching {
                 repository.deleteLoanInstallment(item.id)
             }.onSuccess {
-                repository.recordAudit("حذف قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "قسط حذف شد."
             }.onFailure { error ->
                 _statusMessage.value = error.message ?: "حذف قسط انجام نشد؛ سابقه پرداخت حفظ شد."
