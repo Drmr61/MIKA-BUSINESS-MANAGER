@@ -1671,6 +1671,11 @@ class V8IntegrationTest {
         assertTrue(db.transactionDao().getTransactionsForInvoiceDirect("DELETE-CASH-PAYMENT-LEDGER-01").isEmpty())
         assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
         assertEquals(-100_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        val deletionAudit = db.auditLogDao().getAllDirect().single {
+            it.action == "حذف پرداخت فاکتور" && it.entityId == payment.id
+        }
+        assertEquals("پرداخت فاکتور", deletionAudit.entityType)
+        assertTrue(deletionAudit.description.contains("DELETE-CASH-PAYMENT-LEDGER-01"))
     }
 
     @Test
