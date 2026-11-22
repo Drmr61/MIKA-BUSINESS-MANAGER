@@ -3523,4 +3523,85 @@ class V8IntegrationTest {
         )
     }
 
+
+    @Test
+    fun test_editing_purchase_invoice_replaces_pending_payable_cheque_without_double_counting_cheque_book_leaf() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب ویرایش دسته‌چک", type = "بانک", currentBalance = 750_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده ویرایش چک", type = "تأمین‌کننده")
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک آزمایش",
+                seriesNumber = "EDIT-PAYABLE-BOOK-01",
+                startNumber = 9201L,
+                endNumber = 9210L,
+                totalLeaves = 10
+            )
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "EDIT-PAYABLE-INVOICE-CHEQUE-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده ویرایش چک",
+                dateShamsi = "1405/09/10",
+                finalTotal = 300_000L,
+                paidAmount = 100_000L,
+                remainingBalance = 200_000L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100_000L,
+                    trackingNumber = "9201",
+                    notes = "سررسید: 1405/10/20 | دسته‌چک: $bookId",
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        val originalPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val originalCheque = db.chequeDao().getChequeByIdDirect(originalPayment.chequeId!!)!!
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+
+        val originalInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(
+            originalInvoice.copy(
+                finalTotal = 350_000L,
+                remainingBalance = 250_000L
+            ),
+            emptyList(),
+            repository.getPaymentsForInvoiceDirect(invoiceId)
+        )
+
+        val editedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val editedPayments = repository.getPaymentsForInvoiceDirect(invoiceId)
+        val editedCheques = db.chequeDao()
+            .getChequesForInvoiceDirect("EDIT-PAYABLE-INVOICE-CHEQUE-01")
+
+        assertEquals(350_000L, editedInvoice.finalTotal)
+        assertEquals(100_000L, editedInvoice.paidAmount)
+        assertEquals(250_000L, editedInvoice.remainingBalance)
+        assertEquals(1, editedPayments.size)
+        assertEquals(1, editedCheques.size)
+        assertTrue(editedCheques.single().id != originalCheque.id)
+        assertEquals(ChequeType.PAYABLE, editedCheques.single().type)
+        assertEquals(ChequeStatus.PENDING, editedCheques.single().status)
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals(750_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-250_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao()
+                .getTransactionsForInvoiceDirect("EDIT-PAYABLE-INVOICE-CHEQUE-01").size
+        )
+    }
+
 }
