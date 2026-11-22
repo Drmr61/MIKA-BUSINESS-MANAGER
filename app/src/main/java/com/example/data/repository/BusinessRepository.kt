@@ -1908,7 +1908,25 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- Loans & installments ---
-    suspend fun saveLoan(loan: Loan): Long = if (loan.id == 0L) loanDao.insertLoan(loan) else { loanDao.updateLoan(loan); loan.id }
+    suspend fun saveLoan(loan: Loan): Long = database.withTransaction {
+        val isNew = loan.id == 0L
+        val savedId = if (isNew) {
+            loanDao.insertLoan(loan)
+        } else {
+            val current = loanDao.getAllLoansDirect().firstOrNull { it.id == loan.id }
+                ?: throw IllegalArgumentException("وام موردنظر یافت نشد.")
+            loanDao.updateLoan(loan)
+            current.id
+        }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ثبت وام" else "ویرایش وام",
+            entityType = "وام",
+            entityId = savedId,
+            description = "اطلاعات وام ${loan.loanName} ذخیره شد"
+        )
+        savedId
+    }
+
     suspend fun deleteLoan(loan: Loan) = database.withTransaction {
         val current = loanDao.getAllLoansDirect().firstOrNull { it.id == loan.id }
             ?: return@withTransaction
@@ -1916,13 +1934,27 @@ class BusinessRepository(private val database: AppDatabase) {
         require(linkedInstallments.isEmpty()) {
             "این وام دارای اقساط و سابقه پرداخت است؛ برای جلوگیری از حذف سوابق مالی، حذف وام مجاز نیست."
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف وام",
+            entityType = "وام",
+            entityId = current.id,
+            description = "وام ${current.loanName} حذف شد"
+        )
         loanDao.deleteLoan(current)
     }
+
     suspend fun addLoanInstallment(item: LoanInstallment): Long = database.withTransaction {
         val validated = item.copy(
             dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
         )
-        loanDao.insertInstallment(validated)
+        val savedId = loanDao.insertInstallment(validated)
+        insertAuditInCurrentTransaction(
+            action = "ثبت قسط",
+            entityType = "قسط وام",
+            entityId = savedId,
+            description = "قسط وام به مبلغ ${validated.amount} برای تاریخ ${validated.dueDateShamsi} ثبت شد"
+        )
+        savedId
     }
 
     suspend fun updateLoanInstallment(item: LoanInstallment) = database.withTransaction {
@@ -1937,16 +1969,42 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = PersianDateHelper.normalizeAndValidateDate(item.dueDateShamsi)
         )
         loanDao.updateInstallment(validated)
+        insertAuditInCurrentTransaction(
+            action = "ویرایش قسط",
+            entityType = "قسط وام",
+            entityId = current.id,
+            description = "قسط با تاریخ ${validated.dueDateShamsi} و مبلغ ${validated.amount} ویرایش شد"
+        )
     }
-    suspend fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) = loanDao.setInstallmentPaid(item.id, paid, if (paid) System.currentTimeMillis() else null)
+
+    suspend fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) = database.withTransaction {
+        val current = loanDao.getAllInstallmentsDirect().firstOrNull { it.id == item.id }
+            ?: throw IllegalArgumentException("قسط موردنظر یافت نشد.")
+        if (current.isPaid == paid) return@withTransaction
+        loanDao.setInstallmentPaid(current.id, paid, if (paid) System.currentTimeMillis() else null)
+        insertAuditInCurrentTransaction(
+            action = if (paid) "پرداخت قسط" else "بازگشت وضعیت قسط",
+            entityType = "قسط وام",
+            entityId = current.id,
+            description = "وضعیت پرداخت قسط ${current.dueDateShamsi} به مبلغ ${current.amount} تغییر کرد"
+        )
+    }
+
     suspend fun deleteLoanInstallment(id: Long) = database.withTransaction {
         val installment = loanDao.getAllInstallmentsDirect().firstOrNull { it.id == id }
             ?: return@withTransaction
         require(!installment.isPaid) {
             "قسط پرداخت‌شده قابل حذف نیست؛ برای حفظ سابقه پرداخت، وضعیت وام را از مسیر اصلاح مالی تعیین تکلیف کنید."
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف قسط",
+            entityType = "قسط وام",
+            entityId = installment.id,
+            description = "قسط ${installment.dueDateShamsi} حذف شد"
+        )
         loanDao.deleteInstallment(id)
     }
+
     fun getInstallments(loanId: Long): Flow<List<LoanInstallment>> = loanDao.getInstallments(loanId)
 
     private suspend fun insertAuditInCurrentTransaction(
