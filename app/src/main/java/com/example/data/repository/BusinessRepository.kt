@@ -1841,7 +1841,7 @@ class BusinessRepository(private val database: AppDatabase) {
             action = "حذف پرداخت فاکتور",
             entityType = "پرداخت فاکتور",
             entityId = payment.id.takeIf { it > 0L },
-            description = "ردیف پرداخت به مبلغ \${payment.amount} از فاکتور \${invoice?.invoiceNumber ?: payment.invoiceNumber} حذف شد",
+            description = "ردیف پرداخت به مبلغ ${payment.amount} از فاکتور ${invoice?.invoiceNumber ?: payment.invoiceNumber} حذف شد",
             dateShamsi = invoice?.dateShamsi?.takeIf { it.isNotBlank() }
                 ?: PersianDateHelper.getTodayPersianString()
         )
