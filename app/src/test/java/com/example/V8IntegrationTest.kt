@@ -2660,46 +2660,46 @@ class V8IntegrationTest {
         assertEquals(1, logs.size)
         assertTrue(logs.any { it.action == "ایجاد طرف حساب" && it.entityId == customerId })
 
-        repository.saveCustomer(repository.getCustomerByIdDirect(customerId)!!.copy(name = "طرف حساب ویرایش‌شده"))
+        repository.saveCustomer(db.customerDao().getCustomerByIdDirect(customerId)!!.copy(name = "طرف حساب ویرایش‌شده"))
         logs = db.auditLogDao().getAllDirect()
         assertEquals(2, logs.size)
         assertTrue(logs.any { it.action == "ویرایش طرف حساب" && it.entityId == customerId })
 
-        repository.deleteCustomer(repository.getCustomerByIdDirect(customerId)!!)
+        repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(customerId)!!)
         logs = db.auditLogDao().getAllDirect()
         assertEquals(3, logs.size)
         assertTrue(logs.any { it.action == "حذف طرف حساب" && it.entityId == customerId })
-        assertNull(repository.getCustomerByIdDirect(customerId))
+        assertNull(db.customerDao().getCustomerByIdDirect(customerId))
 
         val protectedCustomerId = repository.saveCustomer(Customer(name = "طرف حساب دارای مانده", currentBalance = 1L))
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.deleteCustomer(repository.getCustomerByIdDirect(protectedCustomerId)!!) }
+            runBlocking { repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(protectedCustomerId)!!) }
         }
         assertEquals("حذف نامعتبر طرف حساب نباید سابقه حذف بسازد", 4, db.auditLogDao().getAllDirect().size)
-        assertNotNull(repository.getCustomerByIdDirect(protectedCustomerId))
+        assertNotNull(db.customerDao().getCustomerByIdDirect(protectedCustomerId))
 
         val productId = repository.saveProduct(Product(name = "کالای ممیزی", currentStock = 0.0))
         logs = db.auditLogDao().getAllDirect()
         assertEquals(5, logs.size)
         assertTrue(logs.any { it.action == "ایجاد کالا" && it.entityId == productId })
 
-        repository.saveProduct(repository.getProductByIdDirect(productId)!!.copy(name = "کالای ویرایش‌شده"))
+        repository.saveProduct(db.productDao().getProductByIdDirect(productId)!!.copy(name = "کالای ویرایش‌شده"))
         logs = db.auditLogDao().getAllDirect()
         assertEquals(6, logs.size)
         assertTrue(logs.any { it.action == "ویرایش کالا" && it.entityId == productId })
 
-        repository.deleteProduct(repository.getProductByIdDirect(productId)!!)
+        repository.deleteProduct(db.productDao().getProductByIdDirect(productId)!!)
         logs = db.auditLogDao().getAllDirect()
         assertEquals(7, logs.size)
         assertTrue(logs.any { it.action == "حذف کالا" && it.entityId == productId })
-        assertNull(repository.getProductByIdDirect(productId))
+        assertNull(db.productDao().getProductByIdDirect(productId))
 
         val stockedProductId = repository.saveProduct(Product(name = "کالای دارای موجودی", currentStock = 2.0))
         assertThrows(IllegalArgumentException::class.java) {
-            runBlocking { repository.deleteProduct(repository.getProductByIdDirect(stockedProductId)!!) }
+            runBlocking { repository.deleteProduct(db.productDao().getProductByIdDirect(stockedProductId)!!) }
         }
         assertEquals("حذف کالای دارای موجودی نباید سابقه حذف بسازد", 8, db.auditLogDao().getAllDirect().size)
-        assertNotNull(repository.getProductByIdDirect(stockedProductId))
+        assertNotNull(db.productDao().getProductByIdDirect(stockedProductId))
 
         val noteId = repository.saveNote(
             Note(title = "یادداشت ممیزی", content = "متن", dateShamsi = "1405/10/20")
@@ -2708,7 +2708,7 @@ class V8IntegrationTest {
         assertEquals(9, logs.size)
         assertTrue(logs.any { it.action == "ایجاد یادداشت" && it.entityId == noteId })
 
-        repository.saveNote(repository.getNoteByIdDirect(noteId)!!.copy(title = "یادداشت ویرایش‌شده"))
+        repository.saveNote(db.noteDao().getNoteByIdDirect(noteId)!!.copy(title = "یادداشت ویرایش‌شده"))
         logs = db.auditLogDao().getAllDirect()
         assertEquals(10, logs.size)
         assertTrue(logs.any { it.action == "ویرایش یادداشت" && it.entityId == noteId })
@@ -2733,11 +2733,11 @@ class V8IntegrationTest {
         }
         assertEquals("ذخیره نامعتبر یادداشت نباید سابقه ناقص بسازد", 13, db.auditLogDao().getAllDirect().size)
 
-        repository.deleteNote(repository.getNoteByIdDirect(noteId)!!)
+        repository.deleteNote(db.noteDao().getNoteByIdDirect(noteId)!!)
         logs = db.auditLogDao().getAllDirect()
         assertEquals(14, logs.size)
         assertTrue(logs.any { it.action == "حذف یادداشت" && it.entityId == noteId })
-        assertNull(repository.getNoteByIdDirect(noteId))
+        assertNull(db.noteDao().getNoteByIdDirect(noteId))
         repository.deleteNote(Note(id = noteId, title = "حذف تکراری", content = "", dateShamsi = ""))
         assertEquals("حذف دوباره یادداشت حذف‌شده نباید سابقه بسازد", 14, db.auditLogDao().getAllDirect().size)
     }
