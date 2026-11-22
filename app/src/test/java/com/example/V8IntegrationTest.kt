@@ -3452,4 +3452,75 @@ class V8IntegrationTest {
         )
     }
 
+
+
+    @Test
+    fun test_deleting_pending_payable_cheque_from_purchase_invoice_restores_supplier_balance_and_cheque_book_leaf() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب دسته‌چک خرید", type = "بانک", currentBalance = 900_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده حذف چک", type = "تأمین‌کننده")
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک آزمایش",
+                seriesNumber = "DELETE-PAYABLE-BOOK-01",
+                startNumber = 9101L,
+                endNumber = 9110L,
+                totalLeaves = 10
+            )
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "DELETE-PAYABLE-INVOICE-CHEQUE-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده حذف چک",
+                dateShamsi = "1405/09/09",
+                finalTotal = 300_000L,
+                paidAmount = 100_000L,
+                remainingBalance = 200_000L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100_000L,
+                    trackingNumber = "9101",
+                    notes = "سررسید: 1405/10/20 | دسته‌چک: $bookId",
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val cheque = db.chequeDao().getChequeByIdDirect(payment.chequeId!!)!!
+        assertEquals(ChequeType.PAYABLE, cheque.type)
+        assertEquals(ChequeStatus.PENDING, cheque.status)
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-200_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+
+        repository.deleteCheque(cheque)
+
+        val updatedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertNull(db.chequeDao().getChequeByIdDirect(cheque.id))
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+        assertEquals(0L, updatedInvoice.paidAmount)
+        assertEquals(300_000L, updatedInvoice.remainingBalance)
+        assertEquals(
+            -300_000L,
+            db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance
+        )
+        assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(0, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertTrue(
+            db.transactionDao().getTransactionsForInvoiceDirect("DELETE-PAYABLE-INVOICE-CHEQUE-01").isEmpty()
+        )
+    }
+
 }
