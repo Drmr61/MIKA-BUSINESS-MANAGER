@@ -2608,4 +2608,42 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_account_and_settings_audit_events_are_atomic_and_not_duplicated_45(): Unit = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب تاریخچه", type = "بانک")
+        )
+        var logs = db.auditLogDao().getAllDirect()
+        assertEquals("ثبت حساب باید دقیقاً یک سابقه بسازد", 1, logs.size)
+        assertTrue(logs.any { it.action == "ایجاد حساب" && it.entityId == accountId })
+
+        val saved = repository.getAccountByIdDirect(accountId)!!
+        repository.saveAccount(saved.copy(title = "حساب ویرایش‌شده"))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(2, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش حساب" && it.entityId == accountId })
+
+        repository.setAccountActiveStatus(accountId, false)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(3, logs.size)
+        assertTrue(logs.any { it.action == "غیرفعال‌سازی حساب" && it.entityId == accountId })
+
+        repository.setAccountActiveStatus(accountId, false)
+        assertEquals("تکرار وضعیت یکسان نباید سابقه تکراری بسازد", 3, db.auditLogDao().getAllDirect().size)
+
+        repository.setAccountActiveStatus(accountId, true)
+        assertEquals(4, db.auditLogDao().getAllDirect().size)
+        repository.deleteAccount(repository.getAccountByIdDirect(accountId)!!)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(5, logs.size)
+        assertTrue(logs.any { it.action == "حذف حساب" && it.entityId == accountId })
+
+        repository.updateSettings(BusinessSettings())
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(6, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش تنظیمات" })
+    }
+
+
 }
