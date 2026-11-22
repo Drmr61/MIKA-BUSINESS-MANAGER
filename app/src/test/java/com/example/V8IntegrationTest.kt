@@ -3042,4 +3042,33 @@ class V8IntegrationTest {
         assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
     }
 
+
+    @Test
+    fun test_bank_account_cannot_be_deleted_while_a_cheque_book_references_it() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب متصل به دسته‌چک", type = "بانک", currentBalance = 0L)
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = accountId,
+                bankTitle = "بانک آزمایشی",
+                seriesNumber = "LINKED-ACCOUNT-BOOK-01",
+                startNumber = 7001L,
+                endNumber = 7010L,
+                totalLeaves = 10
+            )
+        )
+
+        val account = repository.getAccountByIdDirect(accountId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteAccount(account) }
+        }
+        assertNotNull(repository.getAccountByIdDirect(accountId))
+        assertEquals(accountId, repository.getChequeBookById(bookId)!!.bankAccountId)
+
+        repository.deleteChequeBook(repository.getChequeBookById(bookId)!!)
+        repository.deleteAccount(repository.getAccountByIdDirect(accountId)!!)
+        assertNull(repository.getAccountByIdDirect(accountId))
+    }
+
 }
