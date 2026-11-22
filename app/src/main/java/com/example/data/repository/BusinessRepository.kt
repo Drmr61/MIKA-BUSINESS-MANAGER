@@ -1334,8 +1334,16 @@ class BusinessRepository(private val database: AppDatabase) {
         type: String, // ورود_دستی, خروج_دستی, ضایعات, اصلاح_موجودی
         reason: String
     ) = database.withTransaction {
+        require(quantityDelta.isFinite() && quantityDelta != 0.0) {
+            "مقدار اصلاح موجودی باید عددی معتبر و غیرصفر باشد."
+        }
+        require(type in setOf("ورود_دستی", "خروج_دستی", "ضایعات")) {
+            "نوع عملیات انبار معتبر نیست."
+        }
         val product = productDao.getProductByIdDirect(productId) ?: return@withTransaction
+        require(product.currentStock.isFinite()) { "موجودی فعلی کالا معتبر نیست." }
         val newStock = product.currentStock + quantityDelta
+        require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
         productDao.updateStock(productId, newStock)
 
         stockDao.insertMovement(
