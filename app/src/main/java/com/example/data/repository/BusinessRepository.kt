@@ -61,13 +61,23 @@ class BusinessRepository(private val database: AppDatabase) {
     fun getMovementsForProduct(productId: Long): Flow<List<StockMovement>> = stockDao.getMovementsForProduct(productId)
 
     // --- Customers ---
-    suspend fun saveCustomer(customer: Customer): Long {
-        return if (customer.id == 0L) {
+    suspend fun saveCustomer(customer: Customer): Long = database.withTransaction {
+        val isNew = customer.id == 0L
+        val savedId = if (isNew) {
             customerDao.insertCustomer(customer)
         } else {
+            val current = customerDao.getCustomerByIdDirect(customer.id)
+                ?: throw IllegalArgumentException("طرف حساب موردنظر یافت نشد.")
             customerDao.updateCustomer(customer)
-            customer.id
+            current.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ایجاد طرف حساب" else "ویرایش طرف حساب",
+            entityType = "طرف حساب",
+            entityId = savedId,
+            description = "اطلاعات طرف حساب ${customer.name} ذخیره شد"
+        )
+        savedId
     }
 
     suspend fun deleteCustomer(customer: Customer) = database.withTransaction {
@@ -82,17 +92,33 @@ class BusinessRepository(private val database: AppDatabase) {
         require(!hasInvoices && !hasTransactions && !hasCheques) {
             "این طرف حساب سابقه فاکتور، تراکنش یا چک دارد؛ برای حفظ سوابق مالی، حذف آن مجاز نیست."
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف طرف حساب",
+            entityType = "طرف حساب",
+            entityId = current.id,
+            description = "طرف حساب ${current.name} حذف شد"
+        )
         customerDao.deleteCustomer(current)
     }
 
     // --- Products ---
-    suspend fun saveProduct(product: Product): Long {
-        return if (product.id == 0L) {
+    suspend fun saveProduct(product: Product): Long = database.withTransaction {
+        val isNew = product.id == 0L
+        val savedId = if (isNew) {
             productDao.insertProduct(product)
         } else {
+            val current = productDao.getProductByIdDirect(product.id)
+                ?: throw IllegalArgumentException("کالای موردنظر یافت نشد.")
             productDao.updateProduct(product)
-            product.id
+            current.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ایجاد کالا" else "ویرایش کالا",
+            entityType = "کالا",
+            entityId = savedId,
+            description = "اطلاعات کالا ${product.name} ذخیره شد"
+        )
+        savedId
     }
 
     suspend fun deleteProduct(product: Product) = database.withTransaction {
@@ -106,6 +132,12 @@ class BusinessRepository(private val database: AppDatabase) {
         require(!hasInvoiceHistory && !hasStockHistory) {
             "این کالا سابقه فاکتور یا گردش انبار دارد؛ برای حفظ سوابق، حذف آن مجاز نیست."
         }
+        insertAuditInCurrentTransaction(
+            action = "حذف کالا",
+            entityType = "کالا",
+            entityId = current.id,
+            description = "کالا ${current.name} حذف شد"
+        )
         productDao.deleteProduct(current)
     }
 
@@ -2062,7 +2094,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- Notes Operations ---
-    suspend fun saveNote(note: Note): Long {
+    suspend fun saveNote(note: Note): Long = database.withTransaction {
         require(note.title.isNotBlank()) { "عنوان یادداشت نمی‌تواند خالی باشد." }
         val validatedNote = note.copy(
             dateShamsi = note.dateShamsi.takeIf { it.isNotBlank() }
@@ -2070,24 +2102,59 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = note.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
-        return if (validatedNote.id == 0L) {
+        val isNew = validatedNote.id == 0L
+        val savedId = if (isNew) {
             noteDao.insertNote(validatedNote)
         } else {
+            val current = noteDao.getNoteByIdDirect(validatedNote.id)
+                ?: throw IllegalArgumentException("یادداشت موردنظر یافت نشد.")
             noteDao.updateNote(validatedNote)
-            validatedNote.id
+            current.id
         }
+        insertAuditInCurrentTransaction(
+            action = if (isNew) "ایجاد یادداشت" else "ویرایش یادداشت",
+            entityType = "یادداشت",
+            entityId = savedId,
+            description = if (validatedNote.isPrivateReminder) "یادداشت خصوصی ذخیره شد" else "یادداشت ${validatedNote.title} ذخیره شد",
+            dateShamsi = validatedNote.dateShamsi.takeIf { it.isNotBlank() } ?: PersianDateHelper.getTodayPersianString()
+        )
+        savedId
     }
 
-    suspend fun deleteNote(note: Note) {
-        noteDao.deleteNote(note)
+    suspend fun deleteNote(note: Note) = database.withTransaction {
+        val current = noteDao.getNoteByIdDirect(note.id)
+            ?: return@withTransaction
+        insertAuditInCurrentTransaction(
+            action = "حذف یادداشت",
+            entityType = "یادداشت",
+            entityId = current.id,
+            description = if (current.isPrivateReminder) "یادداشت خصوصی حذف شد" else "یادداشت ${current.title} حذف شد"
+        )
+        noteDao.deleteNote(current)
     }
 
-    suspend fun setNoteStatus(noteId: Long, isDone: Boolean) {
+    suspend fun setNoteStatus(noteId: Long, isDone: Boolean) = database.withTransaction {
+        val current = noteDao.getNoteByIdDirect(noteId) ?: return@withTransaction
+        if (current.isDone == isDone) return@withTransaction
         noteDao.setNoteStatus(noteId, isDone)
+        insertAuditInCurrentTransaction(
+            action = if (isDone) "تکمیل یادداشت" else "بازگشایی یادداشت",
+            entityType = "یادداشت",
+            entityId = noteId,
+            description = "وضعیت یادداشت تغییر کرد"
+        )
     }
 
-    suspend fun setNotePinned(noteId: Long, isPinned: Boolean) {
+    suspend fun setNotePinned(noteId: Long, isPinned: Boolean) = database.withTransaction {
+        val current = noteDao.getNoteByIdDirect(noteId) ?: return@withTransaction
+        if (current.isPinned == isPinned) return@withTransaction
         noteDao.setNotePinned(noteId, isPinned)
+        insertAuditInCurrentTransaction(
+            action = if (isPinned) "سنجاق یادداشت" else "برداشتن سنجاق یادداشت",
+            entityType = "یادداشت",
+            entityId = noteId,
+            description = "وضعیت سنجاق یادداشت تغییر کرد"
+        )
     }
 
     fun searchNotes(query: String): Flow<List<Note>> = noteDao.searchNotes(query)
