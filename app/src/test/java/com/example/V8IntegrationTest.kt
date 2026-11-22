@@ -2999,4 +2999,47 @@ class V8IntegrationTest {
         assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
     }
 
+
+    @Test
+    fun test_cancelling_invoice_voids_pending_cheque_without_orphaning_payment_history() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری چک ابطال", type = "مشتری")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CANCEL-CHEQUE-HISTORY-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چک ابطال",
+                dateShamsi = "1405/09/10",
+                finalTotal = 500_000L,
+                paidAmount = 500_000L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 500_000L,
+                    trackingNumber = "CANCEL-CHEQUE-001",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+        val paymentBefore = db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).single()
+        val chequeBefore = db.chequeDao().getChequesForInvoiceDirect("CANCEL-CHEQUE-HISTORY-01").single()
+        assertEquals(chequeBefore.id, paymentBefore.chequeId)
+        assertEquals(ChequeStatus.PENDING, chequeBefore.status)
+
+        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+
+        val retainedPayment = db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).single()
+        val retainedCheque = db.chequeDao().getChequeByIdDirect(chequeBefore.id)!!
+        assertEquals(chequeBefore.id, retainedPayment.chequeId)
+        assertEquals(ChequeStatus.VOIDED, retainedCheque.status)
+        assertTrue(retainedCheque.notes.contains("ابطال فاکتور"))
+        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+    }
+
 }
