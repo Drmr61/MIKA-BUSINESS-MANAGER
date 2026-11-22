@@ -3597,10 +3597,9 @@ class V8IntegrationTest {
         assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
         assertEquals(750_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(-250_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
-        assertEquals(
-            1,
+        assertTrue(
             db.transactionDao()
-                .getTransactionsForInvoiceDirect("EDIT-PAYABLE-INVOICE-CHEQUE-01").size
+                .getTransactionsForInvoiceDirect("EDIT-PAYABLE-INVOICE-CHEQUE-01").isEmpty()
         )
     }
 
