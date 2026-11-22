@@ -773,6 +773,21 @@ class BusinessRepository(private val database: AppDatabase) {
                 // Keep untouched cleared cheque and its bank transaction across invoice edit.
                 continue
             }
+            if (isCancel && ch.status == ChequeStatus.PENDING) {
+                // Keep a pending cheque linked to the retained invoice-payment row.
+                // A void cheque remains part of the cheque history and its leaf stays consumed.
+                val updatedNotes = listOf(ch.notes, "ابطال به‌دلیل ابطال فاکتور ${invoice.invoiceNumber}")
+                    .filter { it.isNotBlank() }
+                    .joinToString(" | ")
+                chequeDao.updateCheque(ch.copy(status = ChequeStatus.VOIDED, notes = updatedNotes))
+                insertAuditInCurrentTransaction(
+                    action = "ابطال چک",
+                    entityType = "چک",
+                    entityId = ch.id,
+                    description = "چک شماره ${ch.chequeNumber} به‌دلیل ابطال فاکتور ${invoice.invoiceNumber} باطل شد"
+                )
+                continue
+            }
             if (ch.status == ChequeStatus.CLEARED && ch.depositedBankAccountId != null) {
                 val reverseDelta = if (ch.type == ChequeType.RECEIVABLE) -ch.amount else ch.amount
                 accountAndSettingsDao.adjustAccountBalance(ch.depositedBankAccountId, reverseDelta)
@@ -789,6 +804,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val chequeNumbersToKeep = cheques
             .filter {
                 it.status in listOf(ChequeStatus.BOUNCED, ChequeStatus.REFUNDED, ChequeStatus.VOIDED) ||
+                    (isCancel && it.status == ChequeStatus.PENDING) ||
                     (!isCancel && it.status == ChequeStatus.CLEARED && it.id in preservedChequeIds)
             }
             .map { it.chequeNumber }
