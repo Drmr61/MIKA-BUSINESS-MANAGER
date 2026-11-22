@@ -670,7 +670,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
         assertEquals("آقای تهرانی", restoredCheque.transferredToName)
         assertEquals("1405/09/02", restoredCheque.transferredDateShamsi)
-        assertEquals("Cheque creation, transfer, and the explicit test log must all survive backup restore", 3, restoredDb.auditLogDao().getAllDirect().size)
+        assertEquals("Loan, installment, cheque creation, transfer, and explicit test logs must all survive backup restore", 5, restoredDb.auditLogDao().getAllDirect().size)
 
         // Restore legacy v1 backup missing notes/loans/installments/audit_logs/transferred* fields
         val legacyJson = """
@@ -2548,5 +2548,64 @@ class V8IntegrationTest {
         assertEquals(3, afterTransaction.size)
         assertTrue(afterTransaction.any { it.action == "ثبت تراکنش" && it.description.contains("1250") })
     }
+
+
+    @Test
+    fun test_loan_and_installment_audit_events_are_atomic_and_not_duplicated_44(): Unit = runBlocking {
+        val loanId = repository.saveLoan(
+            Loan(loanName = "وام تاریخچه", bankName = "بانک آزمون", totalAmount = 3_000_000L)
+        )
+        var logs = db.auditLogDao().getAllDirect()
+        assertEquals(1, logs.size)
+        assertEquals("ثبت وام", logs.single().action)
+
+        val loan = db.loanDao().getAllLoansDirect().single()
+        repository.saveLoan(loan.copy(loanName = "وام ویرایش‌شده"))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(2, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش وام" && it.entityId == loanId })
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addLoanInstallment(
+                    LoanInstallment(loanId = loanId, dueDateShamsi = "1405/10/31", amount = 300_000L)
+                )
+            }
+        }
+        assertEquals("تاریخ نامعتبر نباید سابقه ناقص بسازد", 2, db.auditLogDao().getAllDirect().size)
+
+        val installmentId = repository.addLoanInstallment(
+            LoanInstallment(loanId = loanId, dueDateShamsi = "1405/10/20", amount = 300_000L)
+        )
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(3, logs.size)
+        assertTrue(logs.any { it.action == "ثبت قسط" && it.entityId == installmentId })
+
+        val installment = db.loanDao().getAllInstallmentsDirect().single()
+        repository.updateLoanInstallment(installment.copy(amount = 350_000L, dueDateShamsi = "1405/10/21"))
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(4, logs.size)
+        assertTrue(logs.any { it.action == "ویرایش قسط" && it.entityId == installmentId })
+
+        val updated = db.loanDao().getAllInstallmentsDirect().single()
+        repository.setLoanInstallmentPaid(updated, true)
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(5, logs.size)
+        assertTrue(logs.any { it.action == "پرداخت قسط" && it.entityId == installmentId })
+
+        repository.setLoanInstallmentPaid(updated, true)
+        assertEquals("تکرار همان وضعیت نباید سابقه تکراری بسازد", 5, db.auditLogDao().getAllDirect().size)
+
+        repository.setLoanInstallmentPaid(updated, false)
+        assertEquals(6, db.auditLogDao().getAllDirect().size)
+        repository.deleteLoanInstallment(installmentId)
+        assertEquals(7, db.auditLogDao().getAllDirect().size)
+        repository.deleteLoan(db.loanDao().getAllLoansDirect().single())
+        logs = db.auditLogDao().getAllDirect()
+        assertEquals(8, logs.size)
+        assertTrue(logs.any { it.action == "حذف قسط" && it.entityId == installmentId })
+        assertTrue(logs.any { it.action == "حذف وام" && it.entityId == loanId })
+    }
+
 
 }
