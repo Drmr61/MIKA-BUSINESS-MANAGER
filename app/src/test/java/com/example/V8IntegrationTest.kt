@@ -2000,6 +2000,41 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_rejects_loan_installment_id_collision_when_amount_differs() = runBlocking {
+        val loanId = repository.saveLoan(
+            Loan(loanName = "وام بازیابی", bankName = "بانک آزمون", totalAmount = 5_000L)
+        )
+        val installmentId = repository.addLoanInstallment(
+            LoanInstallment(loanId = loanId, dueDateShamsi = "1405/10/20", amount = 1_000L)
+        )
+        val existing = db.loanDao().getAllInstallmentsDirect().single()
+        val conflictingBackup = JSONObject()
+            .put(
+                "loans",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", loanId)
+                        .put("loanName", "وام بازیابی")
+                        .put("bankName", "بانک آزمون")
+                        .put("totalAmount", 5_000L)
+                )
+            )
+            .put(
+                "loan_installments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", installmentId)
+                        .put("loanId", loanId)
+                        .put("dueDateShamsi", existing.dueDateShamsi)
+                        .put("amount", 2_000L)
+                )
+            )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        assertEquals(1_000L, db.loanDao().getAllInstallmentsDirect().single().amount)
+    }
+
+    @Test
     fun test_cancelling_invoice_with_cleared_cheque_is_blocked_and_history_preserved() = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمون ابطال", type = "بانک", currentBalance = 1_000_000L)
