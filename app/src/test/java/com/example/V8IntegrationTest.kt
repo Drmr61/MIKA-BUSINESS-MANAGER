@@ -1398,6 +1398,67 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_deleting_invoice_payment_with_transferred_received_cheque_preserves_all_history() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده حفاظت چک", type = "تأمین‌کننده")
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RCV-DELETE-GUARD-01",
+                amount = 420_000L,
+                bankName = "بانک صادرکننده",
+                drawerName = "مشتری واگذارکننده",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PUR-RCV-DELETE-GUARD-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده حفاظت چک",
+                dateShamsi = "1405/09/03",
+                finalTotal = 420_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.RECEIVED_CHEQUE,
+                    amount = 420_000L,
+                    chequeId = chequeId,
+                    trackingNumber = "RCV-DELETE-GUARD-01"
+                )
+            )
+        )
+
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val chequeBefore = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        val customerBalanceBefore = db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance
+        val transactionBefore = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-RCV-DELETE-GUARD-01").single()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(payment) }
+        }
+
+        assertEquals(
+            ChequeStatus.TRANSFERRED,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertEquals(chequeBefore.transferredToName, db.chequeDao().getChequeByIdDirect(chequeId)!!.transferredToName)
+        assertEquals(payment.id, repository.getPaymentsForInvoiceDirect(invoiceId).single().id)
+        assertEquals(
+            transactionBefore.id,
+            db.transactionDao().getTransactionsForInvoiceDirect("PUR-RCV-DELETE-GUARD-01").single().id
+        )
+        assertEquals(customerBalanceBefore, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(420_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+    }
+
+
+    @Test
     fun test_received_cheque_cannot_be_spent_twice_or_for_more_than_its_amount_26(): Unit = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده", type = "تأمین‌کننده"))
         val chequeId = repository.saveCheque(
