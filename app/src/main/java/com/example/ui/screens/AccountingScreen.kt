@@ -725,7 +725,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(statementTransactions) { tx ->
-                                TransactionItemCard(tx = tx, currency = currency, accountId = account.id)
+                                TransactionItemCard(tx = tx, currency = currency, accountId = account.id, accountTitle = account.title)
                             }
                         }
                     }
@@ -1528,7 +1528,12 @@ fun ChequeBookCard(
 }
 
 @Composable
-fun TransactionItemCard(tx: FinancialTransaction, currency: String, accountId: Long? = null) {
+fun TransactionItemCard(
+    tx: FinancialTransaction,
+    currency: String,
+    accountId: Long? = null,
+    accountTitle: String? = null
+) {
     val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده", "پرداخت_به_مشتری", "برگشت_وصول_چک")
     val isIncome = tx.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک")
     val isTransfer = tx.type == "انتقال_حساب"
@@ -1568,7 +1573,14 @@ fun TransactionItemCard(tx: FinancialTransaction, currency: String, accountId: L
                 Spacer(modifier = Modifier.height(2.dp))
                 val subtitle = buildString {
                     append(PersianDateHelper.toPersianDigits(tx.dateShamsi))
-                    if (tx.bankAccountName.isNotBlank()) append(" • حساب: ${tx.bankAccountName}")
+                    if (tx.bankAccountName.isNotBlank()) {
+                        val displayedAccount = if (isTransfer && transferDirection > 0) {
+                            accountTitle ?: "مقصد"
+                        } else {
+                            tx.bankAccountName
+                        }
+                        append(" • حساب: $displayedAccount")
+                    }
                     if (tx.description.isNotBlank()) append(" • ${tx.description}")
                 }
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
