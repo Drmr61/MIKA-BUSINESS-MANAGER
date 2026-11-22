@@ -594,9 +594,19 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
             old.seriesNumber != incoming.optString("seriesNumber") ||
                 old.bankTitle != incoming.optString("bankTitle") ||
-                old.startNumber != incoming.optLong("startNumber", 1L)
+                old.bankAccountId != incomingBankAccountId ||
+                old.startNumber != incoming.optLong("startNumber", old.startNumber) ||
+                old.endNumber != incoming.optLong("endNumber", old.endNumber) ||
+                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves)
         }
         @Suppress("UNCHECKED_CAST")
         check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
