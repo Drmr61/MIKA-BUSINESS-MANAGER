@@ -1762,13 +1762,17 @@ class BusinessRepository(private val database: AppDatabase) {
         if (payment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
             val linkedCheque = payment.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
                 ?: invoice?.let { inv ->
-                    chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
+                    val matchingCheques = chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
                         // Match every status before validating it below. Filtering to PENDING
                         // here would hide a cleared/transferred legacy cheque when chequeId is null,
                         // allowing its invoice payment row to be deleted and orphaning history.
                         it.amount == payment.amount &&
                         (it.chequeNumber == payment.trackingNumber || payment.trackingNumber.isBlank())
-                    }.singleOrNull()
+                    }
+                    require(matchingCheques.size <= 1) {
+                        "چند چک با مشخصات این پرداخت مطابقت دارند؛ برای جلوگیری از حذف سابقه اشتباه، ابتدا ارتباط چک را مشخص کنید."
+                    }
+                    matchingCheques.singleOrNull()
                 }
             if (linkedCheque != null) {
                 require(linkedCheque.status == ChequeStatus.PENDING) {
