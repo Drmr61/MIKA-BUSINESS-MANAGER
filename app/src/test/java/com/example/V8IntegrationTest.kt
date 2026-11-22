@@ -670,7 +670,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
         assertEquals("آقای تهرانی", restoredCheque.transferredToName)
         assertEquals("1405/09/02", restoredCheque.transferredDateShamsi)
-        assertEquals("Loan, installment, cheque creation, transfer, and explicit test logs must all survive backup restore", 5, restoredDb.auditLogDao().getAllDirect().size)
+        assertEquals("Loan, installment, note, cheque creation, transfer, and explicit test logs must all survive backup restore", 6, restoredDb.auditLogDao().getAllDirect().size)
 
         // Restore legacy v1 backup missing notes/loans/installments/audit_logs/transferred* fields
         val legacyJson = """
@@ -2381,6 +2381,7 @@ class V8IntegrationTest {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون تاریخچه", currentStock = 4.0)
         )
+        val auditCountAfterProductCreation = db.auditLogDao().getAllDirect().size
 
         repository.recordManualStockAdjustment(
             productId = productId,
@@ -2392,10 +2393,10 @@ class V8IntegrationTest {
         val product = db.productDao().getProductByIdDirect(productId)!!
         assertEquals(3.0, product.currentStock, 0.001)
         val logs = db.auditLogDao().getAllDirect()
-        assertEquals(1, logs.size)
-        assertEquals("اصلاح موجودی", logs.single().action)
-        assertEquals(productId, logs.single().entityId)
-        assertTrue(logs.single().description.contains("مصرف آزمایشی"))
+        assertEquals(auditCountAfterProductCreation + 1, logs.size)
+        val adjustmentLog = logs.single { it.action == "اصلاح موجودی" }
+        assertEquals(productId, adjustmentLog.entityId)
+        assertTrue(adjustmentLog.description.contains("مصرف آزمایشی"))
 
         repository.recordManualStockAdjustment(
             productId = Long.MAX_VALUE,
@@ -2403,7 +2404,11 @@ class V8IntegrationTest {
             type = "ورود_دستی",
             reason = "کالای ناموجود"
         )
-        assertEquals("عملیات نامعتبر نباید سابقه ایجاد کند", 1, db.auditLogDao().getAllDirect().size)
+        assertEquals(
+            "عملیات نامعتبر نباید سابقه ایجاد کند",
+            auditCountAfterProductCreation + 1,
+            db.auditLogDao().getAllDirect().size
+        )
     }
 
     @Test
