@@ -3154,6 +3154,23 @@ class V8IntegrationTest {
             }
         }
         assertEquals(firstAccountId, repository.getChequeBookById(bookId)!!.bankAccountId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveChequeBook(book.copy(seriesNumber = "CHANGED-SERIES"))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveChequeBook(book.copy(endNumber = 8120L, totalLeaves = 20))
+            }
+        }
+        val unchangedBook = repository.getChequeBookById(bookId)!!
+        assertEquals("ACCOUNT-LINK-LOCK-01", unchangedBook.seriesNumber)
+        assertEquals(8101L, unchangedBook.startNumber)
+        assertEquals(8110L, unchangedBook.endNumber)
+        assertEquals(10, unchangedBook.totalLeaves)
+        assertEquals(1, unchangedBook.usedLeaves)
     }
 
 }
