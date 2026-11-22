@@ -2382,6 +2382,34 @@ class V8IntegrationTest {
             Product(name = "کالای آزمون تاریخچه", currentStock = 4.0)
         )
         val auditCountAfterProductCreation = db.auditLogDao().getAllDirect().size
+        val initialMovementCount = db.stockDao().getAllMovementsDirect().size
+
+        // Invalid manual adjustments must not alter stock, movement history, or audit history.
+        for (invalidDelta in listOf(0.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordManualStockAdjustment(
+                        productId = productId,
+                        quantityDelta = invalidDelta,
+                        type = "ورود_دستی",
+                        reason = "ورودی نامعتبر"
+                    )
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = productId,
+                    quantityDelta = 1.0,
+                    type = "نوع_نامعتبر",
+                    reason = "آزمون"
+                )
+            }
+        }
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(initialMovementCount, db.stockDao().getAllMovementsDirect().size)
+        assertEquals(auditCountAfterProductCreation, db.auditLogDao().getAllDirect().size)
 
         repository.recordManualStockAdjustment(
             productId = productId,
