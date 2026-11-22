@@ -474,6 +474,97 @@ object BackupHelper {
                 .mapTo(HashSet()) { it.id }
         )
 
+        // Nullable logical references are validated too when present. These relations
+        // are intentionally not Room foreign keys for legacy compatibility, so preflight
+        // validation prevents dangling cheque/account/customer links without changing schema.
+        fun validateOptionalParentReferences(
+            childKey: String,
+            parentKey: String,
+            foreignKey: String,
+            existingParentIds: Set<Long>
+        ) {
+            if (!root.has(childKey)) return
+            val children = root.optJSONArray(childKey)
+                ?: throw IllegalArgumentException("بازیابی متوقف شد: ساختار بخش «$childKey» معتبر نیست.")
+            val availableParentIds = existingParentIds.toMutableSet()
+            if (root.has(parentKey)) {
+                val parents = root.optJSONArray(parentKey)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: ساختار بخش «$parentKey» معتبر نیست.")
+                for (index in 0 until parents.length()) {
+                    val parent = parents.optJSONObject(index)
+                        ?: throw IllegalArgumentException("بازیابی متوقف شد: یک رکورد در بخش «$parentKey» معتبر نیست.")
+                    val parentId = parent.optLong("id", 0L)
+                    if (parentId > 0L) availableParentIds.add(parentId)
+                }
+            }
+            for (index in 0 until children.length()) {
+                val child = children.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: یک رکورد در بخش «$childKey» معتبر نیست.")
+                if (!child.has(foreignKey) || child.isNull(foreignKey)) continue
+                val parentId = child.optLong(foreignKey, 0L)
+                if (parentId <= 0L) continue // null/zero is a supported legacy optional reference
+                require(parentId in availableParentIds) {
+                    "بازیابی متوقف شد: پیوند «$foreignKey» در بخش «$childKey» به رکورد معتبری در «$parentKey» اشاره نمی‌کند. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "cheque_books", "accounts", "bankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "cheques", "customers", "customerId",
+            (currentData["customers"] as? List<Customer> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "cheques", "invoices", "invoiceId",
+            (currentData["invoices"] as? List<Invoice> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "cheques", "accounts", "depositedBankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "cheques", "cheque_books", "chequeBookId",
+            (currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "payments", "accounts", "bankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "payments", "cheques", "chequeId",
+            (currentData["cheques"] as? List<Cheque> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "transactions", "customers", "customerId",
+            (currentData["customers"] as? List<Customer> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "transactions", "accounts", "bankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "transactions", "accounts", "toBankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "transactions", "payments", "invoicePaymentId",
+            (currentData["payments"] as? List<InvoicePayment> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
