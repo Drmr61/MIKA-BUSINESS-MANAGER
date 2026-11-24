@@ -2466,6 +2466,65 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_room_migration_8_to_9_adds_invoice_payment_identity_without_losing_transactions(): Unit {
+        val dbName = "migration_test_v8_v9.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(8) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE IF NOT EXISTS `financial_transactions` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `type` TEXT NOT NULL,
+                                `amount` INTEGER NOT NULL,
+                                `bankAccountId` INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL("INSERT INTO financial_transactions (id, type, amount, bankAccountId) VALUES (1, 'دریافت_از_مشتری', 450, 12)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_8_9.migrate(sqliteDb)
+
+            val columns = mutableSetOf<String>()
+            sqliteDb.query("PRAGMA table_info(`financial_transactions`)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) columns.add(cursor.getString(nameIndex))
+            }
+            assertTrue(columns.contains("invoicePaymentId"))
+
+            sqliteDb.query("SELECT id, type, amount, bankAccountId, invoicePaymentId FROM financial_transactions WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(1L, cursor.getLong(0))
+                assertEquals("دریافت_از_مشتری", cursor.getString(1))
+                assertEquals(450L, cursor.getLong(2))
+                assertEquals(12L, cursor.getLong(3))
+                assertTrue(cursor.isNull(4))
+            }
+
+            sqliteDb.query("PRAGMA index_list(`financial_transactions`)").use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) == "index_financial_transactions_invoicePaymentId") found = true
+                }
+                assertTrue(found)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+
+    @Test
     fun test_room_migration_9_to_10_adds_transfer_destination_without_losing_transactions_40(): Unit {
         val dbName = "migration_test_v9_v10.db"
         context.deleteDatabase(dbName)
