@@ -299,7 +299,7 @@ class BusinessRepository(private val database: AppDatabase) {
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
 
             if (existingInvoice.status == "قطعی") {
-                val existingCheques = chequeDao.getChequesForInvoiceDirect(existingInvoice.invoiceNumber)
+                val existingCheques = getChequesOwnedByInvoice(existingInvoice)
                 val existingClearedById = existingCheques
                     .filter { it.status == ChequeStatus.CLEARED }
                     .associateBy { it.id }
@@ -722,6 +722,25 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     // --- Reverse Finalized Invoice Effects (for Editing or Cancellation) ---
+    /**
+     * Resolve cheque ownership without rebinding a legacy dangling invoice ID by number.
+     * A non-null invoiceId is authoritative; invoiceNumber fallback is only for old rows
+     * that never stored an invoiceId.
+     */
+    private suspend fun getChequesOwnedByInvoice(invoice: Invoice): List<Cheque> {
+        val allCheques = chequeDao.getAllChequesDirect()
+        val idLinkedCheques = allCheques.filter { it.invoiceId == invoice.id }
+        require(idLinkedCheques.all {
+            it.invoiceNumber.isBlank() || it.invoiceNumber == invoice.invoiceNumber
+        }) {
+            "شناسه و شماره فاکتور یکی از چک‌های مرتبط با یکدیگر تطابق ندارند؛ عملیات متوقف شد."
+        }
+        val legacyNumberLinkedCheques = allCheques.filter {
+            it.invoiceId == null && it.invoiceNumber == invoice.invoiceNumber
+        }
+        return (idLinkedCheques + legacyNumberLinkedCheques).distinctBy { it.id }
+    }
+
     private suspend fun reverseFinalizedInvoiceEffects(
         invoice: Invoice,
         isCancel: Boolean = false,
@@ -733,7 +752,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "این فاکتور با چک دریافتیِ خرج‌شده تسویه شده است؛ برای حفظ زنجیره سوابق مالی، ویرایش یا ابطال آن مجاز نیست."
             )
         }
-        val cheques = chequeDao.getChequesForInvoiceDirect(invoice.invoiceNumber)
+        val cheques = getChequesOwnedByInvoice(invoice)
         if (isCancel && cheques.any { it.status == ChequeStatus.CLEARED }) {
             throw IllegalStateException(
                 "این فاکتور دارای چک وصول‌شده است؛ برای حفظ سابقه وصول و گردش بانکی، ابتدا وضعیت چک را از مسیر عملیات مالی تعیین تکلیف کنید. ابطال فاکتور انجام نشد."
@@ -1970,7 +1989,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (paymentToDelete.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
             val linkedCheque = paymentToDelete.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
                 ?: invoice?.let { inv ->
-                    val matchingCheques = chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
+                    val matchingCheques = getChequesOwnedByInvoice(inv).filter {
                         // Match every status before validating it below. Filtering to PENDING
                         // here would hide a cleared/transferred legacy cheque when chequeId is null,
                         // allowing its invoice payment row to be deleted and orphaning history.
