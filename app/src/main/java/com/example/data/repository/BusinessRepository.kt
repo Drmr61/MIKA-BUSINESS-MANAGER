@@ -130,8 +130,15 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = productDao.getProductByIdDirect(product.id)
                 ?: throw IllegalArgumentException("کالای موردنظر یافت نشد.")
-            require(current.isService || !product.isService || current.currentStock == 0.0) {
-                "برای تبدیل کالا به خدمت، ابتدا موجودی آن را از طریق عملیات انبار تعیین تکلیف کنید."
+            if (!current.isService && product.isService) {
+                require(current.currentStock == 0.0) {
+                    "برای تبدیل کالا به خدمت، ابتدا موجودی آن را از طریق عملیات انبار تعیین تکلیف کنید."
+                }
+                val hasInvoiceHistory = invoiceDao.getAllInvoiceItemsDirect().any { it.productId == current.id }
+                val hasStockHistory = stockDao.getAllMovementsDirect().any { it.productId == current.id }
+                require(!hasInvoiceHistory && !hasStockHistory) {
+                    "کالایی که سابقه فاکتور یا گردش انبار دارد، قابل تبدیل به خدمت نیست؛ برای حفظ سوابق آن را به‌صورت کالا نگه دارید."
+                }
             }
             // Stock is changed only through stock-adjustment or invoice workflows.
             // Ignore stale/edited stock values submitted by the product information form.
