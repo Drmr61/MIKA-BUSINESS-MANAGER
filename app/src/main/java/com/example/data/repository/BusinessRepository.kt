@@ -1131,11 +1131,8 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // If both legacy identifiers exist, they must identify the same invoice.
         // Never fall back from a broken non-null ID to a different invoice by number.
-        if (cheque.invoiceId != null) {
-            require(invoiceById != null) {
-                "فاکتور ثبت‌شده برای این چک پیدا نشد؛ برای جلوگیری از تغییر سوابق، عملیات متوقف شد."
-            }
-        }
+        // A non-null but unresolved legacy invoice ID is treated as detached.
+        // Do not fall back to invoiceNumber, which could now belong to another invoice.
         if (invoiceById != null && invoiceByNumber != null) {
             require(invoiceById.id == invoiceByNumber.id) {
                 "شناسه و شماره فاکتور چک با یکدیگر تطابق ندارند؛ عملیات متوقف شد."
@@ -1326,11 +1323,8 @@ class BusinessRepository(private val database: AppDatabase) {
         val linkedInvoiceById = cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it) }
         val linkedInvoiceByNumber = cheque.invoiceNumber.takeIf { it.isNotBlank() }
             ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
-        if (cheque.invoiceId != null) {
-            require(linkedInvoiceById != null) {
-                "فاکتور ثبت‌شده برای این چک پیدا نشد؛ عملیات مالی متوقف شد."
-            }
-        }
+        // An unresolved legacy invoice ID must not be rebound by invoice number.
+        // The cheque may still be settled as a standalone cheque without invoice edits.
         if (linkedInvoiceById != null && linkedInvoiceByNumber != null) {
             require(linkedInvoiceById.id == linkedInvoiceByNumber.id) {
                 "شناسه و شماره فاکتور چک با یکدیگر تطابق ندارند؛ عملیات مالی متوقف شد."
