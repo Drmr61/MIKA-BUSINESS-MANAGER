@@ -1885,6 +1885,26 @@ class BusinessRepository(private val database: AppDatabase) {
                     matchingCheques.singleOrNull()
                 }
             if (linkedCheque != null) {
+                val linkedInvoice = invoice
+                    ?: throw IllegalStateException("فاکتور مرتبط با پرداخت چک یافت نشد؛ حذف متوقف شد.")
+                val chequeBelongsToInvoice =
+                    linkedCheque.invoiceId == linkedInvoice.id ||
+                        (linkedCheque.invoiceId == null &&
+                            linkedCheque.invoiceNumber == linkedInvoice.invoiceNumber)
+                require(chequeBelongsToInvoice) {
+                    "چک متصل به این پرداخت متعلق به فاکتور دیگری است؛ برای جلوگیری از حذف سابقه اشتباه، عملیات متوقف شد."
+                }
+                val expectedChequeType = if (
+                    linkedInvoice.type in listOf("فروش", "برگشت_خرید")
+                ) ChequeType.RECEIVABLE else ChequeType.PAYABLE
+                require(
+                    linkedCheque.type == expectedChequeType &&
+                        linkedCheque.amount == paymentToDelete.amount &&
+                        (paymentToDelete.trackingNumber.isBlank() ||
+                            linkedCheque.chequeNumber == paymentToDelete.trackingNumber)
+                ) {
+                    "مشخصات چک با ردیف پرداخت مطابقت ندارد؛ حذف امن انجام نشد."
+                }
                 require(linkedCheque.status == ChequeStatus.PENDING) {
                     "پرداخت متصل به چک وصول‌شده یا دارای وضعیت نهایی قابل حذف نیست."
                 }
