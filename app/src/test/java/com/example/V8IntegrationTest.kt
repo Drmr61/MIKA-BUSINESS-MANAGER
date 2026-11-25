@@ -3756,7 +3756,7 @@ class V8IntegrationTest {
         assertTrue(BackupHelper.restoreBackupFromJson(legacyBackup.toString(), repository))
         val restoredInvoice = db.invoiceDao().getInvoiceByIdDirect(9401L)!!
         assertEquals(9991L, restoredInvoice.customerId)
-        assertEquals(9992L, restoredInvoice.bankAccountId)
+        assertEquals(9992L, restoredInvoice.bankAccountId!!)
         val restoredItem = db.invoiceDao().getAllInvoiceItemsDirect().single()
         assertEquals(9993L, restoredItem.productId)
         assertEquals("کالای حذف‌شده", restoredItem.productName)
