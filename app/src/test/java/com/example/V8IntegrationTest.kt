@@ -27,6 +27,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35])
 class V8IntegrationTest {
 
+    @Test
+    fun test_currency_input_formatting_preserves_negative_balances(): Unit {
+        assertEquals("-۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("-10345764908"))
+        assertEquals(-10345764908L, CurrencyFormatter.parseLongInput("-۱۰.۳۴۵.۷۶۴.۹۰۸"))
+        assertEquals("-", CurrencyFormatter.formatInput("-"))
+    }
+
+
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var repository: BusinessRepository
