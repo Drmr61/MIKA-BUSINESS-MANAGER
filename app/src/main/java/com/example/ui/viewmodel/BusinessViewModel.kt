@@ -36,15 +36,28 @@ enum class DateFilter(val title: String) {
     ALL("همه زمان‌ها")
 }
 
+internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
+    val hasBreakdown = invoice.subtotal != 0L ||
+        invoice.discountAmount != 0L ||
+        invoice.taxAmount != 0L
+    return if (hasBreakdown) {
+        (invoice.subtotal - invoice.discountAmount).coerceAtLeast(0L)
+    } else {
+        // Older/manual records may not contain the subtotal breakdown.
+        invoice.finalTotal
+    }
+}
+
 internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
     var netSales = 0L
     var netPurchases = 0L
     invoices.filter { it.status == "قطعی" }.forEach { invoice ->
+        val netAmount = invoiceNetAmountBeforeTax(invoice)
         when (invoice.type) {
-            "فروش" -> netSales += invoice.finalTotal
-            "برگشت_فروش" -> netSales -= invoice.finalTotal
-            "خرید" -> netPurchases += invoice.finalTotal
-            "برگشت_خرید" -> netPurchases -= invoice.finalTotal
+            "فروش" -> netSales += netAmount
+            "برگشت_فروش" -> netSales -= netAmount
+            "خرید" -> netPurchases += netAmount
+            "برگشت_خرید" -> netPurchases -= netAmount
         }
     }
     return netSales to netPurchases
@@ -69,7 +82,7 @@ internal fun calculateGrossProfit(
                     extendedCost.toLong().coerceAtLeast(0L)
                 } else 0L
             }
-            val invoiceGrossProfit = invoice.finalTotal - costOfGoods
+            val invoiceGrossProfit = invoiceNetAmountBeforeTax(invoice) - costOfGoods
             if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
         }
 }
