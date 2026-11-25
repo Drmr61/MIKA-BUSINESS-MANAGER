@@ -361,4 +361,53 @@ class PaymentLedgerIdentityTest {
             db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-EXISTING-DEBT").size
         )
     }
+
+    @Test
+    fun deleting_payment_uses_persisted_values_not_stale_or_modified_ui_object() = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده حذف امن", type = "تأمین‌کننده"))
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب حذف امن", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PAYMENT-DELETE-PERSISTED-SOURCE",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده حذف امن",
+                dateShamsi = "1405/09/02",
+                finalTotal = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val paymentId = repository.addPaymentToInvoice(
+            invoiceId,
+            InvoicePayment(
+                method = PaymentMethod.CASH,
+                amount = 100_000L,
+                bankAccountId = bankId,
+                trackingNumber = "REAL-TRACKING"
+            ),
+            paymentDateShamsi = "1405/09/02"
+        )
+        assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val persisted = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val staleOrModifiedUiCopy = persisted.copy(
+            amount = 1L,
+            bankAccountId = null,
+            trackingNumber = "ALTERED-TRACKING"
+        )
+        repository.deleteInvoicePayment(staleOrModifiedUiCopy)
+
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(0, repository.getPaymentsForInvoiceDirect(invoiceId).size)
+        assertEquals(
+            0,
+            db.transactionDao()
+                .getTransactionsForInvoiceDirect("PAYMENT-DELETE-PERSISTED-SOURCE").size
+        )
+        assertEquals(0L, paymentId.takeIf { it < 0L } ?: 0L)
+    }
+
 }
