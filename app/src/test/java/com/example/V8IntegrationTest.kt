@@ -3913,6 +3913,19 @@ class V8IntegrationTest {
             )
         )
 
+        // Updating the product's current purchase price must not rewrite the cost
+        // snapshot already stored on the historical invoice line.
+        val currentProduct = db.productDao().getProductByIdDirect(productId)!!
+        repository.saveProduct(currentProduct.copy(purchasePrice = 120L))
+        val loadedInvoice = repository.getInvoiceWithItemsDirect(
+            db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber)!!.id
+        )!!
+        repository.saveInvoiceWithItems(loadedInvoice.invoice, loadedInvoice.items, loadedInvoice.payments)
+        assertEquals(
+            90L,
+            db.invoiceDao().getItemsForInvoiceDirect(loadedInvoice.invoice.id).single().purchaseUnitCost
+        )
+
         val backupJson = BackupHelper.createBackupJson(repository)
         val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
