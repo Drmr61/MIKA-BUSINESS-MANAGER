@@ -26,9 +26,11 @@ object CurrencyFormatter {
 
     /** Formats editable numeric text with dot group separators without changing the stored value. */
     fun formatInput(raw: String): String {
-        val digits = PersianDateHelper.toEnglishDigits(raw).filter { it.isDigit() }
-        if (digits.isBlank()) return ""
-        return digits.reversed().chunked(3).joinToString(".").reversed()
+        val normalized = PersianDateHelper.toEnglishDigits(raw).trim()
+        val sign = if (normalized.startsWith('-')) "-" else ""
+        val digits = normalized.filter { it.isDigit() }
+        if (digits.isBlank()) return sign
+        return sign + digits.reversed().chunked(3).joinToString(".").reversed()
             .let(PersianDateHelper::toPersianDigits)
     }
 
