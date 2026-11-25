@@ -3833,16 +3833,19 @@ class V8IntegrationTest {
         val invoices = listOf(
             Invoice(id = 1L, invoiceNumber = "PROFIT-10", type = "فروش", finalTotal = 100L, status = "قطعی"),
             Invoice(id = 2L, invoiceNumber = "PROFIT-100", type = "فروش", finalTotal = 100L, status = "قطعی"),
-            Invoice(id = 3L, invoiceNumber = "PROFIT-RETURN", type = "برگشت_فروش", finalTotal = 20L, status = "قطعی")
+            Invoice(id = 3L, invoiceNumber = "PROFIT-RETURN", type = "برگشت_فروش", finalTotal = 20L, status = "قطعی"),
+            Invoice(id = 4L, invoiceNumber = "PROFIT-LEGACY", type = "فروش", finalTotal = 100L, status = "قطعی")
         )
         val items = listOf(
             InvoiceItem(invoiceId = 1L, productId = 1L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 90L, totalPrice = 100L),
             InvoiceItem(invoiceId = 2L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L),
-            InvoiceItem(invoiceId = 3L, productId = 1L, quantity = 1.0, unitPrice = 20L, purchaseUnitCost = 10L, totalPrice = 20L)
+            InvoiceItem(invoiceId = 3L, productId = 1L, quantity = 1.0, unitPrice = 20L, purchaseUnitCost = 10L, totalPrice = 20L),
+            // Legacy invoice line without a snapshot falls back to the product's current cost.
+            InvoiceItem(invoiceId = 4L, productId = 1L, quantity = 1.0, unitPrice = 100L, totalPrice = 100L)
         )
 
-        // 10 + 50 gross profit, less 10 reversed by the returned item.
-        assertEquals(50L, calculateGrossProfit(invoices, items, products))
+        // 10 + 50 gross profit, less 10 returned, plus 10 from the legacy fallback.
+        assertEquals(60L, calculateGrossProfit(invoices, items, products))
     }
 
     @Test
