@@ -524,7 +524,7 @@ class PaymentLedgerIdentityTest {
     }
 
     @Test
-    fun clearing_cheque_rejects_conflicting_invoice_references_before_bank_effects() = runBlocking {
+    fun clearing_cheque_rejects_payment_linked_to_a_different_invoice_before_bank_effects() = runBlocking {
         val ownerInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CHEQUE-CLEAR-OWNER",
@@ -535,7 +535,7 @@ class PaymentLedgerIdentityTest {
             ),
             emptyList()
         )
-        repository.saveInvoiceWithItems(
+        val otherInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CHEQUE-CLEAR-OTHER",
                 type = "خرید",
@@ -556,7 +556,19 @@ class PaymentLedgerIdentityTest {
                 dueDateShamsi = "1405/09/10",
                 type = ChequeType.PAYABLE,
                 invoiceId = ownerInvoiceId,
-                invoiceNumber = "CHEQUE-CLEAR-OTHER"
+                invoiceNumber = "CHEQUE-CLEAR-OWNER"
+            )
+        )
+        repository.insertInvoicePayments(
+            listOf(
+                InvoicePayment(
+                    invoiceId = otherInvoiceId,
+                    invoiceNumber = "CHEQUE-CLEAR-OTHER",
+                    method = PaymentMethod.CHEQUE,
+                    amount = 25_000L,
+                    chequeId = chequeId,
+                    trackingNumber = "CHEQUE-CLEAR-CONFLICT"
+                )
             )
         )
 
