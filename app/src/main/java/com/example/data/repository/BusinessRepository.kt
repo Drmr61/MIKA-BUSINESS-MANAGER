@@ -303,11 +303,20 @@ class BusinessRepository(private val database: AppDatabase) {
                 val existingClearedById = existingCheques
                     .filter { it.status == ChequeStatus.CLEARED }
                     .associateBy { it.id }
+                val existingPaymentsByChequeId = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
+                    .filter { it.chequeId != null }
+                    .associateBy { it.chequeId!! }
                 payments.forEach { p ->
                     val cid = p.chequeId
                     if (p.method == PaymentMethod.CHEQUE && cid != null) {
                         val existingCleared = existingClearedById[cid]
+                        val existingPayment = existingPaymentsByChequeId[cid]
+                        // A cleared cheque can only survive an edit when its original
+                        // payment row is retained byte-for-byte; changing or removing it
+                        // would detach a completed bank settlement from the invoice.
                         if (existingCleared != null &&
+                            existingPayment != null &&
+                            p == existingPayment &&
                             existingCleared.amount == p.amount &&
                             existingCleared.chequeNumber == p.trackingNumber
                         ) {
@@ -728,6 +737,14 @@ class BusinessRepository(private val database: AppDatabase) {
         if (isCancel && cheques.any { it.status == ChequeStatus.CLEARED }) {
             throw IllegalStateException(
                 "این فاکتور دارای چک وصول‌شده است؛ برای حفظ سابقه وصول و گردش بانکی، ابتدا وضعیت چک را از مسیر عملیات مالی تعیین تکلیف کنید. ابطال فاکتور انجام نشد."
+            )
+        }
+        if (!isCancel && cheques.any {
+                it.status == ChequeStatus.CLEARED && it.id !in preservedChequeIds
+            }
+        ) {
+            throw IllegalStateException(
+                "فاکتور دارای چک وصول‌شده است؛ حذف یا تغییر پرداخت این چک هنگام ویرایش مجاز نیست. اطلاعات پرداخت را بدون تغییر نگه دارید."
             )
         }
         if (cheques.any { it.status == ChequeStatus.TRANSFERRED }) {
