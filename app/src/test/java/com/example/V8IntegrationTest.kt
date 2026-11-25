@@ -3887,6 +3887,50 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_backup_restore_preserves_historical_invoice_item_purchase_cost() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
+        )
+        val invoiceNumber = "BACKUP-HISTORICAL-COST-01"
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 90L
+                )
+            )
+        )
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val restoredInvoice = restoredDb.invoiceDao().getInvoiceByNumberDirect(invoiceNumber)!!
+            val restoredItem = restoredDb.invoiceDao()
+                .getItemsForInvoiceDirect(restoredInvoice.id)
+                .single()
+            assertEquals(90L, restoredItem.purchaseUnitCost)
+        } finally {
+            restoredDb.close()
+        }
+    }
+
+    @Test
     fun test_invoice_rejects_invalid_quantities_without_changing_stock_or_saving_invoice(): Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون مقدار فاکتور", currentStock = 5.0)
