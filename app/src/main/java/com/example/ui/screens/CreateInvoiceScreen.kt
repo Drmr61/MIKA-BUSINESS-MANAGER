@@ -1132,12 +1132,23 @@ fun CreateInvoiceScreen(
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
-                        val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
+                        val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
+                        val isQuantityValid = qty.isFinite() && qty > 0.0
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
                         val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
+
+                        if (!isQuantityValid) {
+                            Text(
+                                text = "تعداد باید عددی معتبر و بزرگتر از صفر باشد.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RoseExpense,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
 
                         if (isStockInsufficient) {
                             Card(
@@ -1178,10 +1189,10 @@ fun CreateInvoiceScreen(
             },
             confirmButton = {
                 if (selectedProduct != null) {
-                    val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 1.0
+                    val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
-                    // Insufficient stock is a warning only; adding the item remains allowed.
-                    val canAdd = true
+                    // Insufficient stock is a warning only; only invalid quantities block adding the item.
+                    val canAdd = qty.isFinite() && qty > 0.0
 
                     Button(
                         onClick = {
@@ -1206,7 +1217,7 @@ fun CreateInvoiceScreen(
                         },
                         enabled = canAdd
                     ) {
-                        Text(if (canAdd) "افزودن به فاکتور" else "عدم موجودی کافی")
+                        Text(if (canAdd) "افزودن به فاکتور" else "تعداد معتبر وارد کنید")
                     }
                 }
             },
