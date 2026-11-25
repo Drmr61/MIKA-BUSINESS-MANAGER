@@ -102,7 +102,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
-                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount((metrics.totalSales - metrics.grossProfit).coerceAtLeast(0L), currency))
+                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount(metrics.totalSales - metrics.grossProfit, currency))
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     ReportLine(label = "سود ناخالص بر اساس بهای خرید اقلام", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
                     Text("برای فاکتورهای جدید، بهای خرید هر کالا در زمان ثبت فاکتور نگهداری می‌شود؛ برای فاکتورهای قدیمی فاقد این سابقه، قیمت خرید فعلی کالا مبنای برآورد است.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
