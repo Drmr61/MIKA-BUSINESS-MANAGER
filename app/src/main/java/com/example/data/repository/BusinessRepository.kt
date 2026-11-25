@@ -103,13 +103,39 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Products ---
     suspend fun saveProduct(product: Product): Long = database.withTransaction {
+        require(product.currentStock.isFinite()) { "موجودی کالا باید عدد معتبر باشد." }
         val isNew = product.id == 0L
         val savedId = if (isNew) {
-            productDao.insertProduct(product)
+            val initialStock = if (product.isService) 0.0 else product.currentStock
+            val normalizedProduct = product.copy(currentStock = initialStock)
+            val id = productDao.insertProduct(normalizedProduct)
+            if (initialStock != 0.0) {
+                val movementType = if (initialStock > 0.0) "ورود_دستی" else "خروج_دستی"
+                stockDao.insertMovement(
+                    StockMovement(
+                        productId = id,
+                        productName = normalizedProduct.name,
+                        type = movementType,
+                        quantity = initialStock,
+                        previousStock = 0.0,
+                        newStock = initialStock,
+                        unitPrice = normalizedProduct.purchasePrice,
+                        reason = "ثبت موجودی اولیه هنگام تعریف کالا",
+                        timestamp = System.currentTimeMillis(),
+                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                    )
+                )
+            }
+            id
         } else {
             val current = productDao.getProductByIdDirect(product.id)
                 ?: throw IllegalArgumentException("کالای موردنظر یافت نشد.")
-            productDao.updateProduct(product)
+            require(current.isService || !product.isService || current.currentStock == 0.0) {
+                "برای تبدیل کالا به خدمت، ابتدا موجودی آن را از طریق عملیات انبار تعیین تکلیف کنید."
+            }
+            // Stock is changed only through stock-adjustment or invoice workflows.
+            // Ignore stale/edited stock values submitted by the product information form.
+            productDao.updateProduct(product.copy(currentStock = current.currentStock))
             current.id
         }
         insertAuditInCurrentTransaction(
