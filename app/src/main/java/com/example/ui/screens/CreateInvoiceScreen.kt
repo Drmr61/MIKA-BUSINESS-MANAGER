@@ -1209,6 +1209,7 @@ fun CreateInvoiceScreen(
                                     unit = prod.unit,
                                     quantity = qty,
                                     unitPrice = prc,
+                                    purchaseUnitCost = prod.purchasePrice,
                                     discount = disc,
                                     totalPrice = rowTotal
                                 )
