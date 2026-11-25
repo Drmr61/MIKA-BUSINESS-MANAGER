@@ -1321,6 +1321,38 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: throw IllegalArgumentException("چک با شناسه $chequeId یافت نشد.")
 
         if (cheque.status == newStatus) return@withTransaction
+
+        // Validate both invoice references before any bank or ledger effect is applied.
+        val linkedInvoiceById = cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it) }
+        val linkedInvoiceByNumber = cheque.invoiceNumber.takeIf { it.isNotBlank() }
+            ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
+        if (cheque.invoiceId != null) {
+            require(linkedInvoiceById != null) {
+                "فاکتور ثبت‌شده برای این چک پیدا نشد؛ عملیات مالی متوقف شد."
+            }
+        }
+        if (linkedInvoiceById != null && linkedInvoiceByNumber != null) {
+            require(linkedInvoiceById.id == linkedInvoiceByNumber.id) {
+                "شناسه و شماره فاکتور چک با یکدیگر تطابق ندارند؛ عملیات مالی متوقف شد."
+            }
+        }
+        val linkedInvoice = linkedInvoiceById ?: if (cheque.invoiceId == null) linkedInvoiceByNumber else null
+        if (linkedInvoice != null) {
+            require(cheque.invoiceNumber.isBlank() || cheque.invoiceNumber == linkedInvoice.invoiceNumber) {
+                "شماره فاکتور چک با فاکتور مالک مطابقت ندارد؛ عملیات مالی متوقف شد."
+            }
+            val expectedChequeType = when (linkedInvoice.type) {
+                "فروش", "برگشت_خرید" -> ChequeType.RECEIVABLE
+                "خرید", "برگشت_فروش" -> ChequeType.PAYABLE
+                else -> null
+            }
+            if (expectedChequeType != null) {
+                require(cheque.type == expectedChequeType) {
+                    "نوع چک با نوع فاکتور مالک مطابقت ندارد؛ عملیات مالی متوقف شد."
+                }
+            }
+        }
+
         val validatedActionDateShamsi = normalizeAndValidateChequeDate(actionDateShamsi)
         require(cheque.amount > 0L) { "مبلغ چک نامعتبر است؛ ابتدا اطلاعات چک باید اصلاح شود." }
         require(ChequeStatus.canTransition(cheque.status, newStatus)) {
@@ -1340,8 +1372,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
                 require(account.isActive) { "حساب بانکی انتخاب‌شده غیرفعال است." }
 
-                val linkedInvoiceType = cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it)?.type }
-                    ?: cheque.invoiceNumber.takeIf { it.isNotBlank() }?.let { invoiceDao.getInvoiceByNumberDirect(it)?.type }
+                val linkedInvoiceType = linkedInvoice?.type
                 val clearedTransactionType = when {
                     isReceivable && linkedInvoiceType == "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
                     !isReceivable && linkedInvoiceType == "برگشت_فروش" -> "پرداخت_به_مشتری"
