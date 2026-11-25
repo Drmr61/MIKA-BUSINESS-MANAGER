@@ -143,6 +143,7 @@ object BackupHelper {
             obj.put("unit", item.unit)
             obj.put("quantity", item.quantity)
             obj.put("unitPrice", item.unitPrice)
+            if (item.purchaseUnitCost != null) obj.put("purchaseUnitCost", item.purchaseUnitCost)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -850,6 +851,9 @@ object BackupHelper {
                                 unit = obj.optString("unit", "عدد"),
                                 quantity = obj.optDouble("quantity", 1.0),
                                 unitPrice = obj.optLong("unitPrice", 0L),
+                                purchaseUnitCost = if (obj.has("purchaseUnitCost") && !obj.isNull("purchaseUnitCost")) {
+                                    obj.optLong("purchaseUnitCost", 0L)
+                                } else null,
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
                             )
