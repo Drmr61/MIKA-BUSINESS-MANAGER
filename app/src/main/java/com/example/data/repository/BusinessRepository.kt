@@ -1125,25 +1125,78 @@ class BusinessRepository(private val database: AppDatabase) {
 
     /** Removes a cheque payment from its invoice and restores the customer's/supplier's balance. */
     private suspend fun removeChequePaymentFromInvoice(cheque: Cheque) {
-        val invoice = (cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it) })
-            ?: cheque.invoiceNumber.takeIf { it.isNotBlank() }?.let { invoiceDao.getInvoiceByNumberDirect(it) }
+        val invoiceById = cheque.invoiceId?.let { invoiceDao.getInvoiceByIdDirect(it) }
+        val invoiceByNumber = cheque.invoiceNumber.takeIf { it.isNotBlank() }
+            ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
+
+        // If both legacy identifiers exist, they must identify the same invoice.
+        // Never fall back from a broken non-null ID to a different invoice by number.
+        if (cheque.invoiceId != null) {
+            require(invoiceById != null) {
+                "فاکتور ثبت‌شده برای این چک پیدا نشد؛ برای جلوگیری از تغییر سوابق، عملیات متوقف شد."
+            }
+        }
+        if (invoiceById != null && invoiceByNumber != null) {
+            require(invoiceById.id == invoiceByNumber.id) {
+                "شناسه و شماره فاکتور چک با یکدیگر تطابق ندارند؛ عملیات متوقف شد."
+            }
+        }
+        val invoice = invoiceById ?: if (cheque.invoiceId == null) invoiceByNumber else null
+
+        if (invoice != null) {
+            require(cheque.invoiceNumber.isBlank() || cheque.invoiceNumber == invoice.invoiceNumber) {
+                "شماره فاکتور چک با فاکتور مالک مطابقت ندارد؛ عملیات متوقف شد."
+            }
+            val expectedChequeType = when (invoice.type) {
+                "فروش", "برگشت_خرید" -> ChequeType.RECEIVABLE
+                "خرید", "برگشت_فروش" -> ChequeType.PAYABLE
+                else -> null
+            }
+            if (expectedChequeType != null) {
+                require(cheque.type == expectedChequeType) {
+                    "نوع چک با نوع فاکتور مالک مطابقت ندارد؛ عملیات متوقف شد."
+                }
+            }
+        }
+
+        // A cheque ID is a strong link, but it is not sufficient by itself:
+        // legacy/imported data can contain a payment from another invoice.
+        val paymentsLinkedByChequeId = invoiceDao.getAllInvoicePaymentsDirect()
+            .filter { it.chequeId == cheque.id }
+        require(paymentsLinkedByChequeId.size <= 1) {
+            "چند پرداخت به این چک متصل هستند؛ برای حفظ سوابق مالی عملیات متوقف شد."
+        }
+        val directlyLinkedPayment = paymentsLinkedByChequeId.singleOrNull()
+        if (directlyLinkedPayment != null) {
+            require(invoice != null &&
+                directlyLinkedPayment.invoiceId == invoice.id &&
+                (directlyLinkedPayment.invoiceNumber.isBlank() ||
+                    directlyLinkedPayment.invoiceNumber == invoice.invoiceNumber) &&
+                directlyLinkedPayment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
+                directlyLinkedPayment.amount == cheque.amount &&
+                (directlyLinkedPayment.trackingNumber.isBlank() ||
+                    directlyLinkedPayment.trackingNumber == cheque.chequeNumber)
+            ) {
+                "پرداخت متصل به این چک متعلق به فاکتور یا مبلغ دیگری است؛ برای جلوگیری از حذف سابقه اشتباه، عملیات متوقف شد."
+            }
+        }
 
         val matchingPayments = invoice?.let { inv ->
             invoiceDao.getPaymentsForInvoiceDirect(inv.id).filter {
                 it.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
-                it.amount == cheque.amount &&
-                (it.chequeId == cheque.id ||
-                    it.trackingNumber == cheque.chequeNumber ||
-                    (it.chequeId == null && it.trackingNumber.isBlank()))
+                    it.amount == cheque.amount &&
+                    (it.invoiceNumber.isBlank() || it.invoiceNumber == inv.invoiceNumber) &&
+                    (it.chequeId == cheque.id ||
+                        it.trackingNumber == cheque.chequeNumber ||
+                        (it.chequeId == null && it.trackingNumber.isBlank()))
             }
         }.orEmpty()
-        val payment = invoiceDao.getPaymentByChequeIdDirect(cheque.id)
-            ?: run {
-                require(matchingPayments.size <= 1) {
-                    "چند پرداخت با این چک مطابقت دارند؛ حذف چک برای جلوگیری از آسیب به سوابق متوقف شد."
-                }
-                matchingPayments.singleOrNull()
+        val payment = directlyLinkedPayment ?: run {
+            require(matchingPayments.size <= 1) {
+                "چند پرداخت با این چک مطابقت دارند؛ حذف چک برای جلوگیری از آسیب به سوابق متوقف شد."
             }
+            matchingPayments.singleOrNull()
+        }
 
         if (invoice != null && payment != null) {
             // Remove only the ledger row belonging to this payment, including legacy rows
