@@ -1852,7 +1852,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     suspend fun deleteInvoicePayment(payment: InvoicePayment) = database.withTransaction {
-        require(paymentToDelete.id > 0L) {
+        require(payment.id > 0L) {
             "شناسه پرداخت معتبر نیست؛ برای جلوگیری از تغییر اشتباه سوابق مالی، حذف انجام نشد."
         }
         // Never trust a possibly stale UI object for amounts, method, bank or cheque links.
