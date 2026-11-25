@@ -576,14 +576,55 @@ object BackupHelper {
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
             val oldNumber = existingInvoiceNumbers[old.invoiceId]
             val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
-            oldNumber != null && newNumber != null && oldNumber != newNumber
+            val incomingChequeId = if (!incoming.has("chequeId")) {
+                old.chequeId
+            } else if (incoming.isNull("chequeId")) {
+                null
+            } else {
+                incoming.optLong("chequeId", 0L).takeIf { it > 0L }
+            }
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
+            (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
+                (incoming.has("amount") && old.amount != incoming.optLong("amount", old.amount)) ||
+                (incoming.has("method") && old.method != incoming.optString("method", old.method)) ||
+                (incoming.has("trackingNumber") && old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber)) ||
+                (incoming.has("chequeId") && old.chequeId != incomingChequeId) ||
+                (incoming.has("bankAccountId") && old.bankAccountId != incomingBankAccountId) ||
+                (incoming.optString("invoiceNumber").isNotBlank() &&
+                    old.invoiceNumber.isNotBlank() &&
+                    old.invoiceNumber != incoming.optString("invoiceNumber"))
         }
         @Suppress("UNCHECKED_CAST")
         check("transactions", currentData["transactions"] as? List<FinancialTransaction> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.type != incoming.optString("type") ||
-                old.amount != incoming.optLong("amount", 0L) ||
-                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
+            val incomingPaymentId = if (!incoming.has("invoicePaymentId")) {
+                old.invoicePaymentId
+            } else if (incoming.isNull("invoicePaymentId")) {
+                null
+            } else {
+                incoming.optLong("invoicePaymentId", 0L).takeIf { it > 0L }
+            }
+            val incomingToAccountId = if (!incoming.has("toBankAccountId")) {
+                old.toBankAccountId
+            } else if (incoming.isNull("toBankAccountId")) {
+                null
+            } else {
+                incoming.optLong("toBankAccountId", 0L).takeIf { it > 0L }
+            }
+            old.type != incoming.optString("type", old.type) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber) ||
+                old.paymentMethod != incoming.optString("paymentMethod", old.paymentMethod) ||
+                old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber) ||
+                old.invoicePaymentId != incomingPaymentId ||
+                old.toBankAccountId != incomingToAccountId ||
+                old.category != incoming.optString("category", old.category)
         }
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
