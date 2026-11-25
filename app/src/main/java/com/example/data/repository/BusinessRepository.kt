@@ -272,6 +272,9 @@ class BusinessRepository(private val database: AppDatabase) {
         items: List<InvoiceItem>,
         payments: List<InvoicePayment> = emptyList()
     ): Long = database.withTransaction {
+        require(items.all { it.quantity.isFinite() && it.quantity > 0.0 }) {
+            "مقدار هر قلم فاکتور باید عددی معتبر و بزرگتر از صفر باشد."
+        }
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
         val normalizedInvoice = invoice.copy(
             dateShamsi = normalizeAndValidateChequeDate(invoice.dateShamsi),
@@ -416,6 +419,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     else -> 0.0
                 }
                 val newStock = product.currentStock + stockDelta
+                require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
                 productDao.updateStock(product.id, newStock)
 
                 val movementType = when {
@@ -751,6 +755,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     else -> 0.0
                 }
                 val newStock = product.currentStock + reverseDelta
+                require(newStock.isFinite()) { "موجودی جدید کالا هنگام اصلاح فاکتور از محدوده عددی معتبر خارج است." }
                 productDao.updateStock(product.id, newStock)
 
                 stockDao.insertMovement(
