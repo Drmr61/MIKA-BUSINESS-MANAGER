@@ -1852,24 +1852,32 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     suspend fun deleteInvoicePayment(payment: InvoicePayment) = database.withTransaction {
+        require(paymentToDelete.id > 0L) {
+            "شناسه پرداخت معتبر نیست؛ برای جلوگیری از تغییر اشتباه سوابق مالی، حذف انجام نشد."
+        }
+        // Never trust a possibly stale UI object for amounts, method, bank or cheque links.
+        // Resolve the authoritative row by its identity inside the same database transaction.
+        val paymentToDelete = invoiceDao.getPaymentsForInvoiceDirect(payment.invoiceId)
+            .singleOrNull { it.id == payment.id }
+            ?: throw IllegalStateException("پرداخت موردنظر دیگر در این فاکتور وجود ندارد؛ اطلاعات را تازه‌سازی کنید.")
         // A received cheque has already been transferred out to settle a purchase invoice.
         // It is not an ordinary removable payment: deleting its row would orphan the
         // original receivable cheque and its transfer history, especially in legacy
         // backups where chequeId may be missing. Invoice edit/cancel already follows
         // the same fail-closed rule in reverseFinalizedInvoiceEffects.
-        require(payment.method != PaymentMethod.RECEIVED_CHEQUE) {
+        require(paymentToDelete.method != PaymentMethod.RECEIVED_CHEQUE) {
             "پرداخت با چک دریافتیِ واگذارشده قابل حذف مستقیم نیست؛ برای حفظ سابقه واگذاری و تسویه، این عملیات متوقف شد."
         }
-        val invoice = invoiceDao.getInvoiceByIdDirect(payment.invoiceId)
-        if (payment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
-            val linkedCheque = payment.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
+        val invoice = invoiceDao.getInvoiceByIdDirect(paymentToDelete.invoiceId)
+        if (paymentToDelete.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
+            val linkedCheque = paymentToDelete.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
                 ?: invoice?.let { inv ->
                     val matchingCheques = chequeDao.getChequesForInvoiceDirect(inv.invoiceNumber).filter {
                         // Match every status before validating it below. Filtering to PENDING
                         // here would hide a cleared/transferred legacy cheque when chequeId is null,
                         // allowing its invoice payment row to be deleted and orphaning history.
-                        it.amount == payment.amount &&
-                        (it.chequeNumber == payment.trackingNumber || payment.trackingNumber.isBlank())
+                        it.amount == paymentToDelete.amount &&
+                        (it.chequeNumber == paymentToDelete.trackingNumber || paymentToDelete.trackingNumber.isBlank())
                     }
                     require(matchingCheques.size <= 1) {
                         "چند چک با مشخصات این پرداخت مطابقت دارند؛ برای جلوگیری از حذف سابقه اشتباه، ابتدا ارتباط چک را مشخص کنید."
@@ -1885,9 +1893,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 chequeDao.deleteCheque(linkedCheque)
             }
         }
-        // Remove only the ledger row belonging to this payment. Deleting all invoice
+        // Remove only the ledger row belonging to this paymentToDelete. Deleting all invoice
         // transactions here would erase unrelated settlements on the same invoice.
-        if (invoice != null && payment.method in listOf(
+        if (invoice != null && paymentToDelete.method in listOf(
                 PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.RECEIVED_CHEQUE
             )
         ) {
@@ -1898,8 +1906,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 "برگشت_فروش" -> "پرداخت_به_مشتری"
                 else -> "تسویه_فاکتور"
             }
-            val exactLinkedTransaction = if (payment.id > 0L) {
-                transactionDao.getTransactionByInvoicePaymentIdDirect(payment.id)
+            val exactLinkedTransaction = if (paymentToDelete.id > 0L) {
+                transactionDao.getTransactionByInvoicePaymentIdDirect(paymentToDelete.id)
             } else null
             val transactionToDelete = exactLinkedTransaction ?: run {
                 // Legacy records have no identity. Never guess when multiple identical
@@ -1907,49 +1915,49 @@ class BusinessRepository(private val database: AppDatabase) {
                 val legacyCandidates = transactionDao.getLegacyInvoicePaymentTransactionsDirect(
                     invoiceNumber = invoice.invoiceNumber,
                     transactionType = transactionType,
-                    amount = payment.amount,
-                    paymentMethod = payment.method,
-                    trackingNumber = payment.trackingNumber
+                    amount = paymentToDelete.amount,
+                    paymentMethod = paymentToDelete.method,
+                    trackingNumber = paymentToDelete.trackingNumber
                 )
                 legacyCandidates.singleOrNull()
             }
             transactionToDelete?.let { transactionDao.deleteTransaction(it) }
         }
 
-        invoiceDao.deletePayment(payment)
+        invoiceDao.deletePayment(paymentToDelete)
 
         // معکوس کردن اثر حساب و مشتری در صورت لزوم
         if (invoice != null) {
             val isIncomingSettlement = invoice.type in listOf("فروش", "برگشت_خرید")
-            if (payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
-                payment.bankAccountId?.let { accId ->
-                    val reverseDelta = if (isIncomingSettlement) -payment.amount else payment.amount
+            if (paymentToDelete.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+                paymentToDelete.bankAccountId?.let { accId ->
+                    val reverseDelta = if (isIncomingSettlement) -paymentToDelete.amount else paymentToDelete.amount
                     accountAndSettingsDao.adjustAccountBalance(accId, reverseDelta)
                 }
             }
             if (invoice.customerId > 0) {
                 val reverseCustomerDelta = when (invoice.type) {
-                    "فروش" -> payment.amount
-                    "برگشت_فروش" -> -payment.amount
-                    "خرید" -> -payment.amount
-                    "برگشت_خرید" -> payment.amount
+                    "فروش" -> paymentToDelete.amount
+                    "برگشت_فروش" -> -paymentToDelete.amount
+                    "خرید" -> -paymentToDelete.amount
+                    "برگشت_خرید" -> paymentToDelete.amount
                     else -> 0L
                 }
                 customerDao.adjustCustomerBalance(invoice.customerId, reverseCustomerDelta)
             }
 
             // بازنگری مبالغ
-            val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(payment.invoiceId)
+            val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(paymentToDelete.invoiceId)
             val totalPaid = allCurrentPayments.sumOf { it.amount }
             val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
-            invoiceDao.updateInvoiceFinancials(payment.invoiceId, totalPaid, remaining)
+            invoiceDao.updateInvoiceFinancials(paymentToDelete.invoiceId, totalPaid, remaining)
         }
 
         insertAuditInCurrentTransaction(
             action = "حذف پرداخت فاکتور",
             entityType = "پرداخت فاکتور",
-            entityId = payment.id.takeIf { it > 0L },
-            description = "ردیف پرداخت به مبلغ ${payment.amount} از فاکتور ${invoice?.invoiceNumber ?: payment.invoiceNumber} حذف شد",
+            entityId = paymentToDelete.id.takeIf { it > 0L },
+            description = "ردیف پرداخت به مبلغ ${paymentToDelete.amount} از فاکتور ${invoice?.invoiceNumber ?: paymentToDelete.invoiceNumber} حذف شد",
             dateShamsi = invoice?.dateShamsi?.takeIf { it.isNotBlank() }
                 ?: PersianDateHelper.getTodayPersianString()
         )
