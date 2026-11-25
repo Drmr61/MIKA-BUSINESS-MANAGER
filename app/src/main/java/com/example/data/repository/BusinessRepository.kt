@@ -1353,6 +1353,26 @@ class BusinessRepository(private val database: AppDatabase) {
             }
         }
 
+        // Also validate payment ownership before CLEARED can alter a bank balance.
+        val directlyLinkedPayments = invoiceDao.getAllInvoicePaymentsDirect()
+            .filter { it.chequeId == cheque.id }
+        require(directlyLinkedPayments.size <= 1) {
+            "چند پرداخت به این چک متصل هستند؛ عملیات مالی متوقف شد."
+        }
+        directlyLinkedPayments.singleOrNull()?.let { linkedPayment ->
+            require(linkedInvoice != null &&
+                linkedPayment.invoiceId == linkedInvoice.id &&
+                (linkedPayment.invoiceNumber.isBlank() ||
+                    linkedPayment.invoiceNumber == linkedInvoice.invoiceNumber) &&
+                linkedPayment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
+                linkedPayment.amount == cheque.amount &&
+                (linkedPayment.trackingNumber.isBlank() ||
+                    linkedPayment.trackingNumber == cheque.chequeNumber)
+            ) {
+                "پرداخت متصل به این چک متعلق به فاکتور یا مبلغ دیگری است؛ عملیات مالی متوقف شد."
+            }
+        }
+
         val validatedActionDateShamsi = normalizeAndValidateChequeDate(actionDateShamsi)
         require(cheque.amount > 0L) { "مبلغ چک نامعتبر است؛ ابتدا اطلاعات چک باید اصلاح شود." }
         require(ChequeStatus.canTransition(cheque.status, newStatus)) {
