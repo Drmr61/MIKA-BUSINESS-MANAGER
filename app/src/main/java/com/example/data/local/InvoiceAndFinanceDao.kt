@@ -58,6 +58,9 @@ interface InvoiceDao {
 
     // Items
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
+    fun getAllInvoiceItems(): Flow<List<InvoiceItem>>
+
+    @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllInvoiceItemsDirect(): List<InvoiceItem>
 
     @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
