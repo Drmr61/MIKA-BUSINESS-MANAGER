@@ -559,6 +559,30 @@ object BackupHelper {
             "transactions", "accounts", "toBankAccountId",
             (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
         )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "invoices", "customers", "customerId",
+            (currentData["customers"] as? List<Customer> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "invoices", "accounts", "bankAccountId",
+            (currentData["accounts"] as? List<BankAccount> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            "invoice_items", "products", "productId",
+            (currentData["products"] as? List<Product> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "stock_movements",
+            parentKey = "products",
+            foreignKey = "productId",
+            existingParentIds = (currentData["products"] as? List<Product> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+
         // invoicePaymentId is a historical trace and can intentionally point to an
         // earlier payment row after a finalized invoice edit preserves a cleared cheque.
         // Do not treat that legacy/audit reference as a live parent foreign key.
