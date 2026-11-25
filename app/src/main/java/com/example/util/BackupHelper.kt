@@ -570,7 +570,22 @@ object BackupHelper {
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
             val oldNumber = existingInvoiceNumbers[old.invoiceId]
             val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
-            oldNumber != null && newNumber != null && oldNumber != newNumber
+            val incomingPurchaseCost = if (!incoming.has("purchaseUnitCost")) {
+                old.purchaseUnitCost
+            } else if (incoming.isNull("purchaseUnitCost")) {
+                null
+            } else {
+                incoming.optLong("purchaseUnitCost", 0L)
+            }
+            (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
+                old.productId != incoming.optLong("productId", old.productId) ||
+                old.productName != incoming.optString("productName", old.productName) ||
+                old.unit != incoming.optString("unit", old.unit) ||
+                old.quantity != incoming.optDouble("quantity", old.quantity) ||
+                old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
+                old.purchaseUnitCost != incomingPurchaseCost ||
+                old.discount != incoming.optLong("discount", old.discount) ||
+                old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
         }
         @Suppress("UNCHECKED_CAST")
         check("payments", currentData["payments"] as? List<InvoicePayment> ?: emptyList(),
