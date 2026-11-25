@@ -964,10 +964,11 @@ object BackupHelper {
                         // restores can duplicate the same invoice settlement in financial reports.
                         // Cheque lifecycle events without invoicePaymentId remain restorable even
                         // when they reference that invoice; they represent separate real-world events.
+                        // Only IDs carried by incoming payments that map to an already-existing
+                        // invoice are safe identity matches. Including every local payment ID here
+                        // can drop a valid transaction from a different invoice when two devices
+                        // independently generated the same numeric payment ID.
                         val paymentIdsForExistingInvoices = buildSet<Long> {
-                            (currentData["payments"] as? List<InvoicePayment> ?: emptyList())
-                                .filter { it.invoiceId in existingInvoiceIds }
-                                .forEach { if (it.id > 0L) add(it.id) }
                             root.optJSONArray("payments")?.let { incomingPayments ->
                                 for (index in 0 until incomingPayments.length()) {
                                     val payment = incomingPayments.optJSONObject(index) ?: continue
@@ -980,9 +981,12 @@ object BackupHelper {
                                 }
                             }
                         }
+                        val existingInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                            .mapTo(HashSet()) { it.invoiceNumber }
                         val transactionsToRestore = transactionsList.filterNot { transaction ->
                             transaction.invoicePaymentId != null &&
-                                transaction.invoicePaymentId in paymentIdsForExistingInvoices
+                                (transaction.invoicePaymentId in paymentIdsForExistingInvoices ||
+                                    transaction.referenceInvoiceNumber in existingInvoiceNumbers)
                         }
                         repository.insertTransactionsDirect(
                             onlyNewRecords(
