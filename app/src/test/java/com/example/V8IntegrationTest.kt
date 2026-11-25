@@ -3995,4 +3995,90 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_restore_rejects_invoice_payment_id_collision_with_different_payment_details(): Unit = runBlocking {
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PAYMENT-ID-COLLISION-RESTORE",
+                type = "فروش",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L))
+        )
+        val existingPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val conflictingBackup = JSONObject()
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", invoiceId)
+                        .put("invoiceNumber", "PAYMENT-ID-COLLISION-RESTORE")
+                        .put("type", "فروش")
+                )
+            )
+            .put(
+                "payments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", existingPayment.id)
+                        .put("invoiceId", invoiceId)
+                        .put("invoiceNumber", "PAYMENT-ID-COLLISION-RESTORE")
+                        .put("method", PaymentMethod.CASH)
+                        .put("amount", 99_000L)
+                )
+            )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        assertEquals(existingPayment.id, preserved.id)
+        assertEquals(40_000L, preserved.amount)
+        assertEquals(PaymentMethod.CASH, preserved.method)
+    }
+
+    @Test
+    fun test_restore_rejects_transaction_id_collision_with_different_payment_link(): Unit = runBlocking {
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "TRANSACTION-LINK-COLLISION-RESTORE",
+                type = "فروش",
+                dateShamsi = "1405/09/05",
+                finalTotal = 80_000L,
+                paidAmount = 30_000L,
+                remainingBalance = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30_000L))
+        )
+        val existingTransaction = db.transactionDao()
+            .getTransactionsForInvoiceDirect("TRANSACTION-LINK-COLLISION-RESTORE").single()
+        val conflictingBackup = JSONObject().put(
+            "transactions",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existingTransaction.id)
+                    .put("type", existingTransaction.type)
+                    .put("amount", existingTransaction.amount)
+                    .put("referenceInvoiceNumber", existingTransaction.referenceInvoiceNumber)
+                    .put("paymentMethod", existingTransaction.paymentMethod)
+                    .put("trackingNumber", existingTransaction.trackingNumber)
+                    .put("invoicePaymentId", existingTransaction.invoicePaymentId!! + 10_000L)
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = db.transactionDao()
+            .getTransactionsForInvoiceDirect("TRANSACTION-LINK-COLLISION-RESTORE").single()
+        assertEquals(existingTransaction.id, preserved.id)
+        assertEquals(existingTransaction.invoicePaymentId, preserved.invoicePaymentId)
+        assertEquals(invoiceId, repository.getPaymentsForInvoiceDirect(invoiceId).single().invoiceId)
+    }
+
+
 }
