@@ -3900,4 +3900,99 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_editing_invoice_cannot_remove_cleared_cheque_payment_or_reverse_its_history(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک وصول‌شده", type = "بانک", currentBalance = 0L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری چک وصول‌شده", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای فاکتور چک وصول‌شده", currentStock = 10.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "EDIT-CLEARED-CHEQUE-GUARD-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چک وصول‌شده",
+                dateShamsi = "1405/09/05",
+                finalTotal = 200_000L,
+                paidAmount = 100_000L,
+                remainingBalance = 100_000L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای فاکتور چک وصول‌شده",
+                    quantity = 1.0,
+                    unitPrice = 200_000L,
+                    totalPrice = 200_000L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100_000L,
+                    trackingNumber = "EDIT-CLEARED-CHEQUE-01",
+                    bankAccountId = bankId
+                )
+            )
+        )
+
+        val originalCheque = db.chequeDao()
+            .getChequesForInvoiceDirect("EDIT-CLEARED-CHEQUE-GUARD-01").single()
+        repository.clearCheque(originalCheque.id, bankId, "1405/09/06")
+
+        val loaded = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val originalPayment = loaded.payments.single()
+        val originalTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("EDIT-CLEARED-CHEQUE-GUARD-01")
+        val originalBalance = db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        val originalStock = db.productDao().getProductByIdDirect(productId)!!.currentStock
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    loaded.invoice.copy(
+                        finalTotal = 250_000L,
+                        paidAmount = 0L,
+                        remainingBalance = 250_000L
+                    ),
+                    loaded.items,
+                    emptyList()
+                )
+            }
+        }
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    loaded.invoice,
+                    loaded.items,
+                    listOf(originalPayment.copy(notes = "تغییر غیرمجاز پرداخت چک وصول‌شده"))
+                )
+            }
+        }
+
+        assertEquals(
+            ChequeStatus.CLEARED,
+            db.chequeDao().getChequeByIdDirect(originalCheque.id)!!.status
+        )
+        assertEquals(100_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(originalBalance, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(originalStock, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(originalPayment.id, repository.getPaymentsForInvoiceDirect(invoiceId).single().id)
+        assertEquals(
+            originalTransactions.map { it.id },
+            db.transactionDao().getTransactionsForInvoiceDirect("EDIT-CLEARED-CHEQUE-GUARD-01").map { it.id }
+        )
+        assertEquals(200_000L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
+    }
+
+
 }
