@@ -50,6 +50,28 @@ internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, 
     return netSales to netPurchases
 }
 
+internal fun calculateGrossProfit(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>
+): Long {
+    val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
+    val productsById = products.associateBy { it.id }
+    return invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .sumOf { invoice ->
+            val costOfGoods = (itemsByInvoice[invoice.id] ?: emptyList()).sumOf { item ->
+                val unitCost = item.purchaseUnitCost
+                    ?: productsById[item.productId]?.purchasePrice
+                    ?: 0L
+                val extendedCost = item.quantity * unitCost.coerceAtLeast(0L).toDouble()
+                if (extendedCost.isFinite()) extendedCost.toLong() else 0L
+            }
+            val invoiceGrossProfit = invoice.finalTotal - costOfGoods
+            if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
+        }
+}
+
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
@@ -365,8 +387,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(customers, products) { cust, prod -> Pair(cust, prod) },
         accounts,
         cheques,
-        dateFilter
-    ) { (invList, txList), (custList, prodList), accList, chList, filter ->
+        combine(repository.allInvoiceItems, dateFilter) { items, filter -> items to filter }
+    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filter) ->
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { inv ->
             when (filter) {
@@ -389,8 +411,9 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
 
         val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
-        // Gross profit remains an explicitly disclosed estimate (25% of net sales).
-        val totalGrossProfit = (totalSales * 0.25).toLong()
+        val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
+        val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
+        val totalGrossProfit = calculateGrossProfit(filteredInvoices, filteredItems, prodList)
 
         var totalExpenses = 0L
         for (tx in filteredTransactions) {
