@@ -523,4 +523,52 @@ class PaymentLedgerIdentityTest {
         assertEquals(ownerInvoiceId, db.chequeDao().getChequeByIdDirect(chequeId)!!.invoiceId)
     }
 
+    @Test
+    fun clearing_cheque_rejects_conflicting_invoice_references_before_bank_effects() = runBlocking {
+        val ownerInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-CLEAR-OWNER",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 25_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-CLEAR-OTHER",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 25_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب کنترل چک", type = "بانک", currentBalance = 500_000L)
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "CHEQUE-CLEAR-CONFLICT",
+                amount = 25_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/09/10",
+                type = ChequeType.PAYABLE,
+                invoiceId = ownerInvoiceId,
+                invoiceNumber = "CHEQUE-CLEAR-OTHER"
+            )
+        )
+
+        val result = runCatching { repository.clearCheque(chequeId, bankId) }
+
+        assertEquals(false, result.isSuccess)
+        assertEquals(500_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.PENDING, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(
+            0,
+            db.transactionDao().getTransactionsForInvoiceDirect("CHEQUE-CLEAR-OWNER").size
+        )
+    }
+
 }
