@@ -12,6 +12,7 @@ import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import com.example.ui.viewmodel.calculateGrossProfit
+import com.example.ui.viewmodel.calculateNetSalesAndPurchases
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -3834,18 +3835,30 @@ class V8IntegrationTest {
             Invoice(id = 1L, invoiceNumber = "PROFIT-10", type = "فروش", finalTotal = 100L, status = "قطعی"),
             Invoice(id = 2L, invoiceNumber = "PROFIT-100", type = "فروش", finalTotal = 100L, status = "قطعی"),
             Invoice(id = 3L, invoiceNumber = "PROFIT-RETURN", type = "برگشت_فروش", finalTotal = 20L, status = "قطعی"),
-            Invoice(id = 4L, invoiceNumber = "PROFIT-LEGACY", type = "فروش", finalTotal = 100L, status = "قطعی")
+            Invoice(id = 4L, invoiceNumber = "PROFIT-LEGACY", type = "فروش", finalTotal = 100L, status = "قطعی"),
+            Invoice(
+                id = 5L,
+                invoiceNumber = "PROFIT-TAX-DISCOUNT",
+                type = "فروش",
+                subtotal = 100L,
+                discountAmount = 10L,
+                taxAmount = 9L,
+                finalTotal = 99L,
+                status = "قطعی"
+            )
         )
         val items = listOf(
             InvoiceItem(invoiceId = 1L, productId = 1L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 90L, totalPrice = 100L),
             InvoiceItem(invoiceId = 2L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L),
             InvoiceItem(invoiceId = 3L, productId = 1L, quantity = 1.0, unitPrice = 20L, purchaseUnitCost = 10L, totalPrice = 20L),
             // Legacy invoice line without a snapshot falls back to the product's current cost.
-            InvoiceItem(invoiceId = 4L, productId = 1L, quantity = 1.0, unitPrice = 100L, totalPrice = 100L)
+            InvoiceItem(invoiceId = 4L, productId = 1L, quantity = 1.0, unitPrice = 100L, totalPrice = 100L),
+            InvoiceItem(invoiceId = 5L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L)
         )
 
-        // 10 + 50 gross profit, less 10 returned, plus 10 from the legacy fallback.
-        assertEquals(60L, calculateGrossProfit(invoices, items, products))
+        // 10 + 50 gross profit, less 10 returned, plus 10 legacy and 40 after discount (tax excluded).
+        assertEquals(100L, calculateGrossProfit(invoices, items, products))
+        assertEquals(370L, calculateNetSalesAndPurchases(invoices).first)
     }
 
     @Test
