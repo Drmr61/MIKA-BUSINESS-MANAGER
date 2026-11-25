@@ -11,6 +11,7 @@ import com.example.data.repository.BusinessRepository
 import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
+import com.example.ui.viewmodel.calculateGrossProfit
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -3822,6 +3823,68 @@ class V8IntegrationTest {
         assertEquals("حساب حذف‌شده", restoredTransaction.bankAccountName)
     }
 
+
+    @Test
+    fun test_gross_profit_uses_each_item_purchase_cost_and_reverses_sales_returns() {
+        val products = listOf(
+            Product(id = 1L, name = "کالای با حاشیه ۱۰ درصد", purchasePrice = 90L, salePrice = 100L),
+            Product(id = 2L, name = "کالای با افزایش قیمت ۱۰۰ درصد", purchasePrice = 50L, salePrice = 100L)
+        )
+        val invoices = listOf(
+            Invoice(id = 1L, invoiceNumber = "PROFIT-10", type = "فروش", finalTotal = 100L, status = "قطعی"),
+            Invoice(id = 2L, invoiceNumber = "PROFIT-100", type = "فروش", finalTotal = 100L, status = "قطعی"),
+            Invoice(id = 3L, invoiceNumber = "PROFIT-RETURN", type = "برگشت_فروش", finalTotal = 20L, status = "قطعی")
+        )
+        val items = listOf(
+            InvoiceItem(invoiceId = 1L, productId = 1L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 90L, totalPrice = 100L),
+            InvoiceItem(invoiceId = 2L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L),
+            InvoiceItem(invoiceId = 3L, productId = 1L, quantity = 1.0, unitPrice = 20L, purchaseUnitCost = 10L, totalPrice = 20L)
+        )
+
+        // 10 + 50 gross profit, less 10 reversed by the returned item.
+        assertEquals(50L, calculateGrossProfit(invoices, items, products))
+    }
+
+    @Test
+    fun test_migration_10_11_adds_nullable_purchase_cost_without_losing_invoice_items() {
+        val dbName = "migration_10_11_purchase_cost_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(10) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE `invoice_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL("INSERT INTO `invoice_items` (`id`) VALUES (7)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_10_11.migrate(sqliteDb)
+            sqliteDb.query("PRAGMA table_info(`invoice_items`)").use { cursor ->
+                var found = false
+                var nullable = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) == "purchaseUnitCost") {
+                        found = true
+                        nullable = cursor.getInt(cursor.getColumnIndex("notnull")) == 0
+                    }
+                }
+                assertTrue(found)
+                assertTrue(nullable)
+            }
+            sqliteDb.query("SELECT id, purchaseUnitCost FROM `invoice_items` WHERE id = 7").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(7L, cursor.getLong(0))
+                assertTrue(cursor.isNull(1))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
 
     @Test
     fun test_invoice_rejects_invalid_quantities_without_changing_stock_or_saving_invoice(): Unit = runBlocking {
