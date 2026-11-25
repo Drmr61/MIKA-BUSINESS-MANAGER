@@ -28,6 +28,39 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_product_edit_cannot_overwrite_stock_and_initial_stock_creates_movement(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای محافظت موجودی", currentStock = 5.5)
+        )
+        val initialMovements = db.stockDao().getAllMovementsDirect()
+            .filter { it.productId == productId }
+        assertEquals(1, initialMovements.size)
+        assertEquals(0.0, initialMovements.single().previousStock, 0.001)
+        assertEquals(5.5, initialMovements.single().newStock, 0.001)
+        assertEquals(5.5, initialMovements.single().quantity, 0.001)
+
+        val current = db.productDao().getProductByIdDirect(productId)!!
+        repository.saveProduct(
+            current.copy(name = "کالای ویرایش‌شده", currentStock = 99.0)
+        )
+        val saved = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(5.5, saved.currentStock, 0.001)
+        assertEquals("کالای ویرایش‌شده", saved.name)
+        assertEquals(
+            1,
+            db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(saved.copy(isService = true, currentStock = 0.0))
+            }
+        }
+        assertEquals(5.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
+
+    @Test
     fun test_currency_input_formatting_preserves_negative_balances(): Unit {
         assertEquals("-۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("-10345764908"))
         assertEquals(-10345764908L, CurrencyFormatter.parseLongInput("-۱۰.۳۴۵.۷۶۴.۹۰۸"))
