@@ -616,6 +616,7 @@ class PaymentLedgerIdentityTest {
             )
         )
         val originalPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val originalCustomerBalance = db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
 
         repository.clearCheque(chequeId, bankId)
 
@@ -625,7 +626,7 @@ class PaymentLedgerIdentityTest {
         assertEquals(10_000L, unchangedInvoice.paidAmount)
         assertEquals(20_000L, unchangedInvoice.remainingBalance)
         assertEquals(originalPayment, repository.getPaymentsForInvoiceDirect(invoiceId).single())
-        assertEquals(10_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(originalCustomerBalance, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
     }
 
 }
