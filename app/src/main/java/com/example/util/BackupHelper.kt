@@ -958,7 +958,38 @@ object BackupHelper {
                         )
                     }
                     if (transactionsList.isNotEmpty()) {
-                        repository.insertTransactionsDirect(onlyNewRecords(transactionsList, currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()) { it.id })
+                        // When an incoming invoice is matched to an invoice already on this device
+                        // (usually by invoice number), its payment rows are intentionally not imported.
+                        // Do not import their linked ledger transactions either, or cross-device
+                        // restores can duplicate the same invoice settlement in financial reports.
+                        // Cheque lifecycle events without invoicePaymentId remain restorable even
+                        // when they reference that invoice; they represent separate real-world events.
+                        val paymentIdsForExistingInvoices = buildSet<Long> {
+                            (currentData["payments"] as? List<InvoicePayment> ?: emptyList())
+                                .filter { it.invoiceId in existingInvoiceIds }
+                                .forEach { if (it.id > 0L) add(it.id) }
+                            root.optJSONArray("payments")?.let { incomingPayments ->
+                                for (index in 0 until incomingPayments.length()) {
+                                    val payment = incomingPayments.optJSONObject(index) ?: continue
+                                    val paymentId = payment.optLong("id", 0L)
+                                    val rawInvoiceId = payment.optLong("invoiceId", 0L)
+                                    val mappedInvoiceId = invoiceIdMap[rawInvoiceId] ?: rawInvoiceId
+                                    if (paymentId > 0L && mappedInvoiceId in existingInvoiceIds) {
+                                        add(paymentId)
+                                    }
+                                }
+                            }
+                        }
+                        val transactionsToRestore = transactionsList.filterNot { transaction ->
+                            transaction.invoicePaymentId != null &&
+                                transaction.invoicePaymentId in paymentIdsForExistingInvoices
+                        }
+                        repository.insertTransactionsDirect(
+                            onlyNewRecords(
+                                transactionsToRestore,
+                                currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
+                            ) { it.id }
+                        )
                     }
                 }
 
