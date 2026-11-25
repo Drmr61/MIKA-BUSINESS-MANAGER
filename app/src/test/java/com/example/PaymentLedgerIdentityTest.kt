@@ -467,5 +467,60 @@ class PaymentLedgerIdentityTest {
             db.chequeDao().getChequeByIdDirect(foreignCheque.id)!!.invoiceId
         )
     }
+ 
+    @Test
+    fun bouncing_cheque_cannot_delete_payment_linked_to_a_different_invoice() = runBlocking {
+        val ownerInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-STATUS-OWNER",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val targetInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-STATUS-TARGET",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "CHEQUE-STATUS-FOREIGN-LINK",
+                amount = 50_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/09/10",
+                type = ChequeType.PAYABLE,
+                invoiceId = ownerInvoiceId,
+                invoiceNumber = "CHEQUE-STATUS-OWNER"
+            )
+        )
+        repository.insertInvoicePayments(
+            listOf(
+                InvoicePayment(
+                    invoiceId = targetInvoiceId,
+                    invoiceNumber = "CHEQUE-STATUS-TARGET",
+                    method = PaymentMethod.CHEQUE,
+                    amount = 50_000L,
+                    chequeId = chequeId,
+                    trackingNumber = "CHEQUE-STATUS-FOREIGN-LINK"
+                )
+            )
+        )
+        val targetPayment = repository.getPaymentsForInvoiceDirect(targetInvoiceId).single()
+
+        val result = runCatching { repository.bounceCheque(chequeId, "آزمون لینک اشتباه") }
+
+        assertEquals(false, result.isSuccess)
+        assertEquals(ChequeStatus.PENDING, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(targetPayment, repository.getPaymentsForInvoiceDirect(targetInvoiceId).single())
+        assertEquals(ownerInvoiceId, db.chequeDao().getChequeByIdDirect(chequeId)!!.invoiceId)
+    }
 
 }
