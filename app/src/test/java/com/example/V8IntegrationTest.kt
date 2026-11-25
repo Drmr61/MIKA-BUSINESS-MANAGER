@@ -3822,4 +3822,82 @@ class V8IntegrationTest {
         assertEquals("حساب حذف‌شده", restoredTransaction.bankAccountName)
     }
 
+
+    @Test
+    fun test_invoice_rejects_invalid_quantities_without_changing_stock_or_saving_invoice(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون مقدار فاکتور", currentStock = 5.0)
+        )
+        val invalidQuantities = listOf(
+            Double.NaN,
+            Double.POSITIVE_INFINITY,
+            Double.NEGATIVE_INFINITY,
+            0.0,
+            -1.0
+        )
+
+        invalidQuantities.forEachIndexed { index, quantity ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.saveInvoiceWithItems(
+                        Invoice(
+                            invoiceNumber = "INVALID-QUANTITY-$index",
+                            type = "فروش",
+                            dateShamsi = "1405/09/05",
+                            finalTotal = 100L,
+                            status = "قطعی"
+                        ),
+                        listOf(
+                            InvoiceItem(
+                                productId = productId,
+                                productName = "کالای آزمون مقدار فاکتور",
+                                quantity = quantity,
+                                unitPrice = 100L,
+                                totalPrice = 100L
+                            )
+                        )
+                    )
+                }
+            }
+        }
+
+        assertTrue(repository.allInvoices.first().isEmpty())
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertTrue(db.stockDao().getAllMovementsDirect().isEmpty())
+    }
+
+    @Test
+    fun test_invoice_stock_overflow_is_rejected_atomically(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون سرریز موجودی", currentStock = Double.MAX_VALUE)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "STOCK-OVERFLOW-01",
+                        type = "خرید",
+                        dateShamsi = "1405/09/05",
+                        finalTotal = 0L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون سرریز موجودی",
+                            quantity = Double.MAX_VALUE,
+                            unitPrice = 0L,
+                            totalPrice = 0L
+                        )
+                    )
+                )
+            }
+        }
+
+        assertTrue(repository.allInvoices.first().isEmpty())
+        assertEquals(Double.MAX_VALUE, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0)
+    }
+
+
 }
