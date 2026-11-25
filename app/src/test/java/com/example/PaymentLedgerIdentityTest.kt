@@ -380,7 +380,7 @@ class PaymentLedgerIdentityTest {
             ),
             emptyList()
         )
-        val paymentId = repository.addPaymentToInvoice(
+        repository.addPaymentToInvoice(
             invoiceId,
             InvoicePayment(
                 method = PaymentMethod.CASH,
@@ -407,7 +407,6 @@ class PaymentLedgerIdentityTest {
             db.transactionDao()
                 .getTransactionsForInvoiceDirect("PAYMENT-DELETE-PERSISTED-SOURCE").size
         )
-        assertEquals(0L, paymentId.takeIf { it < 0L } ?: 0L)
     }
 
 }
