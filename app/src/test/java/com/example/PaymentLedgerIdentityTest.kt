@@ -409,4 +409,63 @@ class PaymentLedgerIdentityTest {
         )
     }
 
+
+    @Test
+    fun deleting_invoice_payment_cannot_delete_cheque_owned_by_another_invoice() = runBlocking {
+        val foreignInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-OWNER-INVOICE",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 50_000L,
+                    trackingNumber = "CHEQUE-OWNED-BY-OTHER"
+                )
+            )
+        )
+        val foreignCheque = db.chequeDao()
+            .getChequesForInvoiceDirect("CHEQUE-OWNER-INVOICE").single()
+        val targetInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-TARGET-INVOICE",
+                type = "خرید",
+                dateShamsi = "1405/09/02",
+                finalTotal = 50_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        repository.insertInvoicePayments(
+            listOf(
+                InvoicePayment(
+                    invoiceId = targetInvoiceId,
+                    invoiceNumber = "CHEQUE-TARGET-INVOICE",
+                    method = PaymentMethod.CHEQUE,
+                    amount = 50_000L,
+                    chequeId = foreignCheque.id,
+                    trackingNumber = foreignCheque.chequeNumber
+                )
+            )
+        )
+        val forgedLink = repository.getPaymentsForInvoiceDirect(targetInvoiceId).single()
+
+        val deletion = runCatching { repository.deleteInvoicePayment(forgedLink) }
+        assertEquals(false, deletion.isSuccess)
+        assertEquals(
+            foreignCheque.id,
+            db.chequeDao().getChequeByIdDirect(foreignCheque.id)!!.id
+        )
+        assertEquals(1, repository.getPaymentsForInvoiceDirect(targetInvoiceId).size)
+        assertEquals(
+            foreignInvoiceId,
+            db.chequeDao().getChequeByIdDirect(foreignCheque.id)!!.invoiceId
+        )
+    }
+
 }
