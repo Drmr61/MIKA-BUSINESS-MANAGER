@@ -65,7 +65,9 @@ internal fun calculateGrossProfit(
                     ?: productsById[item.productId]?.purchasePrice
                     ?: 0L
                 val extendedCost = item.quantity * unitCost.coerceAtLeast(0L).toDouble()
-                if (extendedCost.isFinite()) extendedCost.toLong() else 0L
+                if (item.quantity.isFinite() && item.quantity > 0.0 && extendedCost.isFinite()) {
+                    extendedCost.toLong().coerceAtLeast(0L)
+                } else 0L
             }
             val invoiceGrossProfit = invoice.finalTotal - costOfGoods
             if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
