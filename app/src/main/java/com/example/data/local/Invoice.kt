@@ -56,7 +56,7 @@ data class InvoiceItem(
     val unit: String = "عدد",
     val quantity: Double = 1.0,
     val unitPrice: Long = 0L,
-    val purchaseUnitCost: Long? = null, // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
     val discount: Long = 0L,
-    val totalPrice: Long = 0L // quantity * unitPrice - discount
+    val totalPrice: Long = 0L, // quantity * unitPrice - discount
+    val purchaseUnitCost: Long? = null // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
 )
