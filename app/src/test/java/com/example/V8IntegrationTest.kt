@@ -4164,4 +4164,66 @@ class V8IntegrationTest {
         assertTrue(restoredTransactions.any { it.trackingNumber == "CHEQUE-LIFECYCLE-9704" })
     }
 
+    @Test
+    fun test_restore_keeps_new_invoice_transaction_when_payment_id_collides_with_local_payment() = runBlocking {
+        val existingInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RESTORE-LOCAL-PAYMENT-ID-COLLISION",
+                type = "فروش",
+                dateShamsi = "1405/09/06",
+                finalTotal = 20_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 5_000L))
+        )
+        val localPaymentId = db.invoiceDao()
+            .getPaymentsForInvoiceDirect(existingInvoiceId)
+            .single()
+            .id
+        val newInvoiceNumber = "RESTORE-NEW-INVOICE-SAME-PAYMENT-ID"
+        val backupFromOtherDevice = JSONObject()
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9801L)
+                        .put("invoiceNumber", newInvoiceNumber)
+                        .put("type", "فروش")
+                        .put("dateShamsi", "1405/09/06")
+                        .put("finalTotal", 12_000L)
+                        .put("paidAmount", 4_000L)
+                        .put("remainingBalance", 8_000L)
+                        .put("status", "قطعی")
+                )
+            )
+            // Legacy backup intentionally has no payments array. Its source-device
+            // payment ID happens to equal a different local invoice's payment ID.
+            .put(
+                "transactions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9802L)
+                        .put("type", "دریافت_از_مشتری")
+                        .put("amount", 4_000L)
+                        .put("referenceInvoiceNumber", newInvoiceNumber)
+                        .put("invoicePaymentId", localPaymentId)
+                        .put("description", "تراکنش فاکتور جدید از دستگاه دیگر")
+                )
+            )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backupFromOtherDevice.toString(), repository))
+
+        val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect(newInvoiceNumber)
+        assertNotNull(restoredInvoice)
+        val restoredTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect(newInvoiceNumber)
+        assertEquals(1, restoredTransactions.size)
+        assertEquals(localPaymentId, restoredTransactions.single().invoicePaymentId)
+        assertEquals(
+            5_000L,
+            db.invoiceDao().getPaymentsForInvoiceDirect(existingInvoiceId).single().amount
+        )
+    }
+
 }
