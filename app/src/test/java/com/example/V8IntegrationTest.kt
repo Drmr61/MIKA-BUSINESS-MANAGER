@@ -57,6 +57,20 @@ class V8IntegrationTest {
             }
         }
         assertEquals(5.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        val productWithZeroButHistoricalStock = repository.saveProduct(
+            Product(name = "کالای دارای گردش انبار", currentStock = 0.0)
+        )
+        repository.recordManualStockAdjustment(productWithZeroButHistoricalStock, 2.0, "ورود_دستی", "ورود آزمایشی")
+        repository.recordManualStockAdjustment(productWithZeroButHistoricalStock, -2.0, "خروج_دستی", "خروج آزمایشی")
+        val zeroStockProduct = db.productDao().getProductByIdDirect(productWithZeroButHistoricalStock)!!
+        assertEquals(0.0, zeroStockProduct.currentStock, 0.001)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(zeroStockProduct.copy(isService = true))
+            }
+        }
+        assertFalse(db.productDao().getProductByIdDirect(productWithZeroButHistoricalStock)!!.isService)
     }
 
 
