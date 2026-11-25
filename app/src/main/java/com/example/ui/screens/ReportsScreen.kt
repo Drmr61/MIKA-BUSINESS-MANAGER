@@ -92,7 +92,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "صورت سود و زیان تخمینی (${dateFilter.title})",
+                            text = "صورت سود و زیان بر اساس بهای خرید کالا (${dateFilter.title})",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -102,10 +102,10 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
-                    ReportLine(label = "۲. تخمین بهای تمام شده کالای فروش رفته", value = CurrencyFormatter.formatAmount((metrics.totalSales - metrics.grossProfit).coerceAtLeast(0L), currency))
+                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount((metrics.totalSales - metrics.grossProfit).coerceAtLeast(0L), currency))
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    ReportLine(label = "سود ناخالص تخمینی", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
-                    Text("توجه: این سود با فرض حاشیه ثابت ۲۵٪ فروش برآورد شده و سود حسابداری قطعی نیست.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ReportLine(label = "سود ناخالص بر اساس بهای خرید اقلام", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                    Text("برای فاکتورهای جدید، بهای خرید هر کالا در زمان ثبت فاکتور نگهداری می‌شود؛ برای فاکتورهای قدیمی فاقد این سابقه، قیمت خرید فعلی کالا مبنای برآورد است.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(6.dp))
                     ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
                     ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
