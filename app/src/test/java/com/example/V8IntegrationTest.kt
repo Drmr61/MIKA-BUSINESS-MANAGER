@@ -4285,4 +4285,63 @@ class V8IntegrationTest {
         assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
     }
 
+    @Test
+    fun cancelling_or_editing_invoice_does_not_claim_legacy_cheque_with_dangling_invoice_id() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون چک مستقل", type = "بانک", currentBalance = 300_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون چک مستقل", type = "مشتری")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-CHEQUE-EDIT-CANCEL-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری آزمون چک مستقل",
+                dateShamsi = "1405/09/08",
+                finalTotal = 90_000L,
+                paidAmount = 0L,
+                remainingBalance = 90_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "LEGACY-CHEQUE-INDEPENDENT-01",
+                amount = 40_000L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "1405/09/12",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری آزمون چک مستقل",
+                invoiceNumber = "LEGACY-CHEQUE-EDIT-CANCEL-01",
+                invoiceId = 999999L
+            )
+        )
+        val invoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+
+        // Editing must not delete or otherwise adopt a cheque whose non-null invoice ID
+        // is dangling, even if its legacy invoice number matches this invoice.
+        repository.saveInvoiceWithItems(invoice, emptyList(), emptyList())
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertEquals(300_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        // Cancellation must likewise leave that detached cheque untouched.
+        val editedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.cancelInvoice(editedInvoice)
+        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertEquals(300_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
+
 }
