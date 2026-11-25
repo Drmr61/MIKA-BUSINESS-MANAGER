@@ -1830,6 +1830,14 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     suspend fun deleteInvoicePayment(payment: InvoicePayment) = database.withTransaction {
+        // A received cheque has already been transferred out to settle a purchase invoice.
+        // It is not an ordinary removable payment: deleting its row would orphan the
+        // original receivable cheque and its transfer history, especially in legacy
+        // backups where chequeId may be missing. Invoice edit/cancel already follows
+        // the same fail-closed rule in reverseFinalizedInvoiceEffects.
+        require(payment.method != PaymentMethod.RECEIVED_CHEQUE) {
+            "پرداخت با چک دریافتیِ واگذارشده قابل حذف مستقیم نیست؛ برای حفظ سابقه واگذاری و تسویه، این عملیات متوقف شد."
+        }
         val invoice = invoiceDao.getInvoiceByIdDirect(payment.invoiceId)
         if (payment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
             val linkedCheque = payment.chequeId?.let { chequeDao.getChequeByIdDirect(it) }
