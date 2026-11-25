@@ -3717,4 +3717,69 @@ class V8IntegrationTest {
         )
     }
 
+
+    @Test
+    fun test_restore_validates_invoice_and_inventory_references_without_rejecting_legacy_zero_values() = runBlocking {
+        fun invoice(id: Long, number: String, customerId: Long = 0L, bankAccountId: Long? = null) =
+            JSONObject().put("id", id).put("invoiceNumber", number)
+                .put("type", "فروش").put("customerId", customerId)
+                .put("customerName", "").put("finalTotal", 1_000L)
+                .put("paidAmount", 0L).put("remainingBalance", 1_000L)
+                .put("status", "قطعی").apply {
+                    if (bankAccountId != null) put("bankAccountId", bankAccountId)
+                }
+
+        val orphanInvoiceCustomer = JSONObject().put(
+            "invoices", JSONArray().put(invoice(9401L, "ORPHAN-CUSTOMER-9401", customerId = 9991L))
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanInvoiceCustomer.toString(), repository))
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+
+        val orphanInvoiceAccount = JSONObject().put(
+            "invoices", JSONArray().put(invoice(9402L, "ORPHAN-ACCOUNT-9402", bankAccountId = 9992L))
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanInvoiceAccount.toString(), repository))
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+
+        val orphanInvoiceItemProduct = JSONObject()
+            .put("invoices", JSONArray().put(invoice(9403L, "ORPHAN-ITEM-PRODUCT-9403")))
+            .put(
+                "invoice_items",
+                JSONArray().put(
+                    JSONObject().put("id", 9404L).put("invoiceId", 9403L)
+                        .put("productId", 9993L).put("productName", "کالای ناموجود")
+                        .put("quantity", 1.0).put("unitPrice", 1_000L).put("totalPrice", 1_000L)
+                )
+            )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanInvoiceItemProduct.toString(), repository))
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+
+        val orphanStockProduct = JSONObject().put(
+            "stock_movements",
+            JSONArray().put(
+                JSONObject().put("id", 9405L).put("productId", 9994L)
+                    .put("productName", "کالای ناموجود").put("type", "ورود_دستی")
+                    .put("quantity", 1.0).put("previousStock", 0.0).put("newStock", 1.0)
+            )
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(orphanStockProduct.toString(), repository))
+        assertTrue(db.stockDao().getAllMovementsDirect().isEmpty())
+
+        // Legacy/manual invoice lines may intentionally use productId=0 and invoices
+        // may have no customer or bank account. These remain valid during restore.
+        val legacyZeroReferences = JSONObject()
+            .put("invoices", JSONArray().put(invoice(9406L, "LEGACY-ZERO-REFS-9406")))
+            .put(
+                "invoice_items",
+                JSONArray().put(
+                    JSONObject().put("id", 9407L).put("invoiceId", 9406L)
+                        .put("productId", 0L).put("productName", "خدمت یا قلم دستی")
+                        .put("quantity", 1.0).put("unitPrice", 1_000L).put("totalPrice", 1_000L)
+                )
+            )
+        assertTrue(BackupHelper.restoreBackupFromJson(legacyZeroReferences.toString(), repository))
+        assertEquals(1, db.invoiceDao().getAllInvoicesDirect().size)
+        assertEquals(1, db.invoiceDao().getAllInvoiceItemsDirect().size)
+    }
+
 }
