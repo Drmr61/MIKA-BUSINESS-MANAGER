@@ -481,7 +481,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "• " + note.title + if (note.isPinned) " 📌" else "",
+                                    text = "• " + (if (note.isPrivateReminder) "یادآوری خصوصی" else note.title) + if (!note.isPrivateReminder && note.isPinned) " 📌" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (note.isPinned) FontWeight.Bold else FontWeight.Normal,
                                     modifier = Modifier.weight(1f)
