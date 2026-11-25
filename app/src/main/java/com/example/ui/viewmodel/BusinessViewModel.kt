@@ -526,9 +526,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveProduct(product: Product) {
         viewModelScope.launch {
-            repository.saveProduct(product)
-            _statusMessage.value = "اطلاعات کالا ذخیره شد."
-            closeProductDialog()
+            try {
+                repository.saveProduct(product)
+                _statusMessage.value = "اطلاعات کالا ذخیره شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ذخیره اطلاعات کالا انجام نشد."
+            }
         }
     }
 
