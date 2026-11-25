@@ -583,4 +583,49 @@ class PaymentLedgerIdentityTest {
         )
     }
 
+    @Test
+    fun clearing_legacy_cheque_with_dangling_invoice_id_does_not_touch_invoice_with_same_number() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "طرف حساب چک قدیمی"))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-DANGLING-CHEQUE-INVOICE",
+                type = "خرید",
+                customerId = customerId,
+                customerName = "طرف حساب چک قدیمی",
+                dateShamsi = "1405/09/07",
+                finalTotal = 30_000L,
+                paidAmount = 10_000L,
+                remainingBalance = 20_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 10_000L))
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک قدیمی", type = "بانک", currentBalance = 200_000L)
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "LEGACY-DANGLING-CHEQUE-01",
+                amount = 30_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/09/10",
+                type = ChequeType.PAYABLE,
+                invoiceId = 999_999L,
+                invoiceNumber = "LEGACY-DANGLING-CHEQUE-INVOICE"
+            )
+        )
+        val originalPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+
+        repository.clearCheque(chequeId, bankId)
+
+        assertEquals(170_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.CLEARED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        val unchangedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals(10_000L, unchangedInvoice.paidAmount)
+        assertEquals(20_000L, unchangedInvoice.remainingBalance)
+        assertEquals(originalPayment, repository.getPaymentsForInvoiceDirect(invoiceId).single())
+        assertEquals(10_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
 }
