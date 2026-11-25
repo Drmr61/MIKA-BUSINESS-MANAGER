@@ -4226,4 +4226,63 @@ class V8IntegrationTest {
         )
     }
 
+
+    @Test
+    fun clearing_legacy_cheque_with_dangling_invoice_id_does_not_touch_invoice_with_same_number() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون چک قدیمی", type = "بانک", currentBalance = 100_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری فاکتور هم‌شماره", type = "مشتری")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-DANGLING-CHEQUE-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری فاکتور هم‌شماره",
+                dateShamsi = "1405/09/07",
+                finalTotal = 250_000L,
+                paidAmount = 0L,
+                remainingBalance = 250_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val originalInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalCustomerBalance =
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+
+        // Legacy data: the non-null invoice ID is dangling, while its old invoice number
+        // now belongs to a different, valid invoice. It must not be rebound by number.
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "LEGACY-DANGLING-CHEQUE-01",
+                amount = 75_000L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "1405/09/10",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری فاکتور هم‌شماره",
+                invoiceNumber = originalInvoice.invoiceNumber,
+                invoiceId = 999999L
+            )
+        )
+
+        repository.clearCheque(chequeId, bankId, "1405/09/08")
+
+        val clearedCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        val invoiceAfter = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val customerAfter = db.customerDao().getCustomerByIdDirect(customerId)!!
+
+        assertEquals(ChequeStatus.CLEARED, clearedCheque.status)
+        assertEquals(175_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(originalInvoice.paidAmount, invoiceAfter.paidAmount)
+        assertEquals(originalInvoice.remainingBalance, invoiceAfter.remainingBalance)
+        assertEquals(originalInvoice.finalTotal, invoiceAfter.finalTotal)
+        assertEquals(originalCustomerBalance, customerAfter.currentBalance)
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+    }
+
 }
