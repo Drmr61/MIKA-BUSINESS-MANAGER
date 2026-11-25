@@ -4081,4 +4081,87 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_restore_skips_duplicate_invoice_payment_ledger_but_keeps_cheque_lifecycle_event() = runBlocking {
+        val invoiceNumber = "CROSS-DEVICE-RESTORE-LEDGER-9701"
+        val currentInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 25_000L,
+                remainingBalance = 75_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 25_000L))
+        )
+        val originalTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber)
+        assertEquals(1, originalTransactions.size)
+
+        // Simulate a backup made on another device: same invoice number, different
+        // invoice/payment/transaction IDs. The invoice is matched by number on restore.
+        val crossDeviceBackup = JSONObject()
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9701L)
+                        .put("invoiceNumber", invoiceNumber)
+                        .put("type", "فروش")
+                        .put("finalTotal", 100_000L)
+                        .put("paidAmount", 25_000L)
+                        .put("remainingBalance", 75_000L)
+                        .put("status", "قطعی")
+                )
+            )
+            .put(
+                "payments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9702L)
+                        .put("invoiceId", 9701L)
+                        .put("invoiceNumber", invoiceNumber)
+                        .put("method", PaymentMethod.CASH)
+                        .put("amount", 25_000L)
+                )
+            )
+            .put(
+                "transactions",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 9703L)
+                            .put("type", "دریافت_از_مشتری")
+                            .put("amount", 25_000L)
+                            .put("referenceInvoiceNumber", invoiceNumber)
+                            .put("invoicePaymentId", 9702L)
+                            .put("description", "تسویه تکراری فاکتور")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 9704L)
+                            .put("type", "وصول_چک")
+                            .put("amount", 25_000L)
+                            .put("referenceInvoiceNumber", invoiceNumber)
+                            .put("trackingNumber", "CHEQUE-LIFECYCLE-9704")
+                            .put("description", "رویداد مستقل چرخه چک")
+                    )
+            )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(crossDeviceBackup.toString(), repository))
+
+        val restoredInvoice = db.invoiceDao().getInvoiceByIdDirect(currentInvoiceId)!!
+        assertEquals(invoiceNumber, restoredInvoice.invoiceNumber)
+        assertEquals(1, repository.getPaymentsForInvoiceDirect(currentInvoiceId).size)
+        val restoredTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber)
+        assertEquals(2, restoredTransactions.size)
+        assertEquals(1, restoredTransactions.count { it.invoicePaymentId != null })
+        assertTrue(restoredTransactions.any { it.trackingNumber == "CHEQUE-LIFECYCLE-9704" })
+    }
+
 }
