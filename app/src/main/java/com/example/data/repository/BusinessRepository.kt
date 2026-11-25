@@ -25,6 +25,7 @@ class BusinessRepository(private val database: AppDatabase) {
     val allProducts: Flow<List<Product>> = productDao.getAllProducts()
     val lowStockProducts: Flow<List<Product>> = productDao.getLowStockProducts()
     val allInvoices: Flow<List<Invoice>> = invoiceDao.getAllInvoices()
+    val allInvoiceItems: Flow<List<InvoiceItem>> = invoiceDao.getAllInvoiceItems()
     val recentInvoices: Flow<List<Invoice>> = invoiceDao.getRecentInvoices(10)
     val unpaidInvoices: Flow<List<Invoice>> = invoiceDao.getUnpaidInvoices()
     val allTransactions: Flow<List<FinancialTransaction>> = transactionDao.getAllTransactions()
@@ -284,6 +285,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         val preservedClearedChequeIds = mutableSetOf<Long>()
         val effectiveInvoiceNumber: String
+        var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
         val invoiceId = if (invoice.id == 0L) {
             require(invoice.invoiceNumber.isNotBlank()) { "شماره فاکتور الزامی است." }
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
@@ -297,6 +299,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
+            originalItemsById = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id).associateBy { it.id }
 
             if (existingInvoice.status == "قطعی") {
                 val existingCheques = getChequesOwnedByInvoice(existingInvoice)
@@ -344,7 +347,17 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
-        val mappedItems = items.map { it.copy(invoiceId = invoiceId) }
+        val mappedItems = items.map { item ->
+            val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
+            val purchaseUnitCost = if (previousItem != null) {
+                // Editing an existing line must never rewrite its historical purchase cost.
+                previousItem.purchaseUnitCost
+            } else {
+                item.purchaseUnitCost
+                    ?: productDao.getProductByIdDirect(item.productId)?.purchasePrice
+            }
+            item.copy(invoiceId = invoiceId, purchaseUnitCost = purchaseUnitCost)
+        }
         invoiceDao.insertInvoiceItems(mappedItems)
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
