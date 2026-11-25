@@ -610,6 +610,20 @@ object BackupHelper {
             } else {
                 incoming.optLong("invoicePaymentId", 0L).takeIf { it > 0L }
             }
+            val incomingCustomerId = if (!incoming.has("customerId")) {
+                old.customerId
+            } else if (incoming.isNull("customerId")) {
+                null
+            } else {
+                incoming.optLong("customerId", 0L).takeIf { it > 0L }
+            }
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
             val incomingToAccountId = if (!incoming.has("toBankAccountId")) {
                 old.toBankAccountId
             } else if (incoming.isNull("toBankAccountId")) {
@@ -619,12 +633,17 @@ object BackupHelper {
             }
             old.type != incoming.optString("type", old.type) ||
                 old.amount != incoming.optLong("amount", old.amount) ||
+                old.customerId != incomingCustomerId ||
+                old.customerName != incoming.optString("customerName", old.customerName) ||
+                old.bankAccountId != incomingBankAccountId ||
+                old.bankAccountName != incoming.optString("bankAccountName", old.bankAccountName) ||
                 old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber) ||
                 old.paymentMethod != incoming.optString("paymentMethod", old.paymentMethod) ||
                 old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber) ||
                 old.invoicePaymentId != incomingPaymentId ||
                 old.toBankAccountId != incomingToAccountId ||
-                old.category != incoming.optString("category", old.category)
+                old.category != incoming.optString("category", old.category) ||
+                old.description != incoming.optString("description", old.description)
         }
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
