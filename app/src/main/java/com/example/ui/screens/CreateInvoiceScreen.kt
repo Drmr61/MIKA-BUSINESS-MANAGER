@@ -492,7 +492,7 @@ fun CreateInvoiceScreen(
                                 if (isShortage) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "⚠️ هشدار: کسری موجودی انبار (موجودی فعلی: ${linkedProduct?.currentStock} ${linkedProduct?.unit})",
+                                        text = "⚠️ هشدار: کسری موجودی انبار (موجودی فعلی: ${linkedProduct?.let { CurrencyFormatter.formatQuantity(it.currentStock, it.unit) } ?: "—"})",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = RoseExpense,
                                         fontWeight = FontWeight.Bold
