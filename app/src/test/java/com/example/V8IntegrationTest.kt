@@ -3765,4 +3765,61 @@ class V8IntegrationTest {
         assertEquals("کالای قدیمی حذف‌شده", restoredMovement.productName)
     }
 
+
+    @Test
+    fun test_restore_preserves_legacy_cheque_and_transaction_links_to_deleted_records() = runBlocking {
+        val legacyBackup = JSONObject()
+            .put(
+                "cheques",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9501L)
+                        .put("chequeNumber", "LEGACY-CHEQUE-9501")
+                        .put("amount", 250_000L)
+                        .put("bankName", "بانک قدیمی")
+                        .put("dueDateShamsi", "1405/12/01")
+                        .put("status", ChequeStatus.PENDING)
+                        .put("type", ChequeType.RECEIVABLE)
+                        .put("customerId", 9591L)
+                        .put("customerName", "مشتری حذف‌شده")
+                        .put("invoiceId", 9592L)
+                        .put("invoiceNumber", "OLD-INVOICE-9592")
+                        .put("depositedBankAccountId", 9593L)
+                        .put("chequeBookId", 9594L)
+                )
+            )
+            .put(
+                "transactions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9505L)
+                        .put("type", "دریافت_از_مشتری")
+                        .put("amount", 250_000L)
+                        .put("customerId", 9591L)
+                        .put("customerName", "مشتری حذف‌شده")
+                        .put("bankAccountId", 9593L)
+                        .put("bankAccountName", "حساب حذف‌شده")
+                        .put("toBankAccountId", 9596L)
+                        .put("invoicePaymentId", 9597L)
+                        .put("description", "سابقه مالی قدیمی")
+                )
+            )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(legacyBackup.toString(), repository))
+
+        val restoredCheque = db.chequeDao().getAllChequesDirect().single()
+        assertEquals(9591L, restoredCheque.customerId)
+        assertEquals(9592L, restoredCheque.invoiceId)
+        assertEquals(9593L, restoredCheque.depositedBankAccountId)
+        assertEquals(9594L, restoredCheque.chequeBookId)
+        assertEquals("مشتری حذف‌شده", restoredCheque.customerName)
+
+        val restoredTransaction = db.transactionDao().getAllTransactionsDirect().single()
+        assertEquals(9591L, restoredTransaction.customerId)
+        assertEquals(9593L, restoredTransaction.bankAccountId)
+        assertEquals(9596L, restoredTransaction.toBankAccountId)
+        assertEquals(9597L, restoredTransaction.invoicePaymentId)
+        assertEquals("حساب حذف‌شده", restoredTransaction.bankAccountName)
+    }
+
 }
