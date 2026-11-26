@@ -5301,4 +5301,104 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_cancelling_sales_return_reverses_stock_customer_and_bank_without_changing_source_invoice_54(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری ابطال برگشت فروش", type = "مشتری")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب برگشت فروش", type = "بانک", currentBalance = 1_000L)
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای برگشتی قابل ابطال", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0)
+        )
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALES-RETURN-CANCEL-SOURCE-54",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری ابطال برگشت فروش",
+                dateShamsi = "1405/10/27",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی قابل ابطال",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    purchaseUnitCost = 40L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 200L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+        val source = repository.getInvoiceWithItemsDirect(sourceSaleId)!!
+        val sourceItem = source.items.single()
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALES-RETURN-CANCEL-54",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری ابطال برگشت فروش",
+                dateShamsi = "1405/10/27",
+                subtotal = 100L,
+                finalTotal = 100L,
+                paidAmount = 40L,
+                sourceInvoiceId = sourceSaleId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی قابل ابطال",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+        assertEquals(1_160L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-60L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(returnId)!!)
+
+        val cancelledReturn = repository.getInvoiceWithItemsDirect(returnId)!!
+        assertEquals("باطل شده", cancelledReturn.invoice.status)
+        assertEquals(1, cancelledReturn.items.size)
+        assertEquals(1, cancelledReturn.payments.size)
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        val sourceAfterCancel = repository.getInvoiceWithItemsDirect(sourceSaleId)!!
+        assertEquals("قطعی", sourceAfterCancel.invoice.status)
+        assertEquals(source.invoice.paidAmount, sourceAfterCancel.invoice.paidAmount)
+        assertEquals(source.payments.single().id, sourceAfterCancel.payments.single().id)
+        assertEquals(source.items.single().id, sourceAfterCancel.items.single().id)
+        assertEquals(2.0, sourceAfterCancel.items.single().quantity, 0.001)
+    }
+
 }
