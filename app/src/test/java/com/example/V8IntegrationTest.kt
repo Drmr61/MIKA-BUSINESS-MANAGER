@@ -2550,6 +2550,48 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_purchase_invoice_cash_payment_can_overdraw_selected_account_48(): Unit = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده کسری", type = "تأمین‌کننده")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب پرداخت خرید", type = "بانک", currentBalance = 100L)
+        )
+
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-OVERDRAFT-48",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده کسری",
+                dateShamsi = "1405/09/20",
+                finalTotal = 250L,
+                paidAmount = 250L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    invoiceNumber = "PURCHASE-OVERDRAFT-48",
+                    method = PaymentMethod.CASH,
+                    amount = 250L,
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب پرداخت خرید"
+                )
+            )
+        )
+
+        assertTrue(invoiceId > 0L)
+        assertEquals(-150L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            1,
+            repository.getTransactionsForAccountDirect(bankId)
+                .count { it.referenceInvoiceNumber == "PURCHASE-OVERDRAFT-48" && it.amount == 250L }
+        )
+    }
+
+    @Test
     fun test_transfer_destination_survives_backup_restore_and_legacy_transactions_default_to_null_39(): Unit = runBlocking {
         val sourceId = repository.saveAccount(BankAccount(title = "مبدأ پشتیبان", type = "بانک", currentBalance = 2_000L))
         val destinationId = repository.saveAccount(BankAccount(title = "مقصد پشتیبان", type = "بانک", currentBalance = 0L))
