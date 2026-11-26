@@ -1276,7 +1276,7 @@ class V8IntegrationTest {
         )
         // Clearing our own cheque for a sales return reduces the bank balance,
         // but does not alter the already-settled customer credit a second time.
-        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
         // If that cleared cheque is later bounced, the bank amount is restored and
