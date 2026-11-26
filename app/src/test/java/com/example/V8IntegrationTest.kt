@@ -2526,6 +2526,30 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_clearing_payable_cheque_can_create_negative_balance_and_records_outflow_47(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک پرداختی کسری", type = "بانک", currentBalance = 50L)
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "OVERDRAFT-PAYABLE-47",
+                amount = 120L,
+                bankName = "بانک آزمایشی",
+                dueDateShamsi = "1405/09/20",
+                type = ChequeType.PAYABLE
+            )
+        )
+
+        repository.clearCheque(chequeId, bankId, "1405/09/20")
+
+        assertEquals(-70L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.CLEARED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        val ledger = repository.getTransactionsForAccountDirect(bankId)
+        assertEquals(1, ledger.count { it.trackingNumber == "OVERDRAFT-PAYABLE-47" })
+        assertEquals("پرداخت_به_تأمین_کننده", ledger.single().type)
+    }
+
+    @Test
     fun test_transfer_destination_survives_backup_restore_and_legacy_transactions_default_to_null_39(): Unit = runBlocking {
         val sourceId = repository.saveAccount(BankAccount(title = "مبدأ پشتیبان", type = "بانک", currentBalance = 2_000L))
         val destinationId = repository.saveAccount(BankAccount(title = "مقصد پشتیبان", type = "بانک", currentBalance = 0L))
