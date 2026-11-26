@@ -998,6 +998,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         val isPayable = ch.type == ChequeType.PAYABLE
         var selectedBankId by remember { mutableStateOf(ch.depositedBankAccountId ?: accounts.firstOrNull()?.id ?: 0L) }
         var clearDateShamsi by remember { mutableStateOf(PersianDateHelper.getTodayPersianString()) }
+        var showOverdraftConfirmation by remember(ch.id) { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { viewModel.closeClearChequeDialog() },
@@ -1053,7 +1054,12 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 Button(
                     onClick = {
                         if (selectedBankId > 0) {
-                            viewModel.clearCheque(ch.id, selectedBankId, clearDateShamsi)
+                            val selectedAccount = accounts.firstOrNull { it.id == selectedBankId }
+                            if (isPayable && selectedAccount != null && ch.amount > selectedAccount.currentBalance) {
+                                showOverdraftConfirmation = true
+                            } else {
+                                viewModel.clearCheque(ch.id, selectedBankId, clearDateShamsi)
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = if (isPayable) RoseExpense else EmeraldSuccess)
@@ -1069,10 +1075,37 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         )
     }
 
+        if (showOverdraftConfirmation) {
+            val selectedAccount = accounts.firstOrNull { it.id == selectedBankId }
+            val shortage = ch.amount - (selectedAccount?.currentBalance ?: 0L)
+            AlertDialog(
+                onDismissRequest = { showOverdraftConfirmation = false },
+                title = { Text("هشدار کسری موجودی") },
+                text = {
+                    Text(
+                        "موجودی حساب «${selectedAccount?.title ?: "حساب انتخاب‌شده"}» برای وصول چک پرداختی کافی نیست. " +
+                            "کسری موجودی: ${CurrencyFormatter.formatAmount(shortage, currency)}. " +
+                            "با تأیید شما چک وصول می‌شود و مانده حساب منفی خواهد شد."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.clearCheque(ch.id, selectedBankId, clearDateShamsi)
+                        showOverdraftConfirmation = false
+                    }) { Text("تأیید وصول چک") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showOverdraftConfirmation = false }) { Text("بازگشت") }
+                }
+            )
+        }
+    }
+
     // Bounce Cheque Dialog
     if (bouncingCheque != null) {
         val ch = bouncingCheque!!
-        var reasonInput by remember { mutableStateOf("کسری موجودی در حساب صادرکننده") }
+        var reasonInput by remember(ch.id) { mutableStateOf("کسری موجودی در حساب صادرکننده") }
+        var showOverdraftConfirmation by remember(ch.id) { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { viewModel.closeBounceChequeDialog() },
@@ -1095,7 +1128,16 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.bounceCheque(ch.id, reasonInput)
+                        val linkedAccount = ch.depositedBankAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+                        if (ch.type == ChequeType.RECEIVABLE &&
+                            ch.status == ChequeStatus.CLEARED &&
+                            linkedAccount != null &&
+                            ch.amount > linkedAccount.currentBalance
+                        ) {
+                            showOverdraftConfirmation = true
+                        } else {
+                            viewModel.bounceCheque(ch.id, reasonInput)
+                        }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = RoseExpense)
                 ) {
@@ -1108,6 +1150,31 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 }
             }
         )
+
+        if (showOverdraftConfirmation) {
+            val linkedAccount = ch.depositedBankAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            val shortage = ch.amount - (linkedAccount?.currentBalance ?: 0L)
+            AlertDialog(
+                onDismissRequest = { showOverdraftConfirmation = false },
+                title = { Text("هشدار کسری موجودی") },
+                text = {
+                    Text(
+                        "برگشت این چک دریافتی، مبلغ آن را از حساب «${linkedAccount?.title ?: "حساب بانکی"}» کسر می‌کند. " +
+                            "کسری موجودی پس از برگشت: ${CurrencyFormatter.formatAmount(shortage, currency)}. " +
+                            "با تأیید شما، مانده حساب منفی خواهد شد."
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        viewModel.bounceCheque(ch.id, reasonInput)
+                        showOverdraftConfirmation = false
+                    }) { Text("تأیید برگشت چک") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showOverdraftConfirmation = false }) { Text("بازگشت") }
+                }
+            )
+        }
     }
 
     // Add / Edit Manual Cheque Dialog
