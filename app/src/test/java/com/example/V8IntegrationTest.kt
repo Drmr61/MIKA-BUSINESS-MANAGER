@@ -4906,4 +4906,67 @@ class V8IntegrationTest {
         assertEquals(2, repository.getTransactionsForAccountDirect(outgoingAccountId).size)
     }
 
+
+    @Test
+    fun test_refunding_cleared_invoice_receivable_cheque_reverses_bank_and_reopens_customer_debt_51(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری استرداد چک فاکتور", type = "مشتری")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک دریافتی متصل", type = "بانک", currentBalance = 100L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-REFUND-CLEARED-CHEQUE-51",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری استرداد چک فاکتور",
+                dateShamsi = "1405/10/20",
+                finalTotal = 100L,
+                paidAmount = 40L,
+                remainingBalance = 60L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 40L,
+                    trackingNumber = "SALE-RCV-REFUND-51",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب چک دریافتی متصل",
+                    notes = "سررسید: 1405/10/25"
+                )
+            )
+        )
+        val cheque = db.chequeDao()
+            .getChequesForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51").single()
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        assertEquals(cheque.id, payment.chequeId)
+
+        repository.clearCheque(cheque.id, bankId, "1405/10/26")
+        assertEquals(140L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        repository.refundCheque(cheque.id, "استرداد چک مشتری")
+        assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.REFUNDED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+
+        val updatedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals(0L, updatedInvoice.paidAmount)
+        assertEquals(100L, updatedInvoice.remainingBalance)
+        assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+
+        val invoiceHistory = db.transactionDao()
+            .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
+        assertEquals(1, invoiceHistory.count { it.type == "برگشت_وصول_چک" })
+        assertEquals(0, invoiceHistory.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+
+        // Repeating the refund is idempotent: no second bank reversal or ledger event.
+        repository.refundCheque(cheque.id, "تکرار استرداد")
+        assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+    }
+
 }
