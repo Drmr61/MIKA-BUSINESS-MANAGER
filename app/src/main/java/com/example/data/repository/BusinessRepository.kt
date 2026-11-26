@@ -1777,7 +1777,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // Adjust Account Balance
         transaction.bankAccountId?.let { accId ->
-            val isIncome = transaction.type in listOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
+            val isIncome = transaction.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
             val delta = if (isIncome) transaction.amount else -transaction.amount
             accountAndSettingsDao.adjustAccountBalance(accId, delta)
         }
