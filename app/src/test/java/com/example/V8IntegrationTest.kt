@@ -4987,6 +4987,23 @@ class V8IntegrationTest {
         assertEquals(1, historyAfterEdit.count { it.type == "دریافت_از_مشتری" })
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_وصول_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+
+        // Cancellation after a completed refund must reverse only the remaining
+        // invoice balance and must leave the cheque's two historical bank events intact.
+        val invoiceAfterEdit = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.cancelInvoice(invoiceAfterEdit)
+        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(
+            ChequeStatus.REFUNDED,
+            db.chequeDao().getChequeByIdDirect(cheque.id)!!.status
+        )
+        val historyAfterCancel = db.transactionDao()
+            .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
+        assertEquals(1, historyAfterCancel.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(1, historyAfterCancel.count { it.type == "برگشت_وصول_چک" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
 
 }
