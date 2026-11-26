@@ -1715,6 +1715,40 @@ class V8IntegrationTest {
         )
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده برگشت خرید", type = "تأمین‌کننده"))
         val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
+        val productId = repository.saveProduct(
+            Product(name = "کالای برگشت مرحله‌ای", purchasePrice = 50_000L, salePrice = 100_000L, currentStock = 5.0)
+        )
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INCREMENTAL-RETURN-SOURCE-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/02",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 100_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت مرحله‌ای",
+                    quantity = 1.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 100_000L,
+                    purchaseUnitCost = 50_000L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+        val sourceSaleItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
 
         val purchaseReturnId = repository.saveInvoiceWithItems(
             Invoice(
@@ -1733,7 +1767,7 @@ class V8IntegrationTest {
             InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L, bankAccountId = bankId),
             paymentDateShamsi = "1405/09/02"
         )
-        assertEquals(540_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(640_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(
             "دریافت_از_تأمین_کننده",
@@ -1747,17 +1781,28 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری برگشت فروش",
                 dateShamsi = "1405/09/02",
+                subtotal = 100_000L,
                 finalTotal = 100_000L,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = sourceSaleId
             ),
-            emptyList()
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت مرحله‌ای",
+                    quantity = 1.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 100_000L,
+                    sourceInvoiceItemId = sourceSaleItem.id
+                )
+            )
         )
         repository.addPaymentToInvoice(
             salesReturnId,
             InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L, bankAccountId = bankId),
             paymentDateShamsi = "1405/09/02"
         )
-        assertEquals(500_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(600_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(-60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(
             "پرداخت_به_مشتری",
