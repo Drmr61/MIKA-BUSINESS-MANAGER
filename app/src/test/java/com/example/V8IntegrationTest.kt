@@ -4903,6 +4903,9 @@ class V8IntegrationTest {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب چک دریافتی متصل", type = "بانک", currentBalance = 100L)
         )
+        val productId = repository.saveProduct(
+            Product(name = "کالای فاکتور چک", salePrice = 100L, currentStock = 2.0)
+        )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "SALE-REFUND-CLEARED-CHEQUE-51",
@@ -4910,12 +4913,21 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری استرداد چک فاکتور",
                 dateShamsi = "1405/10/20",
+                subtotal = 100L,
                 finalTotal = 100L,
                 paidAmount = 40L,
                 remainingBalance = 60L,
                 status = "قطعی"
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای فاکتور چک",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
@@ -4927,6 +4939,7 @@ class V8IntegrationTest {
                 )
             )
         )
+        val originalItems = repository.getInvoiceWithItemsDirect(invoiceId)!!.items
         val cheque = db.chequeDao()
             .getChequesForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51").single()
         val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
@@ -4960,7 +4973,7 @@ class V8IntegrationTest {
         // cheque a second time or erase either the original settlement or reversal history.
         repository.saveInvoiceWithItems(
             updatedInvoice.copy(notes = "ویرایش پس از استرداد چک"),
-            emptyList(),
+            originalItems,
             emptyList()
         )
         assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
