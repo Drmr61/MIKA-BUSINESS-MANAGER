@@ -32,7 +32,8 @@ data class Invoice(
     val paymentMethod: String = "نقدی", // نقدی, کارتخوان, واریز بانکی, نسیه/اعتباری
     val bankAccountId: Long? = null,
     val status: String = "قطعی", // پیش‌نویس, قطعی, باطل شده
-    val notes: String = ""
+    val notes: String = "",
+    val sourceInvoiceId: Long? = null // فاکتور فروش اصلی برای برگشت فروش
 )
 
 @Entity(
@@ -58,5 +59,6 @@ data class InvoiceItem(
     val unitPrice: Long = 0L,
     val discount: Long = 0L,
     val totalPrice: Long = 0L, // quantity * unitPrice - discount
-    val purchaseUnitCost: Long? = null // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
+    val purchaseUnitCost: Long? = null, // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
+    val sourceInvoiceItemId: Long? = null // ردیف فاکتور فروش اصلی برای برگشت فروش
 )
