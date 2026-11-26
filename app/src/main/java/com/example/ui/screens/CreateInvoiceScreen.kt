@@ -160,6 +160,7 @@ fun CreateInvoiceScreen(
             paymentDrafts.clear()
             paymentDrafts.addAll(payments.map { p ->
                 InvoicePaymentDraft(
+                    persistedPaymentId = p.id,
                     method = p.method,
                     amount = p.amount,
                     bankAccountId = p.bankAccountId,
@@ -270,6 +271,7 @@ fun CreateInvoiceScreen(
                     val isSaleInvoice = invoice.type == "فروش"
                     val chequeBookPart = if (!isSaleInvoice && draft.chequeBookId != null) " | دسته‌چک: ${draft.chequeBookId}" else ""
                     InvoicePayment(
+                        id = draft.persistedPaymentId ?: 0L,
                         invoiceId = 0L,
                         invoiceNumber = invoice.invoiceNumber,
                         method = draft.method,
@@ -1926,6 +1928,7 @@ private fun extractChequeNoteValue(notes: String, label: String): String {
 
 data class InvoicePaymentDraft(
     val id: Long = System.currentTimeMillis() + (0..1000).random(),
+    val persistedPaymentId: Long? = null,
     var method: String,
     var amount: Long,
     var bankAccountId: Long? = null,
