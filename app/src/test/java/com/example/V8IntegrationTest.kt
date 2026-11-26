@@ -3878,6 +3878,26 @@ class V8IntegrationTest {
         assertEquals(70L, returnedItem.purchaseUnitCost)
         assertEquals(sourceItem.id, returnedItem.sourceInvoiceItemId)
 
+        val sourceInvoice = db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!
+        var sourceEditRejected = false
+        try {
+            repository.saveInvoiceWithItems(
+                sourceInvoice,
+                db.invoiceDao().getItemsForInvoiceDirect(sourceInvoiceId)
+            )
+        } catch (_: IllegalArgumentException) {
+            sourceEditRejected = true
+        }
+        assertTrue(sourceEditRejected)
+        var sourceCancelRejected = false
+        try {
+            repository.cancelInvoice(sourceInvoice)
+        } catch (_: IllegalArgumentException) {
+            sourceCancelRejected = true
+        }
+        assertTrue(sourceCancelRejected)
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!.status)
+
         val stockAfterValidReturn = db.productDao().getProductByIdDirect(productId)!!.currentStock
         val invoiceCountAfterValidReturn = db.invoiceDao().getAllInvoicesDirect().size
         var rejected = false
