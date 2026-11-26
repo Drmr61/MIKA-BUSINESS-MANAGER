@@ -3877,6 +3877,14 @@ class V8IntegrationTest {
         val returnedItem = db.invoiceDao().getItemsForInvoiceDirect(returnId).single()
         assertEquals(70L, returnedItem.purchaseUnitCost)
         assertEquals(sourceItem.id, returnedItem.sourceInvoiceItemId)
+        assertEquals(
+            15L,
+            calculateGrossProfit(
+                db.invoiceDao().getAllInvoicesDirect(),
+                db.invoiceDao().getAllInvoiceItemsDirect(),
+                listOf(db.productDao().getProductByIdDirect(productId)!!)
+            )
+        )
 
         val sourceInvoice = db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!
         var sourceEditRejected = false
