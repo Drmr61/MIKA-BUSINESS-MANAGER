@@ -474,9 +474,11 @@ class BusinessRepository(private val database: AppDatabase) {
         val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
         val mappedItems = items.map { item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
-            val purchaseUnitCost = if (normalizedInvoice.type == "برگشت_فروش") {
-                val sourceItem = item.sourceInvoiceItemId?.let(sourceItemsById::get)
+            val sourceItem = if (normalizedInvoice.type == "برگشت_فروش") {
+                item.sourceInvoiceItemId?.let(sourceItemsById::get)
                     ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
+            } else null
+            val purchaseUnitCost = if (sourceItem != null) {
                 sourceItem.purchaseUnitCost
                     ?: productDao.getProductByIdDirect(sourceItem.productId)?.purchasePrice
             } else if (previousItem != null) {
@@ -486,7 +488,14 @@ class BusinessRepository(private val database: AppDatabase) {
                 item.purchaseUnitCost
                     ?: productDao.getProductByIdDirect(item.productId)?.purchasePrice
             }
-            item.copy(invoiceId = invoiceId, purchaseUnitCost = purchaseUnitCost)
+            item.copy(
+                invoiceId = invoiceId,
+                purchaseUnitCost = purchaseUnitCost,
+                productName = sourceItem?.productName ?: item.productName,
+                unit = sourceItem?.unit ?: item.unit,
+                unitPrice = sourceItem?.unitPrice ?: item.unitPrice,
+                sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
+            )
         }
         invoiceDao.insertInvoiceItems(mappedItems)
 
