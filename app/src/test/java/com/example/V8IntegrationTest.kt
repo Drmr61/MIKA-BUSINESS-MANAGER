@@ -4815,4 +4815,62 @@ class V8IntegrationTest {
         assertEquals(300L, ledger.single().amount)
     }
 
+    @Test
+    fun test_cleared_cheque_refund_and_void_reverse_bank_once_50(): Unit = runBlocking {
+        val incomingAccountId = repository.saveAccount(
+            BankAccount(title = "حساب استرداد چک دریافتی", type = "بانک", currentBalance = 100L)
+        )
+        val incomingChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "REFUND-RECEIVABLE-50",
+                amount = 300L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        repository.clearCheque(incomingChequeId, incomingAccountId, "1405/10/20")
+        assertEquals(400L, repository.getAccountByIdDirect(incomingAccountId)!!.currentBalance)
+
+        repository.refundCheque(incomingChequeId, "استرداد آزمایشی چک دریافتی")
+        assertEquals(100L, repository.getAccountByIdDirect(incomingAccountId)!!.currentBalance)
+        val incomingHistory = repository.getTransactionsForAccountDirect(incomingAccountId)
+        assertEquals(2, incomingHistory.size)
+        assertEquals(1, incomingHistory.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(1, incomingHistory.count { it.type == "برگشت_وصول_چک" })
+
+        // Repeating the same terminal transition must not apply the reversal twice.
+        repository.refundCheque(incomingChequeId, "تکرار درخواست")
+        assertEquals(100L, repository.getAccountByIdDirect(incomingAccountId)!!.currentBalance)
+        assertEquals(2, repository.getTransactionsForAccountDirect(incomingAccountId).size)
+
+        val outgoingAccountId = repository.saveAccount(
+            BankAccount(title = "حساب ابطال چک پرداختی", type = "بانک", currentBalance = 1_000L)
+        )
+        val outgoingChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "VOID-PAYABLE-50",
+                amount = 250L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.PAYABLE
+            )
+        )
+
+        repository.clearCheque(outgoingChequeId, outgoingAccountId, "1405/10/20")
+        assertEquals(750L, repository.getAccountByIdDirect(outgoingAccountId)!!.currentBalance)
+
+        repository.voidCheque(outgoingChequeId, "ابطال آزمایشی چک پرداختی")
+        assertEquals(1_000L, repository.getAccountByIdDirect(outgoingAccountId)!!.currentBalance)
+        val outgoingHistory = repository.getTransactionsForAccountDirect(outgoingAccountId)
+        assertEquals(2, outgoingHistory.size)
+        assertEquals(1, outgoingHistory.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(1, outgoingHistory.count { it.type == "برگشت_پرداخت_چک" })
+
+        repository.voidCheque(outgoingChequeId, "تکرار درخواست")
+        assertEquals(1_000L, repository.getAccountByIdDirect(outgoingAccountId)!!.currentBalance)
+        assertEquals(2, repository.getTransactionsForAccountDirect(outgoingAccountId).size)
+    }
+
 }
