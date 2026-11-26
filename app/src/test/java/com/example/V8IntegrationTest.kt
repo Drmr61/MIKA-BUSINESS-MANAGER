@@ -4791,4 +4791,28 @@ class V8IntegrationTest {
     }
 
 
+    @Test
+    fun test_supplier_refund_receipt_increases_selected_bank_balance_49(): Unit = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب برگشت خرید", type = "بانک", currentBalance = 100L)
+        )
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_تأمین_کننده",
+                amount = 300L,
+                bankAccountId = accountId,
+                bankAccountName = "حساب برگشت خرید",
+                paymentMethod = PaymentMethod.CHEQUE,
+                description = "وصول چک بابت برگشت خرید"
+            )
+        )
+
+        assertEquals(400L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        val ledger = repository.getTransactionsForAccountDirect(accountId)
+        assertEquals(1, ledger.size)
+        assertEquals("دریافت_از_تأمین_کننده", ledger.single().type)
+        assertEquals(300L, ledger.single().amount)
+    }
+
 }
