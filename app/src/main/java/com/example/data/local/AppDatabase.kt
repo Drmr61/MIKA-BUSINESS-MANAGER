@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -487,6 +487,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val invoiceCursor = db.query("PRAGMA table_info(`invoices`)")
+                val invoiceColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = invoiceCursor.getColumnIndex("name")
+                    while (invoiceCursor.moveToNext()) if (nameIndex >= 0) invoiceColumns.add(invoiceCursor.getString(nameIndex))
+                } finally { invoiceCursor.close() }
+                if (!invoiceColumns.contains("sourceInvoiceId")) {
+                    db.execSQL("ALTER TABLE `invoices` ADD COLUMN `sourceInvoiceId` INTEGER")
+                }
+
+                val itemCursor = db.query("PRAGMA table_info(`invoice_items`)")
+                val itemColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = itemCursor.getColumnIndex("name")
+                    while (itemCursor.moveToNext()) if (nameIndex >= 0) itemColumns.add(itemCursor.getString(nameIndex))
+                } finally { itemCursor.close() }
+                if (!itemColumns.contains("sourceInvoiceItemId")) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `sourceInvoiceItemId` INTEGER")
+                }
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -563,7 +587,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_1_8,
                         MIGRATION_8_9,
                         MIGRATION_9_10,
-                        MIGRATION_10_11
+                        MIGRATION_10_11,
+                        MIGRATION_11_12
                     )
                     .addCallback(DatabaseCallback())
                     .build()
