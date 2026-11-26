@@ -1088,6 +1088,33 @@ class V8IntegrationTest {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمایشی", type = "بانک", currentBalance = 1_000L)
         )
+        val returnedProductId = repository.saveProduct(
+            Product(name = "کالای برگشت فروش", purchasePrice = 40L, salePrice = 100L, currentStock = 10.0)
+        )
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-SALE-SOURCE-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/01",
+                subtotal = 200L,
+                finalTotal = 200L,
+                remainingBalance = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = returnedProductId,
+                    productName = "کالای برگشت فروش",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    purchaseUnitCost = 40L
+                )
+            )
+        )
+        val sourceSaleItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
 
         repository.saveInvoiceWithItems(
             Invoice(
@@ -1096,15 +1123,26 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری برگشت فروش",
                 dateShamsi = "1405/09/01",
+                subtotal = 100L,
                 finalTotal = 100L,
                 paidAmount = 30L,
-                bankAccountId = bankId
+                bankAccountId = bankId,
+                sourceInvoiceId = sourceSaleId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = returnedProductId,
+                    productName = "کالای برگشت فروش",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourceSaleItem.id
+                )
+            ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
         assertEquals(970L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(-70L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(130L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(
             "پرداخت_به_مشتری",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CASH-01").single().type
@@ -1196,10 +1234,21 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری برگشت فروش",
                 dateShamsi = "1405/09/01",
+                subtotal = 50L,
                 finalTotal = 50L,
-                paidAmount = 20L
+                paidAmount = 20L,
+                sourceInvoiceId = sourceSaleId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = returnedProductId,
+                    productName = "کالای برگشت فروش",
+                    quantity = 0.5,
+                    unitPrice = 100L,
+                    totalPrice = 50L,
+                    sourceInvoiceItemId = sourceSaleItem.id
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
@@ -1220,13 +1269,13 @@ class V8IntegrationTest {
         // Clearing our own cheque for a sales return reduces the bank balance,
         // but does not alter the already-settled customer credit a second time.
         assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(-100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
         // If that cleared cheque is later bounced, the bank amount is restored and
         // the customer credit is reopened because the refund was not completed.
         repository.bounceCheque(outgoingCheque, "چک پرداختی برگشت خورد")
         assertEquals(1_020L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(-120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(outgoingCheque)!!.status)
         assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(outgoingChequeInvoiceId)!!.paidAmount)
         assertTrue(
