@@ -282,6 +282,13 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        if (normalizedInvoice.type == "فروش" && items.isEmpty() &&
+            (normalizedInvoice.paidAmount > 0L || payments.isNotEmpty())
+        ) {
+            throw IllegalArgumentException(
+                "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، فاکتور برگشت از فروش ثبت کنید تا موجودی به انبار بازگردد و سوابق پرداخت مشتری حفظ شود."
+            )
+        }
 
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
@@ -413,6 +420,13 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            if (existingInvoice.type == "فروش" && normalizedInvoice.type == "فروش" && items.isEmpty() &&
+                hasRecordedInvoicePaymentsDirect(existingInvoice.id)
+            ) {
+                throw IllegalArgumentException(
+                    "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، فاکتور برگشت از فروش ثبت کنید تا موجودی به انبار بازگردد و سوابق پرداخت مشتری حفظ شود."
+                )
+            }
             if (existingInvoice.type == "فروش") {
                 val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
                     it.type == "برگشت_فروش" &&
@@ -545,17 +559,8 @@ class BusinessRepository(private val database: AppDatabase) {
             else -> "تسویه_فاکتور"
         }
 
-        // When every item is removed from an already-existing sales invoice,
-        // its finalized receipts remain real customer receipts. They may exceed
-        // the now-zero invoice total and become customer credit (negative balance).
-        val isReceiptOnlySalesEdit = invoice.id > 0L &&
-            invoice.type == "فروش" &&
-            items.isEmpty() &&
-            payments.isNotEmpty()
-        require(invoice.paidAmount >= 0L &&
-            (invoice.paidAmount <= invoice.finalTotal || isReceiptOnlySalesEdit)
-        ) {
-            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد؛ مگر در ویرایش فاکتور فروشِ بدون اقلام که دریافت‌ها به‌عنوان بستانکاری مشتری ثبت می‌شوند."
+        require(invoice.paidAmount >= 0L && invoice.paidAmount <= invoice.finalTotal) {
+            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد."
         }
         if (payments.isNotEmpty()) {
             require(payments.all { it.amount > 0L }) { "مبلغ هر ردیف پرداخت باید بزرگتر از صفر باشد." }
@@ -1928,6 +1933,16 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun getPaymentsForInvoiceDirect(invoiceId: Long): List<InvoicePayment> =
         invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
+
+    suspend fun hasRecordedInvoicePaymentsDirect(invoiceId: Long): Boolean {
+        val invoice = invoiceDao.getInvoiceByIdDirect(invoiceId) ?: return false
+        if (invoice.paidAmount > 0L) return true
+        if (invoiceDao.getPaymentsForInvoiceDirect(invoiceId).isNotEmpty()) return true
+        return transactionDao.getTransactionsForInvoiceDirect(invoice.invoiceNumber).any { transaction ->
+            transaction.invoicePaymentId != null ||
+                transaction.type in setOf("دریافت_از_مشتری", "برگشت_وصول_چک")
+        }
+    }
 
     fun calculatePaymentBreakdown(finalTotal: Long, payments: List<InvoicePayment>): Triple<Long, Long, Long> {
         val totalPaid = payments.sumOf { it.amount }
