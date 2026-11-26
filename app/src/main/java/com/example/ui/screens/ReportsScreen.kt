@@ -136,8 +136,14 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     )
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    ReportLine(label = "کل مطالبات (طلب از مشتریان)", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
-                    ReportLine(label = "کل بدهی‌ها (بدهی به تأمین‌کنندگان)", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
+                    Text(
+                        text = "این بخش مانده فعلی طرف‌های حساب را نشان می‌دهد و با فیلتر بازه زمانی گزارش تغییر نمی‌کند.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    ReportLine(label = "مطالبات فعلی از مشتریان بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                    ReportLine(label = "بدهی فعلی به تأمین‌کنندگان", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     val netPosition = metrics.totalReceivables - metrics.totalPayables
                     ReportLine(
