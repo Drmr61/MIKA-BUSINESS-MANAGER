@@ -459,6 +459,34 @@ fun CreateInvoiceScreen(
                 }
             }
 
+            if (invoiceType == "برگشت_فروش") {
+                item {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            if (selectedCustomer == null) {
+                                errorMessage = "ابتدا مشتری را انتخاب کنید."
+                            } else {
+                                showSourceInvoicePicker = true
+                            }
+                        },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text("فاکتور فروش اصلی", style = MaterialTheme.typography.labelMedium)
+                            Text(
+                                selectedSourceInvoice?.let { "شماره \${it.invoiceNumber} • \${it.dateShamsi}" }
+                                    ?: "برای انتخاب فاکتور اصلی لمس کنید",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "مقدار برگشتی و بهای خرید بر اساس همین فاکتور کنترل می‌شود.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+            }
+
             // 3. Invoice Items Header & Add Button
             item {
                 Row(
@@ -1067,6 +1095,53 @@ fun CreateInvoiceScreen(
                 TextButton(onClick = { showCustomerPicker = false }) {
                     Text("بستن")
                 }
+            }
+        )
+    }
+
+    if (showSourceInvoicePicker) {
+        val selectableSourceInvoices = invoices.filter {
+            it.type == "فروش" &&
+                it.status == "قطعی" &&
+                selectedCustomer != null &&
+                it.customerId == selectedCustomer!!.id
+        }
+        AlertDialog(
+            onDismissRequest = { showSourceInvoicePicker = false },
+            title = { Text("انتخاب فاکتور فروش اصلی") },
+            text = {
+                if (selectableSourceInvoices.isEmpty()) {
+                    Text("برای این مشتری فاکتور فروش قطعی یافت نشد.")
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        itemsIndexed(selectableSourceInvoices) { _, source ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    selectedSourceInvoice = source
+                                    invoiceItems.clear()
+                                    showSourceInvoicePicker = false
+                                },
+                                colors = CardDefaults.cardColors(
+                                    containerColor = if (selectedSourceInvoice?.id == source.id)
+                                        MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                                )
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("فاکتور \${source.invoiceNumber}", fontWeight = FontWeight.Bold)
+                                    Text("\${source.dateShamsi} • \${source.customerName}")
+                                    Text("مبلغ: \${CurrencyFormatter.formatAmount(source.finalTotal, currency)}")
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSourceInvoicePicker = false }) { Text("بستن") }
             }
         )
     }
