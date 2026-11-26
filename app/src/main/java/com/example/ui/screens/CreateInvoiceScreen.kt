@@ -152,6 +152,7 @@ fun CreateInvoiceScreen(
     var hasRecordedPaymentHistory by remember(editKey) {
         mutableStateOf(editingInvoice?.invoice?.paidAmount?.let { it > 0L } ?: false)
     }
+    var paymentHistoryCheckComplete by remember(editKey) { mutableStateOf(editingInvoice == null) }
     var pendingStockWarning by remember(editKey) { mutableStateOf<String?>(null) }
     var pendingAccountWarning by remember(editKey) { mutableStateOf<String?>(null) }
     var accountShortageConfirmed by remember(editKey) { mutableStateOf(false) }
@@ -159,7 +160,11 @@ fun CreateInvoiceScreen(
     // Load existing payments for editing invoice
     LaunchedEffect(editingInvoice) {
         if (editingInvoice != null) {
-            hasRecordedPaymentHistory = viewModel.repository.hasRecordedInvoicePaymentsDirect(editingInvoice.invoice.id)
+            try {
+                hasRecordedPaymentHistory = viewModel.repository.hasRecordedInvoicePaymentsDirect(editingInvoice.invoice.id)
+            } finally {
+                paymentHistoryCheckComplete = true
+            }
             val payments = viewModel.repository.getPaymentsForInvoiceDirect(editingInvoice.invoice.id)
             paymentDrafts.clear()
             paymentDrafts.addAll(payments.map { p ->
@@ -232,7 +237,7 @@ fun CreateInvoiceScreen(
     val hasAnyRecordedPayments = hasRecordedPaymentHistory || paymentDrafts.isNotEmpty()
     val mustKeepOneSalesItem = editingInvoice?.invoice?.type == "فروش" &&
         invoiceType == "فروش" &&
-        hasAnyRecordedPayments
+        (!paymentHistoryCheckComplete || hasAnyRecordedPayments)
 
     val persistInvoice: () -> Unit = {
         coroutineScope.launch {
