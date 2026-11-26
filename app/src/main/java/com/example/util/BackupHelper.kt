@@ -586,13 +586,6 @@ object BackupHelper {
                 old.quantity != incoming.optDouble("quantity", old.quantity) ||
                 old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
                 old.purchaseUnitCost != incomingPurchaseCost ||
-                old.sourceInvoiceItemId != if (!incoming.has("sourceInvoiceItemId")) {
-                    old.sourceInvoiceItemId
-                } else if (incoming.isNull("sourceInvoiceItemId")) {
-                    null
-                } else {
-                    incoming.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
-                } ||
                 old.discount != incoming.optLong("discount", old.discount) ||
                 old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
         }
