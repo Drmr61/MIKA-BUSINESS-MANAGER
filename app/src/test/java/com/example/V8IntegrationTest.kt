@@ -2415,6 +2415,12 @@ class V8IntegrationTest {
         val updated = repository.getInvoiceWithItemsDirect(invoiceId)!!
         assertTrue(updated.items.isEmpty())
         assertEquals(1, updated.payments.size)
+        // Editing through the UI must retain the original payment row identity.
+        assertEquals(loaded.payments.single().id, updated.payments.single().id)
+        val receiptTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36")
+        assertEquals(1, receiptTransactions.size)
+        assertEquals(updated.payments.single().id, receiptTransactions.single().invoicePaymentId)
         assertEquals(40_000L, updated.invoice.paidAmount)
         assertEquals(0L, updated.invoice.remainingBalance)
         // The original receipt remains real: it becomes customer credit instead of being erased.
