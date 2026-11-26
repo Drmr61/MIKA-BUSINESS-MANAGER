@@ -660,18 +660,27 @@ fun CreateInvoiceScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(
-                                        checked = isTaxEnabled,
-                                        onCheckedChange = { isTaxEnabled = it }
+                                        checked = if (invoiceType == "برگشت_فروش") (selectedSourceInvoice?.taxAmount ?: 0L) > 0L else isTaxEnabled,
+                                        onCheckedChange = { if (invoiceType != "برگشت_فروش") isTaxEnabled = it },
+                                        enabled = invoiceType != "برگشت_فروش"
                                     )
-                                    Text("مالیات ارزش افزوده", style = MaterialTheme.typography.labelMedium)
+                                    Text(
+                                        if (invoiceType == "برگشت_فروش") "مالیات طبق فاکتور اصلی" else "مالیات ارزش افزوده",
+                                        style = MaterialTheme.typography.labelMedium
+                                    )
                                 }
-                                if (isTaxEnabled) {
+                                if (isTaxEnabled && invoiceType != "برگشت_فروش") {
                                     OutlinedTextField(
                                         value = taxPercentInput,
                                         onValueChange = { taxPercentInput = it },
                                         label = { Text("درصد مالیات %") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true
+                                    )
+                                } else if (invoiceType == "برگشت_فروش" && (selectedSourceInvoice?.taxAmount ?: 0L) > 0L) {
+                                    Text(
+                                        "مالیات به نسبت مبلغ برگشتی از فاکتور اصلی محاسبه می‌شود.",
+                                        style = MaterialTheme.typography.bodySmall
                                     )
                                 }
                             }
@@ -1253,7 +1262,12 @@ fun CreateInvoiceScreen(
                                     ) {
                                         Column {
                                             Text(p.name, fontWeight = FontWeight.Bold)
-                                            val priceLabel = if (invoiceType == "فروش") "فروش: ${CurrencyFormatter.formatAmount(p.salePrice, currency)}" else "خرید: ${CurrencyFormatter.formatAmount(p.purchasePrice, currency)}"
+                                            val sourcePrice = availableSourceItems.firstOrNull { it.productId == p.id }?.unitPrice
+                                            val priceLabel = when (invoiceType) {
+                                                "فروش" -> "فروش: ${CurrencyFormatter.formatAmount(p.salePrice, currency)}"
+                                                "برگشت_فروش" -> "قیمت فاکتور اصلی: ${CurrencyFormatter.formatAmount(sourcePrice ?: p.salePrice, currency)}"
+                                                else -> "خرید: ${CurrencyFormatter.formatAmount(p.purchasePrice, currency)}"
+                                            }
                                             Text(priceLabel, style = MaterialTheme.typography.bodySmall)
                                         }
                                         if (!p.isService) {
