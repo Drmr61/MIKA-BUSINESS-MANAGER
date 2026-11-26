@@ -553,12 +553,6 @@ object BackupHelper {
                 require(sameId == null || sameId.invoiceNumber == incomingNumber) {
                     "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
                 }
-                if (sameId != null && incoming.has("sourceInvoiceId") && !incoming.isNull("sourceInvoiceId")) {
-                    val incomingSourceId = incoming.optLong("sourceInvoiceId", 0L)
-                    require(sameId.sourceInvoiceId == null || sameId.sourceInvoiceId == incomingSourceId) {
-                        "بازیابی متوقف شد: ارتباط فاکتور برگشت با فاکتور اصلی با اطلاعات موجود تعارض دارد."
-                    }
-                }
                 val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
                 require(sameNumberId == null || sameNumberId == incomingId) {
                     "بازیابی متوقف شد: شماره فاکتور در دستگاه با شناسهٔ دیگری ثبت شده است. اطلاعات فعلی حفظ شد."
@@ -866,6 +860,40 @@ object BackupHelper {
                 @Suppress("UNCHECKED_CAST")
                 val existingInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                     .mapTo(HashSet()) { it.id }
+                val sourceInvoiceItemIdMap = mutableMapOf<Long, Long>()
+                if (hasInvoiceItems) {
+                    val incomingItems = root.getJSONArray("invoice_items")
+                    val referencedSourceItemIds = buildSet<Long> {
+                        for (index in 0 until incomingItems.length()) {
+                            val incomingItem = incomingItems.optJSONObject(index) ?: continue
+                            val sourceItemId = incomingItem.optLong("sourceInvoiceItemId", 0L)
+                            if (sourceItemId > 0L) add(sourceItemId)
+                        }
+                    }
+                    val localItems = currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()
+                    for (index in 0 until incomingItems.length()) {
+                        val sourceItem = incomingItems.optJSONObject(index) ?: continue
+                        val sourceItemId = sourceItem.optLong("id", 0L)
+                        if (sourceItemId <= 0L || sourceItemId !in referencedSourceItemIds) continue
+                        val rawInvoiceId = sourceItem.optLong("invoiceId", 0L)
+                        val mappedInvoiceId = invoiceIdMap[rawInvoiceId] ?: rawInvoiceId
+                        if (mappedInvoiceId !in existingInvoiceIds) continue
+                        val candidates = localItems.filter { local ->
+                            local.invoiceId == mappedInvoiceId &&
+                                local.productId == sourceItem.optLong("productId", local.productId) &&
+                                local.productName == sourceItem.optString("productName", local.productName) &&
+                                local.unit == sourceItem.optString("unit", local.unit) &&
+                                local.quantity == sourceItem.optDouble("quantity", local.quantity) &&
+                                local.unitPrice == sourceItem.optLong("unitPrice", local.unitPrice) &&
+                                local.discount == sourceItem.optLong("discount", local.discount) &&
+                                local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
+                        }
+                        require(candidates.size == 1) {
+                            "بازیابی متوقف شد: ردیف فاکتور فروش اصلی برای اتصال برگشت به‌صورت یکتا پیدا نشد."
+                        }
+                        sourceInvoiceItemIdMap[sourceItemId] = candidates.single().id
+                    }
+                }
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
                 if (hasInvoiceItems) {
                     val itemArray = root.getJSONArray("invoice_items")
@@ -889,6 +917,7 @@ object BackupHelper {
                                 } else null,
                                 sourceInvoiceItemId = if (obj.has("sourceInvoiceItemId") && !obj.isNull("sourceInvoiceItemId")) {
                                     obj.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
+                                        ?.let { sourceInvoiceItemIdMap[it] ?: it }
                                 } else null,
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
