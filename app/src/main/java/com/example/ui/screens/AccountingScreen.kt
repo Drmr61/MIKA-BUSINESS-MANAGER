@@ -367,7 +367,11 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                             text = CurrencyFormatter.formatAmount(account.currentBalance, currency),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (account.isActive) MaterialTheme.colorScheme.primary else Color.Gray
+                                            color = when {
+                                                !account.isActive -> Color.Gray
+                                                account.currentBalance < 0L -> RoseExpense
+                                                else -> MaterialTheme.colorScheme.primary
+                                            }
                                         )
                                     }
 
@@ -1709,10 +1713,8 @@ fun RecordTransactionDialog(
                         timestamp = System.currentTimeMillis(),
                         dateShamsi = PersianDateHelper.getTodayPersianString()
                     )
-                    val incomingTypes = setOf(
-                        "دریافت_از_مشتری", "دریافت_از_تأمین_کننده",
-                        "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک"
-                    )
+                    // Keep this classification aligned with BusinessRepository.recordTransaction.
+                    val incomingTypes = setOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
                     if (acc != null && type !in incomingTypes && amt > acc.currentBalance) {
                         pendingTransaction = transaction
                     } else {
