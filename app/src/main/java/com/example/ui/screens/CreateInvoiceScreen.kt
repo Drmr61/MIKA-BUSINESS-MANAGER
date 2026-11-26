@@ -474,7 +474,7 @@ fun CreateInvoiceScreen(
                         Column(modifier = Modifier.padding(14.dp)) {
                             Text("فاکتور فروش اصلی", style = MaterialTheme.typography.labelMedium)
                             Text(
-                                selectedSourceInvoice?.let { "شماره \${it.invoiceNumber} • \${it.dateShamsi}" }
+                                selectedSourceInvoice?.let { "شماره ${it.invoiceNumber} • ${it.dateShamsi}" }
                                     ?: "برای انتخاب فاکتور اصلی لمس کنید",
                                 fontWeight = FontWeight.Bold
                             )
@@ -500,7 +500,15 @@ fun CreateInvoiceScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Button(
-                        onClick = { showAddProductDialog = true },
+                        onClick = {
+                            if (invoiceType == "برگشت_فروش" && selectedSourceInvoice == null) {
+                                if (selectedCustomer == null) errorMessage = "ابتدا مشتری را انتخاب کنید."
+                                else showSourceInvoicePicker = true
+                            } else {
+                                showAddProductDialog = true
+                            }
+                        },
+                        enabled = invoiceType != "برگشت_فروش" || selectedSourceInvoice != null,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.testTag("add_item_to_invoice_button")
                     ) {
@@ -1046,6 +1054,10 @@ fun CreateInvoiceScreen(
                                     .fillMaxWidth()
                                     .clickable {
                                         selectedCustomer = c
+                                        if (selectedSourceInvoice?.customerId != c.id) {
+                                            selectedSourceInvoice = null
+                                            invoiceItems.clear()
+                                        }
                                         showCustomerPicker = false
                                     },
                                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -1131,9 +1143,9 @@ fun CreateInvoiceScreen(
                                 )
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("فاکتور \${source.invoiceNumber}", fontWeight = FontWeight.Bold)
-                                    Text("\${source.dateShamsi} • \${source.customerName}")
-                                    Text("مبلغ: \${CurrencyFormatter.formatAmount(source.finalTotal, currency)}")
+                                    Text("فاکتور ${source.invoiceNumber}", fontWeight = FontWeight.Bold)
+                                    Text("${source.dateShamsi} • ${source.customerName}")
+                                    Text("مبلغ: ${CurrencyFormatter.formatAmount(source.finalTotal, currency)}")
                                 }
                             }
                         }
@@ -1189,10 +1201,13 @@ fun CreateInvoiceScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             selectedProduct = p
-                                            selectedSourceLine = if (invoiceType == "برگشت_فروش") availableSourceItems.firstOrNull { it.productId == p.id } else null
+                                            val sourceLine = if (invoiceType == "برگشت_فروش") {
+                                                availableSourceItems.firstOrNull { it.productId == p.id }
+                                            } else null
+                                            selectedSourceLine = sourceLine
                                             unitPriceInput = CurrencyFormatter.formatInput(
                                                 when {
-                                                    invoiceType == "برگشت_فروش" -> selectedSourceLine?.unitPrice ?: p.salePrice
+                                                    invoiceType == "برگشت_فروش" -> sourceLine?.unitPrice ?: p.salePrice
                                                     invoiceType == "فروش" -> p.salePrice
                                                     else -> p.purchasePrice
                                                 }.toString()
@@ -1281,7 +1296,7 @@ fun CreateInvoiceScreen(
 
                         if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
                             Text(
-                                text = "حداکثر مقدار قابل برگشت: \${CurrencyFormatter.formatQuantity(sourceRemaining, selectedProduct!!.unit)}",
+                                text = "حداکثر مقدار قابل برگشت: ${CurrencyFormatter.formatQuantity(sourceRemaining, selectedProduct!!.unit)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
