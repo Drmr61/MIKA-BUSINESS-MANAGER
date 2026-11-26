@@ -1231,7 +1231,7 @@ fun CreateInvoiceScreen(
                                         .clickable {
                                             selectedProduct = p
                                             val sourceLine = if (invoiceType == "برگشت_فروش") {
-                                                availableSourceItems.firstOrNull { it.productId == p.id }
+                                                availableSourceItems.filter { it.productId == p.id }.maxByOrNull { it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0) }
                                             } else null
                                             selectedSourceLine = sourceLine
                                             if (sourceLine != null) {
