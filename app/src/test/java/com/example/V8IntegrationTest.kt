@@ -3918,8 +3918,8 @@ class V8IntegrationTest {
                 .name(dbName)
                 .callback(object : SupportSQLiteOpenHelper.Callback(11) {
                     override fun onCreate(db: SupportSQLiteDatabase) {
-                        db.execSQL("CREATE TABLE \`invoices\` (\`id\` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
-                        db.execSQL("CREATE TABLE \`invoice_items\` (\`id\` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL("CREATE TABLE `invoices` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL("CREATE TABLE `invoice_items` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
                     }
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 })
@@ -3933,7 +3933,7 @@ class V8IntegrationTest {
                 "invoice_items" to "sourceInvoiceItemId"
             )
             expected.forEach { (table, column) ->
-                sqliteDb.query("PRAGMA table_info(\`\${table}\`)").use { cursor ->
+                sqliteDb.query("PRAGMA table_info(" + table + ")").use { cursor ->
                     var foundNullable = false
                     while (cursor.moveToNext()) {
                         if (cursor.getString(cursor.getColumnIndex("name")) == column) {
