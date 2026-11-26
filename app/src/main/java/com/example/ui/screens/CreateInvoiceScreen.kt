@@ -150,6 +150,8 @@ fun CreateInvoiceScreen(
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var pendingStockWarning by remember(editKey) { mutableStateOf<String?>(null) }
+    var pendingAccountWarning by remember(editKey) { mutableStateOf<String?>(null) }
+    var accountShortageConfirmed by remember(editKey) { mutableStateOf(false) }
 
     // Load existing payments for editing invoice
     LaunchedEffect(editingInvoice) {
@@ -284,9 +286,45 @@ fun CreateInvoiceScreen(
                     )
                 }
 
+                // Purchase invoices and sales returns pay money out of selected accounts.
+                // Existing finalized payments are first added back because the repository
+                // reverses them atomically before applying edited invoice payments.
+                val isOutgoingInvoice = invoice.type in listOf("خرید", "برگشت_فروش")
+                if (isOutgoingInvoice && !accountShortageConfirmed) {
+                    val previousPayments = editingInvoice
+                        ?.takeIf { it.invoice.status == "قطعی" }
+                        ?.let { viewModel.repository.getPaymentsForInvoiceDirect(it.invoice.id) }
+                        .orEmpty()
+                    val outgoingMethods = setOf("نقدی", "کارتخوان", "حواله_بانکی")
+                    val oldOutflows = previousPayments
+                        .filter { it.method in outgoingMethods && it.bankAccountId != null }
+                        .groupBy { it.bankAccountId!! }
+                        .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+                    val newOutflows = paymentsToSave
+                        .filter { it.method in outgoingMethods && it.bankAccountId != null }
+                        .groupBy { it.bankAccountId!! }
+                        .mapValues { (_, rows) -> rows.sumOf { it.amount } }
+                    val affectedAccountIds = oldOutflows.keys + newOutflows.keys
+                    val shortages = affectedAccountIds.mapNotNull { accountId ->
+                        val account = accounts.firstOrNull { it.id == accountId } ?: return@mapNotNull null
+                        val projectedBalance = account.currentBalance +
+                            (oldOutflows[accountId] ?: 0L) -
+                            (newOutflows[accountId] ?: 0L)
+                        if (projectedBalance < 0L) {
+                            "حساب «${account.title}»: کسری ${CurrencyFormatter.formatAmount(-projectedBalance, currency)} (مانده پس از ثبت: ${CurrencyFormatter.formatAmount(projectedBalance, currency)})"
+                        } else null
+                    }
+                    if (shortages.isNotEmpty()) {
+                        pendingAccountWarning = shortages.joinToString("\n")
+                        return@launch
+                    }
+                }
+
                 viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
+                accountShortageConfirmed = false
                 onClose()
             } catch (e: Exception) {
+                accountShortageConfirmed = false
                 errorMessage = e.message ?: "خطا در ثبت فاکتور"
             }
         }
@@ -1824,6 +1862,30 @@ fun CreateInvoiceScreen(
                 TextButton(onClick = { showAddPaymentDialog = false }) {
                     Text("انصراف")
                 }
+            }
+        )
+    }
+
+    if (pendingAccountWarning != null) {
+        AlertDialog(
+            onDismissRequest = { pendingAccountWarning = null },
+            title = { Text("هشدار کسری موجودی حساب") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("پرداخت این فاکتور باعث منفی شدن موجودی یک یا چند حساب می‌شود:")
+                    Text(pendingAccountWarning.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    Text("با تأیید شما، پرداخت ثبت و مانده حساب منفی خواهد شد.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingAccountWarning = null
+                    accountShortageConfirmed = true
+                    persistInvoice()
+                }) { Text("تأیید و ثبت پرداخت") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAccountWarning = null }) { Text("بازگشت و اصلاح") }
             }
         )
     }
