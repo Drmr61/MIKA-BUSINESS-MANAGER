@@ -65,6 +65,16 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
                     ExtendedFloatingActionButton(
                         onClick = {
                             showFabMenu = false
+                            viewModel.openCreateInvoice("برگشت_فروش")
+                        },
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        icon = { Icon(Icons.Default.AssignmentReturn, contentDescription = null) },
+                        text = { Text("برگشت از فروش") },
+                        modifier = Modifier.padding(bottom = 8.dp).testTag("fab_sales_return_invoice")
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            showFabMenu = false
                             viewModel.openCreateInvoice("فروش")
                         },
                         containerColor = MaterialTheme.colorScheme.primary,
