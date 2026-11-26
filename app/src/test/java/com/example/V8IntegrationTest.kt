@@ -5006,4 +5006,85 @@ class V8IntegrationTest {
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
 
+
+    @Test
+    fun test_editing_and_cancelling_purchase_invoice_after_bounced_cleared_own_cheque_preserves_reversal_history_52(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون چرخه چک خرید", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چرخه چک خرید", type = "تأمین‌کننده")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده چرخه چک خرید",
+                dateShamsi = "1405/10/22",
+                finalTotal = 400_000L,
+                paidAmount = 150_000L,
+                remainingBalance = 250_000L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 150_000L,
+                    trackingNumber = "OWN-BOUNCED-EDIT-CANCEL-52",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب آزمون چرخه چک خرید"
+                )
+            )
+        )
+        val cheque = db.chequeDao()
+            .getChequesForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52").single()
+
+        repository.clearCheque(cheque.id, bankId, "1405/10/23")
+        assertEquals(850_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        repository.bounceCheque(cheque.id, "برگشت چک پرداختی پس از وصول")
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-400_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+
+        val historyAfterBounce = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterBounce.size)
+        assertEquals("برگشت_پرداخت_چک", historyAfterBounce.single().type)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+
+        val bouncedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(
+            bouncedInvoice.copy(notes = "ویرایش پس از برگشت چک"),
+            emptyList(),
+            emptyList()
+        )
+
+        val editedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals(0L, editedInvoice.paidAmount)
+        assertEquals(400_000L, editedInvoice.remainingBalance)
+        assertEquals(-400_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+        val historyAfterEdit = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterEdit.count { it.type == "برگشت_پرداخت_چک" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+
+        repository.cancelInvoice(editedInvoice)
+        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+        val historyAfterCancel = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterCancel.count { it.type == "برگشت_پرداخت_چک" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+    }
+
 }
