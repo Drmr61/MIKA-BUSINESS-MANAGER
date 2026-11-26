@@ -2376,7 +2376,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_removing_all_sales_items_preserves_customer_receipts_as_credit_36(): Unit = runBlocking {
+    fun test_paid_sales_invoice_rejects_removing_all_items_and_preserves_financial_state_36(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری حذف کامل اقلام", type = "مشتری"))
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب دریافت فروش", type = "بانک", currentBalance = 1_000_000L)
@@ -2417,7 +2417,6 @@ class V8IntegrationTest {
 
         assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-
         val loaded = repository.getInvoiceWithItemsDirect(invoiceId)!!
         val edited = loaded.invoice.copy(
             subtotal = 0L,
@@ -2425,41 +2424,30 @@ class V8IntegrationTest {
             paidAmount = 40_000L,
             remainingBalance = 0L
         )
-        val savedId = repository.saveInvoiceWithItems(edited, emptyList(), loaded.payments)
 
-        assertEquals(invoiceId, savedId)
-        val updated = repository.getInvoiceWithItemsDirect(invoiceId)!!
-        assertTrue(updated.items.isEmpty())
-        assertEquals(1, updated.payments.size)
-        // Editing through the UI must retain the original payment row identity.
-        assertEquals(loaded.payments.single().id, updated.payments.single().id)
-        val receiptTransactions = db.transactionDao()
-            .getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36")
-        assertEquals(1, receiptTransactions.size)
-        assertEquals(updated.payments.single().id, receiptTransactions.single().invoicePaymentId)
-        assertEquals(40_000L, updated.invoice.paidAmount)
-        assertEquals(0L, updated.invoice.remainingBalance)
-        // The original receipt remains real: it becomes customer credit instead of being erased.
-        assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(edited, emptyList(), loaded.payments)
+            }
+        }
+
+        // Rejected edits must be atomic: invoice, receipt, account and stock remain unchanged.
+        val unchanged = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(1, unchanged.items.size)
+        assertEquals(loaded.items.single().id, unchanged.items.single().id)
+        assertEquals(1, unchanged.payments.size)
+        assertEquals(loaded.payments.single().id, unchanged.payments.single().id)
+        assertEquals(100_000L, unchanged.invoice.finalTotal)
+        assertEquals(40_000L, unchanged.invoice.paidAmount)
+        assertEquals(60_000L, unchanged.invoice.remainingBalance)
+        assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(
             1,
             db.transactionDao().getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36").size
         )
-        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        // With every sales line removed, the retained receipt is customer credit,
-        // not sales revenue or gross profit.
-        assertEquals(
-            0L,
-            calculateGrossProfit(
-                db.invoiceDao().getAllInvoicesDirect(),
-                db.invoiceDao().getAllInvoiceItemsDirect(),
-                listOf(db.productDao().getProductByIdDirect(productId)!!)
-            )
-        )
-        assertEquals(0L, calculateNetSalesAndPurchases(db.invoiceDao().getAllInvoicesDirect()).first)
     }
-
 
     @Test
     fun test_repeated_backup_restore_is_idempotent_and_preserves_newer_balance_37(): Unit = runBlocking {
