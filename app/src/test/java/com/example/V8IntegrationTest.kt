@@ -12,6 +12,8 @@ import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import com.example.ui.viewmodel.calculateGrossProfit
+import com.example.ui.viewmodel.calculateNetProfit
+import com.example.ui.viewmodel.calculateStockShortages
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -4659,6 +4661,28 @@ class V8IntegrationTest {
             db.chequeDao().getChequeByIdDirect(chequeId)!!.status
         )
         assertEquals(300_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
+
+
+    @Test
+    fun test_net_profit_includes_other_income() {
+        assertEquals(130L, calculateNetProfit(grossProfit = 100L, totalExpenses = 20L, otherIncome = 50L))
+    }
+
+    @Test
+    fun test_stock_shortage_aggregates_duplicate_products_and_restores_existing_invoice_quantity() {
+        val product = Product(id = 7L, name = "کالای تکراری", currentStock = 3.0)
+        val first = InvoiceItem(productId = 7L, productName = product.name, quantity = 2.0)
+        val second = InvoiceItem(productId = 7L, productName = product.name, quantity = 2.0)
+
+        val shortage = calculateStockShortages(listOf(first, second), listOf(product))
+        assertEquals(1, shortage.size)
+        assertEquals(4.0, shortage.single().requestedQuantity, 0.0001)
+        assertEquals(3.0, shortage.single().availableQuantity, 0.0001)
+
+        val editingOldItem = InvoiceItem(productId = 7L, productName = product.name, quantity = 2.0)
+        assertTrue(calculateStockShortages(listOf(first, second), listOf(product), listOf(editingOldItem)).isEmpty())
     }
 
 

@@ -29,6 +29,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import kotlinx.coroutines.launch
@@ -148,6 +149,7 @@ fun CreateInvoiceScreen(
     var notes by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.notes ?: "") }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var pendingStockWarning by remember(editKey) { mutableStateOf<String?>(null) }
 
     // Load existing payments for editing invoice
     LaunchedEffect(editingInvoice) {
@@ -225,6 +227,71 @@ fun CreateInvoiceScreen(
         invoiceItems.isEmpty() &&
         paymentDrafts.isNotEmpty()
 
+    val persistInvoice: () -> Unit = {
+        coroutineScope.launch {
+            try {
+                val determinedMethod = when {
+                    paymentDrafts.isEmpty() -> "نسیه"
+                    paymentDrafts.size == 1 -> paymentDrafts.first().method
+                    else -> "ترکیبی_همزمان"
+                }
+
+                val effectiveDueDate = when {
+                    dueDateShamsi.isNotBlank() -> dueDateShamsi
+                    paymentDrafts.any { it.method == "چک" && it.chequeDueDate.isNotBlank() } ->
+                        paymentDrafts.first { it.method == "چک" && it.chequeDueDate.isNotBlank() }.chequeDueDate
+                    else -> ""
+                }
+
+                val invoice = Invoice(
+                    id = editingInvoice?.invoice?.id ?: 0L,
+                    invoiceNumber = editingInvoice?.invoice?.invoiceNumber ?: invoiceNumber,
+                    type = invoiceType,
+                    customerId = selectedCustomer?.id ?: 0L,
+                    customerName = selectedCustomer?.name ?: "مشتری متفرقه",
+                    dateShamsi = dateShamsi,
+                    dueDateShamsi = effectiveDueDate,
+                    subtotal = subtotal,
+                    discountAmount = discount,
+                    taxAmount = taxAmount,
+                    finalTotal = finalTotal,
+                    paidAmount = totalPaid,
+                    remainingBalance = remainingBalance,
+                    paymentMethod = determinedMethod,
+                    bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
+                    status = "قطعی",
+                    notes = notes,
+                    sourceInvoiceId = if (invoiceType == "برگشت_فروش") selectedSourceInvoice?.id else null
+                )
+
+                val paymentsToSave = paymentDrafts.map { draft ->
+                    val isSaleInvoice = invoice.type == "فروش"
+                    val chequeBookPart = if (!isSaleInvoice && draft.chequeBookId != null) " | دسته‌چک: ${draft.chequeBookId}" else ""
+                    InvoicePayment(
+                        invoiceId = 0L,
+                        invoiceNumber = invoice.invoiceNumber,
+                        method = draft.method,
+                        amount = draft.amount,
+                        bankAccountId = draft.bankAccountId,
+                        bankAccountTitle = if (draft.method == "چک") draft.chequeBankName.ifBlank { "بانک صادرکننده" } else draft.bankAccountTitle,
+                        trackingNumber = draft.trackingNumber,
+                        chequeId = draft.existingChequeId,
+                        notes = if (draft.method == "چک") {
+                            "بانک: ${draft.chequeBankName} | صادرکننده: ${draft.chequeDrawerName} | سررسید: ${draft.chequeDueDate}$chequeBookPart | توضیحات: ${draft.notes}".trim()
+                        } else {
+                            draft.notes
+                        }
+                    )
+                }
+
+                viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
+                onClose()
+            } catch (e: Exception) {
+                errorMessage = e.message ?: "خطا در ثبت فاکتور"
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -266,82 +333,21 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // Negative stock is permitted by the approved business rule.
-                            // Show a warning, but never block saving a finalized sales invoice.
+                            // Negative stock is allowed, but the user must confirm the warning before save.
                             if (invoiceType == "فروش") {
-                                val shortageNames = invoiceItems.mapNotNull { item ->
-                                    val product = products.find { it.id == item.productId }
-                                    if (product != null && !product.isService &&
-                                        item.quantity > product.currentStock
-                                    ) product.name else null
-                                }.distinct()
-                                if (shortageNames.isNotEmpty()) {
-                                    errorMessage = "هشدار کسری موجودی: ${shortageNames.joinToString("، ")}. فاکتور با موجودی منفی ثبت می‌شود."
+                                val previousItems = editingInvoice
+                                    ?.takeIf { it.invoice.type == "فروش" && it.invoice.status == "قطعی" }
+                                    ?.items.orEmpty()
+                                val shortages = calculateStockShortages(invoiceItems, products, previousItems)
+                                if (shortages.isNotEmpty()) {
+                                    pendingStockWarning = shortages.joinToString("\n") { shortage ->
+                                        "${shortage.productName}: درخواست ${CurrencyFormatter.formatQuantity(shortage.requestedQuantity, "عدد")}، موجودی قابل استفاده ${CurrencyFormatter.formatQuantity(shortage.availableQuantity, "عدد")}"
+                                    }
+                                    return@TextButton
                                 }
                             }
 
-                            coroutineScope.launch {
-                                try {
-                                    val determinedMethod = when {
-                                        paymentDrafts.isEmpty() -> "نسیه"
-                                        paymentDrafts.size == 1 -> paymentDrafts.first().method
-                                        else -> "ترکیبی_همزمان"
-                                    }
-
-                                    val effectiveDueDate = when {
-                                        dueDateShamsi.isNotBlank() -> dueDateShamsi
-                                        paymentDrafts.any { it.method == "چک" && it.chequeDueDate.isNotBlank() } ->
-                                            paymentDrafts.first { it.method == "چک" && it.chequeDueDate.isNotBlank() }.chequeDueDate
-                                        else -> ""
-                                    }
-
-                                    val invoice = Invoice(
-                                        id = editingInvoice?.invoice?.id ?: 0L,
-                                        invoiceNumber = editingInvoice?.invoice?.invoiceNumber ?: invoiceNumber,
-                                        type = invoiceType,
-                                        customerId = selectedCustomer?.id ?: 0L,
-                                        customerName = selectedCustomer?.name ?: "مشتری متفرقه",
-                                        dateShamsi = dateShamsi,
-                                        dueDateShamsi = effectiveDueDate,
-                                        subtotal = subtotal,
-                                        discountAmount = discount,
-                                        taxAmount = taxAmount,
-                                        finalTotal = finalTotal,
-                                        paidAmount = totalPaid,
-                                        remainingBalance = remainingBalance,
-                                        paymentMethod = determinedMethod,
-                                        bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
-                                        status = "قطعی",
-                                        notes = notes,
-                                        sourceInvoiceId = if (invoiceType == "برگشت_فروش") selectedSourceInvoice?.id else null
-                                    )
-
-                                    val paymentsToSave = paymentDrafts.map { draft ->
-                                        val isSaleInvoice = invoice.type == "فروش"
-                                        val chequeBookPart = if (!isSaleInvoice && draft.chequeBookId != null) " | دسته‌چک: ${draft.chequeBookId}" else ""
-                                        InvoicePayment(
-                                            invoiceId = 0L,
-                                            invoiceNumber = invoice.invoiceNumber,
-                                            method = draft.method,
-                                            amount = draft.amount,
-                                            bankAccountId = draft.bankAccountId,
-                                            bankAccountTitle = if (draft.method == "چک") draft.chequeBankName.ifBlank { "بانک صادرکننده" } else draft.bankAccountTitle,
-                                            trackingNumber = draft.trackingNumber,
-                                            chequeId = draft.existingChequeId,
-                                            notes = if (draft.method == "چک") {
-                                                "بانک: ${draft.chequeBankName} | صادرکننده: ${draft.chequeDrawerName} | سررسید: ${draft.chequeDueDate}$chequeBookPart | توضیحات: ${draft.notes}".trim()
-                                            } else {
-                                                draft.notes
-                                            }
-                                        )
-                                    }
-
-                                    viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
-                                    onClose()
-                                } catch (e: Exception) {
-                                    errorMessage = e.message ?: "خطا در ثبت فاکتور"
-                                }
-                            }
+                            persistInvoice()
                         },
                         modifier = Modifier.testTag("save_invoice_button")
                     ) {
@@ -1818,6 +1824,29 @@ fun CreateInvoiceScreen(
                 TextButton(onClick = { showAddPaymentDialog = false }) {
                     Text("انصراف")
                 }
+            }
+        )
+    }
+
+    if (pendingStockWarning != null) {
+        AlertDialog(
+            onDismissRequest = { pendingStockWarning = null },
+            title = { Text("هشدار کسری موجودی") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("موجودی بعضی کالاها برای این فاکتور کافی نیست:")
+                    Text(pendingStockWarning.orEmpty(), style = MaterialTheme.typography.bodyMedium)
+                    Text("طبق قاعده ثبت‌شده، فروش با موجودی منفی مجاز است. آیا با آگاهی از کسری موجودی، فاکتور ثبت شود؟")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingStockWarning = null
+                    persistInvoice()
+                }) { Text("تأیید و ثبت فاکتور") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingStockWarning = null }) { Text("بازگشت و اصلاح") }
             }
         )
     }

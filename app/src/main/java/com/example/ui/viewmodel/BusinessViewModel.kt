@@ -63,6 +63,35 @@ internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, 
     return netSales to netPurchases
 }
 
+internal data class ProductStockShortage(
+    val productName: String,
+    val requestedQuantity: Double,
+    val availableQuantity: Double
+)
+
+internal fun calculateStockShortages(
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    previouslySavedItems: List<InvoiceItem> = emptyList()
+): List<ProductStockShortage> {
+    val productsById = products.associateBy { it.id }
+    val previousQuantities = previouslySavedItems.groupBy { it.productId }
+        .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+
+    return invoiceItems.groupBy { it.productId }.mapNotNull { (productId, rows) ->
+        val product = productsById[productId] ?: return@mapNotNull null
+        if (product.isService) return@mapNotNull null
+        val requested = rows.sumOf { it.quantity }
+        val available = product.currentStock + (previousQuantities[productId] ?: 0.0)
+        if (requested > available + 1e-9) {
+            ProductStockShortage(product.name, requested, available)
+        } else null
+    }
+}
+
+internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
+    grossProfit + otherIncome - totalExpenses
+
 internal fun calculateGrossProfit(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>,
@@ -91,6 +120,7 @@ data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
     val totalExpenses: Long = 0L,
+    val totalOtherIncome: Long = 0L,
     val grossProfit: Long = 0L,
     val netProfit: Long = 0L,
     val totalCashAndBank: Long = 0L,
@@ -431,13 +461,15 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val totalGrossProfit = calculateGrossProfit(filteredInvoices, filteredItems, prodList)
 
         var totalExpenses = 0L
+        var totalOtherIncome = 0L
         for (tx in filteredTransactions) {
-            if (tx.type == "هزینه") {
-                totalExpenses += tx.amount
+            when (tx.type) {
+                "هزینه" -> totalExpenses += tx.amount
+                "درآمد_متفرقه" -> totalOtherIncome += tx.amount
             }
         }
 
-        val netProfit = totalGrossProfit - totalExpenses
+        val netProfit = calculateNetProfit(totalGrossProfit, totalExpenses, totalOtherIncome)
         val totalCashAndBank = accList.sumOf { it.currentBalance }
 
         // Receivables: sum of positive customer balance
@@ -461,6 +493,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             totalSales = totalSales,
             totalPurchases = totalPurchases,
             totalExpenses = totalExpenses,
+            totalOtherIncome = totalOtherIncome,
             grossProfit = totalGrossProfit,
             netProfit = netProfit,
             totalCashAndBank = totalCashAndBank,
