@@ -1614,6 +1614,7 @@ fun RecordTransactionDialog(
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     var paymentMethod by remember { mutableStateOf("نقدی") }
     var description by remember { mutableStateOf("") }
+    var pendingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
 
     val expenseCategories = listOf("اجاره", "حقوق و دستمزد", "قبوض آب/برق/گاز", "تبلیغات و بازاریابی", "حمل و نقل", "تعمیرات", "متفرقه")
 
@@ -1697,19 +1698,26 @@ fun RecordTransactionDialog(
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0) {
                     val acc = accounts.find { it.id == selectedAccountId }
-                    onSave(
-                        FinancialTransaction(
-                            type = type,
-                            amount = amt,
-                            bankAccountId = selectedAccountId,
-                            bankAccountName = acc?.title ?: "صندوق",
-                            category = if (type == "هزینه") selectedCategory else "",
-                            paymentMethod = paymentMethod,
-                            description = description.trim(),
-                            timestamp = System.currentTimeMillis(),
-                            dateShamsi = PersianDateHelper.getTodayPersianString()
-                        )
+                    val transaction = FinancialTransaction(
+                        type = type,
+                        amount = amt,
+                        bankAccountId = selectedAccountId,
+                        bankAccountName = acc?.title ?: "صندوق",
+                        category = if (type == "هزینه") selectedCategory else "",
+                        paymentMethod = paymentMethod,
+                        description = description.trim(),
+                        timestamp = System.currentTimeMillis(),
+                        dateShamsi = PersianDateHelper.getTodayPersianString()
                     )
+                    val incomingTypes = setOf(
+                        "دریافت_از_مشتری", "دریافت_از_تأمین_کننده",
+                        "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک"
+                    )
+                    if (acc != null && type !in incomingTypes && amt > acc.currentBalance) {
+                        pendingTransaction = transaction
+                    } else {
+                        onSave(transaction)
+                    }
                 }
             }) {
                 Text("ثبت")
@@ -1721,6 +1729,31 @@ fun RecordTransactionDialog(
             }
         }
     )
+
+    pendingTransaction?.let { transaction ->
+        val account = accounts.firstOrNull { it.id == transaction.bankAccountId }
+        val shortage = transaction.amount - (account?.currentBalance ?: 0L)
+        AlertDialog(
+            onDismissRequest = { pendingTransaction = null },
+            title = { Text("هشدار کسری موجودی") },
+            text = {
+                Text(
+                    "موجودی حساب «${account?.title ?: "حساب انتخاب‌شده"}» کافی نیست. " +
+                        "کسری موجودی: ${CurrencyFormatter.formatAmount(shortage, currency)}. " +
+                        "با تأیید شما، عملیات ثبت و مانده حساب منفی خواهد شد."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onSave(transaction)
+                    pendingTransaction = null
+                }) { Text("تأیید و ثبت") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTransaction = null }) { Text("بازگشت") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -1736,6 +1769,7 @@ fun TransferDialog(
     var toAccountId by remember { mutableStateOf(displayAccounts.getOrNull(1)?.id ?: 0L) }
     var amountInput by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var pendingTransfer by remember { mutableStateOf<Triple<Long, Long, String>?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1800,7 +1834,12 @@ fun TransferDialog(
             Button(onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0 && fromAccountId != toAccountId && fromAccountId > 0 && toAccountId > 0) {
-                    onTransfer(fromAccountId, toAccountId, amt, description)
+                    val source = accounts.firstOrNull { it.id == fromAccountId }
+                    if (source != null && amt > source.currentBalance) {
+                        pendingTransfer = Triple(fromAccountId, toAccountId, description)
+                    } else {
+                        onTransfer(fromAccountId, toAccountId, amt, description)
+                    }
                 }
             }) {
                 Text("انتقال")
@@ -1812,6 +1851,32 @@ fun TransferDialog(
             }
         }
     )
+
+    pendingTransfer?.let { transfer ->
+        val source = accounts.firstOrNull { it.id == transfer.first }
+        val amount = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
+        val shortage = amount - (source?.currentBalance ?: 0L)
+        AlertDialog(
+            onDismissRequest = { pendingTransfer = null },
+            title = { Text("هشدار کسری موجودی") },
+            text = {
+                Text(
+                    "موجودی حساب مبدأ «${source?.title ?: "حساب انتخاب‌شده"}» کافی نیست. " +
+                        "کسری موجودی پس از انتقال: ${CurrencyFormatter.formatAmount(shortage, currency)}. " +
+                        "با تأیید شما، انتقال انجام می‌شود و مانده حساب مبدأ منفی خواهد شد."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onTransfer(transfer.first, transfer.second, amount, transfer.third)
+                    pendingTransfer = null
+                }) { Text("تأیید و انتقال") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingTransfer = null }) { Text("بازگشت") }
+            }
+        )
+    }
 }
 
 @Composable
