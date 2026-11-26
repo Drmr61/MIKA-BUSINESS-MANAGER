@@ -1022,7 +1022,7 @@ fun CreateInvoiceScreen(
 
         AlertDialog(
             onDismissRequest = { showCustomerPicker = false },
-            title = { Text(if (invoiceType == "فروش") "انتخاب مشتری" else "انتخاب تأمین‌کننده یا طرف حساب") },
+            title = { Text(if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "انتخاب مشتری" else "انتخاب تأمین‌کننده یا طرف حساب") },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -1149,14 +1149,16 @@ fun CreateInvoiceScreen(
     // Add Product Item Dialog
     if (showAddProductDialog) {
         var selectedProduct by remember { mutableStateOf<Product?>(null) }
+        var selectedSourceLine by remember { mutableStateOf<InvoiceItem?>(null) }
         var productSearch by remember { mutableStateOf("") }
         var quantityInput by remember { mutableStateOf("1") }
         var unitPriceInput by remember { mutableStateOf(CurrencyFormatter.formatInput("0")) }
         var discountItemInput by remember { mutableStateOf(CurrencyFormatter.formatInput("0")) }
 
-        val filteredProducts = remember(products, productSearch) {
-            products.filter {
-                productSearch.isBlank() || it.name.contains(productSearch, ignoreCase = true) || it.code.contains(productSearch)
+        val filteredProducts = remember(products, productSearch, invoiceType, availableSourceItems) {
+            products.filter { product ->
+                (productSearch.isBlank() || product.name.contains(productSearch, ignoreCase = true) || product.code.contains(productSearch)) &&
+                    (invoiceType != "برگشت_فروش" || availableSourceItems.any { it.productId == product.id })
             }
         }
 
@@ -1187,7 +1189,14 @@ fun CreateInvoiceScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             selectedProduct = p
-                                            unitPriceInput = CurrencyFormatter.formatInput(if (invoiceType == "فروش") p.salePrice.toString() else p.purchasePrice.toString())
+                                            selectedSourceLine = if (invoiceType == "برگشت_فروش") availableSourceItems.firstOrNull { it.productId == p.id } else null
+                                            unitPriceInput = CurrencyFormatter.formatInput(
+                                                when {
+                                                    invoiceType == "برگشت_فروش" -> selectedSourceLine?.unitPrice ?: p.salePrice
+                                                    invoiceType == "فروش" -> p.salePrice
+                                                    else -> p.purchasePrice
+                                                }.toString()
+                                            )
                                         },
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                                 ) {
@@ -1241,7 +1250,8 @@ fun CreateInvoiceScreen(
                                 label = { Text("قیمت واحد") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1.2f),
-                                singleLine = true
+                                singleLine = true,
+                                readOnly = invoiceType == "برگشت_فروش"
                             )
                         }
 
@@ -1258,12 +1268,32 @@ fun CreateInvoiceScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                         val isQuantityValid = qty.isFinite() && qty > 0.0
+                        val sourceRemaining = selectedSourceLine?.let {
+                            it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
+                        } ?: 0.0
+                        val withinReturnableQuantity = invoiceType != "برگشت_فروش" ||
+                            (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
                         val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
+                        if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
+                            Text(
+                                text = "حداکثر مقدار قابل برگشت: \${CurrencyFormatter.formatQuantity(sourceRemaining, selectedProduct!!.unit)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        if (!withinReturnableQuantity) {
+                            Text(
+                                text = "مقدار برگشتی از مقدار باقی‌مانده در فاکتور اصلی بیشتر است.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RoseExpense,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         if (!isQuantityValid) {
                             Text(
                                 text = "تعداد باید عددی معتبر و بزرگتر از صفر باشد.",
@@ -1316,7 +1346,12 @@ fun CreateInvoiceScreen(
                     val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
                     // Insufficient stock is a warning only; only invalid quantities block adding the item.
-                    val canAdd = qty.isFinite() && qty > 0.0
+                    val sourceRemaining = selectedSourceLine?.let {
+                        it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
+                    } ?: 0.0
+                    val canAdd = qty.isFinite() && qty > 0.0 &&
+                        (invoiceType != "برگشت_فروش" ||
+                            (selectedSourceLine != null && qty <= sourceRemaining + 1e-9))
 
                     Button(
                         onClick = {
@@ -1333,7 +1368,10 @@ fun CreateInvoiceScreen(
                                     unit = prod.unit,
                                     quantity = qty,
                                     unitPrice = prc,
-                                    purchaseUnitCost = prod.purchasePrice,
+                                    purchaseUnitCost = if (invoiceType == "برگشت_فروش") {
+                                        selectedSourceLine?.purchaseUnitCost ?: prod.purchasePrice
+                                    } else prod.purchasePrice,
+                                    sourceInvoiceItemId = selectedSourceLine?.id,
                                     discount = disc,
                                     totalPrice = rowTotal
                                 )
@@ -1392,7 +1430,7 @@ fun CreateInvoiceScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        (if (isSale) listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک") else listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک", PaymentMethod.RECEIVED_CHEQUE)).forEach { m ->
+                        (if (invoiceType == "خرید") listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک", PaymentMethod.RECEIVED_CHEQUE) else listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک")).forEach { m ->
                             val label = when (m) {
                                 "نقدی" -> "نقد"
                                 "کارتخوان" -> "پوز"
