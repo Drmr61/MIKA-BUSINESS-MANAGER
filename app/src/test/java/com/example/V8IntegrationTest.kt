@@ -3826,6 +3826,130 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_sales_return_uses_original_historical_cost_and_rejects_excess_quantity() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت تاریخی", purchasePrice = 70L, salePrice = 100L, currentStock = 5.0)
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-SOURCE-HISTORICAL-01",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 70L
+                )
+            )
+        )
+        val sourceItem = db.invoiceDao().getItemsForInvoiceDirect(sourceInvoiceId).single()
+        val productAfterSale = db.productDao().getProductByIdDirect(productId)!!
+        repository.saveProduct(productAfterSale.copy(purchasePrice = 120L))
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-HISTORICAL-01",
+                type = "برگشت_فروش",
+                subtotal = 50L,
+                finalTotal = 50L,
+                status = "قطعی",
+                sourceInvoiceId = sourceInvoiceId
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت تاریخی",
+                    quantity = 0.5,
+                    unitPrice = 100L,
+                    totalPrice = 50L,
+                    purchaseUnitCost = 120L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            )
+        )
+        val returnedItem = db.invoiceDao().getItemsForInvoiceDirect(returnId).single()
+        assertEquals(70L, returnedItem.purchaseUnitCost)
+        assertEquals(sourceItem.id, returnedItem.sourceInvoiceItemId)
+
+        val stockAfterValidReturn = db.productDao().getProductByIdDirect(productId)!!.currentStock
+        val invoiceCountAfterValidReturn = db.invoiceDao().getAllInvoicesDirect().size
+        var rejected = false
+        try {
+            repository.saveInvoiceWithItems(
+                Invoice(
+                    invoiceNumber = "RETURN-OVER-QUANTITY-01",
+                    type = "برگشت_فروش",
+                    subtotal = 60L,
+                    finalTotal = 60L,
+                    status = "قطعی",
+                    sourceInvoiceId = sourceInvoiceId
+                ),
+                listOf(
+                    InvoiceItem(
+                        productId = productId,
+                        productName = "کالای آزمون برگشت تاریخی",
+                        quantity = 0.6,
+                        unitPrice = 100L,
+                        totalPrice = 60L,
+                        sourceInvoiceItemId = sourceItem.id
+                    )
+                )
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
+        assertEquals(stockAfterValidReturn, db.productDao().getProductByIdDirect(productId)!!.currentStock)
+        assertEquals(invoiceCountAfterValidReturn, db.invoiceDao().getAllInvoicesDirect().size)
+    }
+
+    @Test
+    fun test_migration_11_12_adds_nullable_original_invoice_reference_columns() {
+        val dbName = "migration_11_12_sales_return_links_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(11) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE \`invoices\` (\`id\` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL("CREATE TABLE \`invoice_items\` (\`id\` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_11_12.migrate(sqliteDb)
+            val expected = mapOf(
+                "invoices" to "sourceInvoiceId",
+                "invoice_items" to "sourceInvoiceItemId"
+            )
+            expected.forEach { (table, column) ->
+                sqliteDb.query("PRAGMA table_info(\`\${table}\`)").use { cursor ->
+                    var foundNullable = false
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(cursor.getColumnIndex("name")) == column) {
+                            foundNullable = cursor.getInt(cursor.getColumnIndex("notnull")) == 0
+                        }
+                    }
+                    assertTrue(foundNullable)
+                }
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
     fun test_gross_profit_uses_each_item_purchase_cost_and_reverses_sales_returns() {
         val products = listOf(
             Product(id = 1L, name = "کالای با حاشیه ۱۰ درصد", purchasePrice = 90L, salePrice = 100L),
