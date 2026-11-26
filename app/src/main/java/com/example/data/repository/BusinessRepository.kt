@@ -306,6 +306,21 @@ class BusinessRepository(private val database: AppDatabase) {
             }
 
             val allInvoices = invoiceDao.getAllInvoicesDirect()
+            val allItems = invoiceDao.getAllInvoiceItemsDirect()
+            val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
+            val sourceProductIds = sourceItems.values.map { it.productId }.toSet()
+            val legacyReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_فروش" &&
+                        it.sourceInvoiceId == null &&
+                        it.customerId == sourceInvoice.customerId &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            require(allItems.none { it.invoiceId in legacyReturnIds && it.productId in sourceProductIds }) {
+                "برای این مشتری برگشت فروش قدیمیِ بدون اتصال به فاکتور اصلی وجود دارد؛ برای جلوگیری از برگشت بیش‌ازحد، ابتدا سوابق قدیمی باید تطبیق داده شوند."
+            }
             val priorReturnIds = allInvoices.asSequence()
                 .filter {
                     it.type == "برگشت_فروش" &&
@@ -315,12 +330,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 .map { it.id }
                 .toSet()
-            val priorReturnsBySourceItem = invoiceDao.getAllInvoiceItemsDirect()
-                .asSequence()
+            val priorReturnsBySourceItem = allItems.asSequence()
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
                 .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
-            val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
             require(items.isNotEmpty()) { "برای برگشت فروش حداقل یک قلم باید انتخاب شود." }
             require(items.all { it.sourceInvoiceItemId != null }) {
                 "هر قلم برگشت باید به ردیف متناظر در فاکتور فروش اصلی متصل باشد."
