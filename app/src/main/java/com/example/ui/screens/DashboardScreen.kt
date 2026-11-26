@@ -321,7 +321,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     title = "موجودی نقد و بانک",
                     amount = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency),
                     icon = Icons.Default.AccountBalance,
-                    accentColor = MaterialTheme.colorScheme.primary,
+                    accentColor = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
