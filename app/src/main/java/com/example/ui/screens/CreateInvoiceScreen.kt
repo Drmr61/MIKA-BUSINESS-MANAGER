@@ -162,6 +162,9 @@ fun CreateInvoiceScreen(
         if (editingInvoice != null) {
             try {
                 hasRecordedPaymentHistory = viewModel.repository.hasRecordedInvoicePaymentsDirect(editingInvoice.invoice.id)
+            } catch (_: Exception) {
+                // If history cannot be checked, keep the last item until the invoice is verified.
+                hasRecordedPaymentHistory = true
             } finally {
                 paymentHistoryCheckComplete = true
             }
@@ -236,7 +239,6 @@ fun CreateInvoiceScreen(
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
     val hasAnyRecordedPayments = hasRecordedPaymentHistory || paymentDrafts.isNotEmpty()
     val mustKeepOneSalesItem = editingInvoice?.invoice?.type == "فروش" &&
-        invoiceType == "فروش" &&
         (!paymentHistoryCheckComplete || hasAnyRecordedPayments)
 
     val persistInvoice: () -> Unit = {
