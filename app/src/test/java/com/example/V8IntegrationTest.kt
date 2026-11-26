@@ -2487,6 +2487,45 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_confirmed_overdraft_expense_and_transfer_preserve_negative_account_balances_46(): Unit = runBlocking {
+        val expenseAccountId = repository.saveAccount(
+            BankAccount(title = "حساب هزینه", type = "بانک", currentBalance = 100L)
+        )
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 250L,
+                bankAccountId = expenseAccountId,
+                bankAccountName = "حساب هزینه",
+                category = "آزمایش کسری",
+                description = "برداشت بیش از موجودی"
+            )
+        )
+        assertEquals(-150L, repository.getAccountByIdDirect(expenseAccountId)!!.currentBalance)
+
+        val sourceId = repository.saveAccount(
+            BankAccount(title = "مبدأ کسری", type = "بانک", currentBalance = 50L)
+        )
+        val destinationId = repository.saveAccount(
+            BankAccount(title = "مقصد کسری", type = "بانک", currentBalance = 0L)
+        )
+        repository.transferBetweenAccounts(sourceId, destinationId, 90L, "انتقال بیش از موجودی")
+
+        assertEquals(-40L, repository.getAccountByIdDirect(sourceId)!!.currentBalance)
+        assertEquals(90L, repository.getAccountByIdDirect(destinationId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForAccountDirect(sourceId)
+                .count { it.type == "انتقال_حساب" }
+        )
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForAccountDirect(destinationId)
+                .count { it.type == "انتقال_حساب" }
+        )
+    }
+
+    @Test
     fun test_transfer_destination_survives_backup_restore_and_legacy_transactions_default_to_null_39(): Unit = runBlocking {
         val sourceId = repository.saveAccount(BankAccount(title = "مبدأ پشتیبان", type = "بانک", currentBalance = 2_000L))
         val destinationId = repository.saveAccount(BankAccount(title = "مقصد پشتیبان", type = "بانک", currentBalance = 0L))
