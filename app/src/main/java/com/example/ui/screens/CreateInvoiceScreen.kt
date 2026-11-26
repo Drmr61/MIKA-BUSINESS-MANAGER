@@ -190,10 +190,29 @@ fun CreateInvoiceScreen(
     val subtotal = remember(invoiceItems.toList()) {
         invoiceItems.sumOf { it.totalPrice }
     }
-    val discount = CurrencyFormatter.parseLongInput(discountInput) ?: 0L
+    val discount = if (
+        invoiceType == "برگشت_فروش" &&
+        selectedSourceInvoice != null &&
+        selectedSourceInvoice!!.subtotal > 0L
+    ) {
+        (subtotal.toDouble() * selectedSourceInvoice!!.discountAmount / selectedSourceInvoice!!.subtotal).toLong()
+    } else {
+        CurrencyFormatter.parseLongInput(discountInput) ?: 0L
+    }
     val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
     val taxRate = (CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0) / 100.0
-    val taxAmount = if (isTaxEnabled) (afterDiscount * taxRate).toLong() else 0L
+    val sourceNetBeforeTax = selectedSourceInvoice?.let {
+        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+    } ?: 0L
+    val taxAmount = if (
+        invoiceType == "برگشت_فروش" &&
+        selectedSourceInvoice != null &&
+        sourceNetBeforeTax > 0L
+    ) {
+        (afterDiscount.toDouble() * selectedSourceInvoice!!.taxAmount / sourceNetBeforeTax).toLong()
+    } else if (isTaxEnabled) {
+        (afterDiscount * taxRate).toLong()
+    } else 0L
     val finalTotal = afterDiscount + taxAmount
 
     // Total paid from all simultaneous payments
@@ -629,12 +648,13 @@ fun CreateInvoiceScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedTextField(
-                                value = discountInput,
-                                onValueChange = { discountInput = CurrencyFormatter.formatInput(it) },
+                                value = if (invoiceType == "برگشت_فروش") CurrencyFormatter.formatInput(discount.toString()) else discountInput,
+                                onValueChange = { if (invoiceType != "برگشت_فروش") discountInput = CurrencyFormatter.formatInput(it) },
                                 label = { Text("تخفیف کل ($currency)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
-                                singleLine = true
+                                singleLine = true,
+                                readOnly = invoiceType == "برگشت_فروش"
                             )
 
                             Column(modifier = Modifier.weight(1f)) {
@@ -1205,6 +1225,15 @@ fun CreateInvoiceScreen(
                                                 availableSourceItems.firstOrNull { it.productId == p.id }
                                             } else null
                                             selectedSourceLine = sourceLine
+                                            if (sourceLine != null) {
+                                                val remaining = sourceLine.quantity - (returnedQuantityBySourceItem[sourceLine.id] ?: 0.0)
+                                                val initialReturnQty = minOf(1.0, remaining).coerceAtLeast(0.0)
+                                                quantityInput = CurrencyFormatter.formatQuantityInput(initialReturnQty.toString())
+                                                val proratedDiscount = if (sourceLine.quantity > 0.0) {
+                                                    (sourceLine.discount * initialReturnQty / sourceLine.quantity).toLong().coerceAtLeast(0L)
+                                                } else 0L
+                                                discountItemInput = CurrencyFormatter.formatInput(proratedDiscount.toString())
+                                            }
                                             unitPriceInput = CurrencyFormatter.formatInput(
                                                 when {
                                                     invoiceType == "برگشت_فروش" -> sourceLine?.unitPrice ?: p.salePrice
@@ -1253,7 +1282,16 @@ fun CreateInvoiceScreen(
                         ) {
                             OutlinedTextField(
                                 value = quantityInput,
-                                onValueChange = { quantityInput = CurrencyFormatter.formatQuantityInput(it) },
+                                onValueChange = {
+                                    quantityInput = CurrencyFormatter.formatQuantityInput(it)
+                                    if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
+                                        val enteredQty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
+                                        val proportionalDiscount = if (selectedSourceLine!!.quantity > 0.0 && enteredQty.isFinite()) {
+                                            (selectedSourceLine!!.discount * enteredQty / selectedSourceLine!!.quantity).toLong().coerceAtLeast(0L)
+                                        } else 0L
+                                        discountItemInput = CurrencyFormatter.formatInput(proportionalDiscount.toString())
+                                    }
+                                },
                                 label = { Text("تعداد (${selectedProduct!!.unit})") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f),
@@ -1277,7 +1315,8 @@ fun CreateInvoiceScreen(
                             label = { Text("تخفیف این ردیف ($currency)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
-                            singleLine = true
+                            singleLine = true,
+                            readOnly = invoiceType == "برگشت_فروش"
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
