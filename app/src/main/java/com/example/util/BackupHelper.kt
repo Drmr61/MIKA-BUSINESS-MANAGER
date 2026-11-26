@@ -878,6 +878,9 @@ object BackupHelper {
                                 local.unit == sourceItem.optString("unit", local.unit) &&
                                 local.quantity == sourceItem.optDouble("quantity", local.quantity) &&
                                 local.unitPrice == sourceItem.optLong("unitPrice", local.unitPrice) &&
+                                (!sourceItem.has("purchaseUnitCost") ||
+                                    local.purchaseUnitCost == if (sourceItem.isNull("purchaseUnitCost")) null
+                                    else sourceItem.optLong("purchaseUnitCost", 0L)) &&
                                 local.discount == sourceItem.optLong("discount", local.discount) &&
                                 local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
                         }
