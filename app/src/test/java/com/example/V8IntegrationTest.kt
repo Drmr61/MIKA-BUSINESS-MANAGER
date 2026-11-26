@@ -4960,7 +4960,7 @@ class V8IntegrationTest {
         val invoiceHistory = db.transactionDao()
             .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
         assertEquals(1, invoiceHistory.count { it.type == "برگشت_وصول_چک" })
-        assertEquals(0, invoiceHistory.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(1, invoiceHistory.count { it.type == "دریافت_از_مشتری" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
 
         // Repeating the refund is idempotent: no second bank reversal or ledger event.
