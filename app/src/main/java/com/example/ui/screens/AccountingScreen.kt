@@ -1073,7 +1073,6 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 }
             }
         )
-    }
 
         if (showOverdraftConfirmation) {
             val selectedAccount = accounts.firstOrNull { it.id == selectedBankId }
