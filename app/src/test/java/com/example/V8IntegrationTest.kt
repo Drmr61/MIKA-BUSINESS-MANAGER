@@ -4032,7 +4032,7 @@ class V8IntegrationTest {
             Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
         )
         val invoiceNumber = "BACKUP-HISTORICAL-COST-01"
-        repository.saveInvoiceWithItems(
+        val originalSaleId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = invoiceNumber,
                 type = "فروش",
@@ -4065,6 +4065,29 @@ class V8IntegrationTest {
             90L,
             db.invoiceDao().getItemsForInvoiceDirect(loadedInvoice.invoice.id).single().purchaseUnitCost
         )
+        val originalItem = db.invoiceDao().getItemsForInvoiceDirect(originalSaleId).single()
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "BACKUP-HISTORICAL-RETURN-01",
+                type = "برگشت_فروش",
+                dateShamsi = "1405/09/09",
+                subtotal = 25L,
+                finalTotal = 25L,
+                status = "قطعی",
+                sourceInvoiceId = originalSaleId
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای تاریخی",
+                    quantity = 0.25,
+                    unitPrice = 100L,
+                    totalPrice = 25L,
+                    sourceInvoiceItemId = originalItem.id,
+                    purchaseUnitCost = 120L
+                )
+            )
+        )
 
         val backupJson = BackupHelper.createBackupJson(repository)
         val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
@@ -4078,6 +4101,13 @@ class V8IntegrationTest {
                 .getItemsForInvoiceDirect(restoredInvoice.id)
                 .single()
             assertEquals(90L, restoredItem.purchaseUnitCost)
+            val restoredReturn = restoredDb.invoiceDao().getInvoiceByNumberDirect("BACKUP-HISTORICAL-RETURN-01")!!
+            val restoredReturnItem = restoredDb.invoiceDao()
+                .getItemsForInvoiceDirect(restoredReturn.id)
+                .single()
+            assertEquals(restoredInvoice.id, restoredReturn.sourceInvoiceId)
+            assertEquals(restoredItem.id, restoredReturnItem.sourceInvoiceItemId)
+            assertEquals(90L, restoredReturnItem.purchaseUnitCost)
         } finally {
             restoredDb.close()
         }
