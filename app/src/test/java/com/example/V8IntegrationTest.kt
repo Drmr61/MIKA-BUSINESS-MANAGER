@@ -5087,4 +5087,99 @@ class V8IntegrationTest {
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
 
+
+    @Test
+    fun test_refunded_and_voided_cleared_payable_cheques_survive_purchase_invoice_edit_and_cancel_53(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون استرداد و ابطال خرید", type = "بانک", currentBalance = 2_000_000L)
+        )
+
+        val terminalCases = listOf(
+            Triple(ChequeStatus.REFUNDED, "REFUNDED", "استرداد چک پرداختی"),
+            Triple(ChequeStatus.VOIDED, "VOIDED", "ابطال چک پرداختی")
+        )
+
+        terminalCases.forEachIndexed { index, (terminalStatus, suffix, actionReason) ->
+            val supplierId = repository.saveCustomer(
+                Customer(name = "تأمین‌کننده $suffix", type = "تأمین‌کننده")
+            )
+            val invoiceNumber = "PUR-$suffix-CHEQUE-EDIT-CANCEL-53"
+            val invoiceId = repository.saveInvoiceWithItems(
+                Invoice(
+                    invoiceNumber = invoiceNumber,
+                    type = "خرید",
+                    customerId = supplierId,
+                    customerName = "تأمین‌کننده $suffix",
+                    dateShamsi = "1405/10/24",
+                    finalTotal = 400_000L,
+                    paidAmount = 150_000L,
+                    remainingBalance = 250_000L,
+                    paymentMethod = "چک",
+                    status = "قطعی"
+                ),
+                emptyList(),
+                listOf(
+                    InvoicePayment(
+                        method = PaymentMethod.CHEQUE,
+                        amount = 150_000L,
+                        trackingNumber = "OWN-$suffix-53",
+                        bankAccountId = bankId,
+                        bankAccountTitle = "حساب آزمون استرداد و ابطال خرید"
+                    )
+                )
+            )
+            val cheque = db.chequeDao().getChequesForInvoiceDirect(invoiceNumber).single()
+
+            repository.clearCheque(cheque.id, bankId, "1405/10/25")
+            assertEquals(2_000_000L - ((index + 1) * 150_000L), repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+            when (terminalStatus) {
+                ChequeStatus.REFUNDED -> repository.refundCheque(cheque.id, actionReason)
+                ChequeStatus.VOIDED -> repository.voidCheque(cheque.id, actionReason)
+                else -> error("وضعیت آزمون پشتیبانی نمی‌شود.")
+            }
+
+            val expectedBankBalance = 2_000_000L - (index * 150_000L)
+            assertEquals(expectedBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+            assertEquals(terminalStatus, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+            assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+            assertEquals(-400_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+
+            val historyAfterTerminalAction = db.transactionDao().getTransactionsForInvoiceDirect(invoiceNumber)
+            assertEquals(1, historyAfterTerminalAction.count { it.type == "پرداخت_به_تأمین_کننده" })
+            assertEquals(1, historyAfterTerminalAction.count { it.type == "برگشت_پرداخت_چک" })
+
+            val terminalInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+            repository.saveInvoiceWithItems(
+                terminalInvoice.copy(notes = "ویرایش پس از $suffix چک"),
+                emptyList(),
+                emptyList()
+            )
+
+            val editedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+            assertEquals(0L, editedInvoice.paidAmount)
+            assertEquals(400_000L, editedInvoice.remainingBalance)
+            assertEquals(-400_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+            assertEquals(expectedBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+            assertEquals(terminalStatus, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+            assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+
+            val historyAfterEdit = db.transactionDao().getTransactionsForInvoiceDirect(invoiceNumber)
+            assertEquals(1, historyAfterEdit.count { it.type == "پرداخت_به_تأمین_کننده" })
+            assertEquals(1, historyAfterEdit.count { it.type == "برگشت_پرداخت_چک" })
+            assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
+
+            repository.cancelInvoice(editedInvoice)
+            assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+            assertEquals(0L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+            assertEquals(expectedBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+            assertEquals(terminalStatus, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+
+            val historyAfterCancel = db.transactionDao().getTransactionsForInvoiceDirect(invoiceNumber)
+            assertEquals(1, historyAfterCancel.count { it.type == "پرداخت_به_تأمین_کننده" })
+            assertEquals(1, historyAfterCancel.count { it.type == "برگشت_پرداخت_چک" })
+            assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
+        }
+    }
+
 }
