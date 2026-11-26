@@ -4958,6 +4958,22 @@ class V8IntegrationTest {
         assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
 
+        // Even after the cheque payment row is removed by refund processing, the
+        // linked cheque/audit history means the paid invoice must retain at least one item.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    updatedInvoice.copy(subtotal = 0L, finalTotal = 0L, notes = "تلاش حذف همه اقلام پس از استرداد"),
+                    emptyList(),
+                    emptyList()
+                )
+            }
+        }
+        assertEquals(1, repository.getInvoiceWithItemsDirect(invoiceId)!!.items.size)
+        assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(ChequeStatus.REFUNDED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+
         val invoiceHistory = db.transactionDao()
             .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
         assertEquals(1, invoiceHistory.count { it.type == "برگشت_وصول_چک" })
