@@ -2431,6 +2431,17 @@ class V8IntegrationTest {
             db.transactionDao().getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36").size
         )
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        // With every sales line removed, the retained receipt is customer credit,
+        // not sales revenue or gross profit.
+        assertEquals(
+            0L,
+            calculateGrossProfit(
+                db.invoiceDao().getAllInvoicesDirect(),
+                db.invoiceDao().getAllInvoiceItemsDirect(),
+                listOf(db.productDao().getProductByIdDirect(productId)!!)
+            )
+        )
+        assertEquals(0L, calculateNetSalesAndPurchases(db.invoiceDao().getAllInvoicesDirect()).first)
     }
 
 
