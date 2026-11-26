@@ -983,7 +983,7 @@ fun CreateInvoiceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(if (isSale) "مانده طلب / نسیه:" else "مانده بدهی به تأمین‌کننده:", style = MaterialTheme.typography.bodyMedium)
+                            Text(when (invoiceType) { "فروش" -> "مانده طلب / نسیه:"; "برگشت_فروش" -> "مانده پرداخت به مشتری:"; else -> "مانده بدهی به تأمین‌کننده:" }, style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 CurrencyFormatter.formatAmount(remainingBalance, currency),
                                 style = MaterialTheme.typography.bodyMedium,
