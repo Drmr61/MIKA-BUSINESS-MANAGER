@@ -366,6 +366,16 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            if (existingInvoice.type == "فروش") {
+                val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
+                    it.type == "برگشت_فروش" &&
+                        it.sourceInvoiceId == existingInvoice.id &&
+                        it.status == "قطعی"
+                }
+                require(!hasFinalizedReturns) {
+                    "این فاکتور فروش دارای برگشت قطعی است؛ برای حفظ ارتباط تاریخی و محاسبات انبار و سود، ویرایش فاکتور اصلی مجاز نیست."
+                }
+            }
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
             originalItemsById = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id).associateBy { it.id }
 
@@ -997,6 +1007,16 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun cancelInvoice(invoice: Invoice) = database.withTransaction {
         val current = invoiceDao.getInvoiceByIdDirect(invoice.id) ?: return@withTransaction
         if (current.status == "باطل شده") return@withTransaction
+        if (current.type == "فروش") {
+            val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
+                it.type == "برگشت_فروش" &&
+                    it.sourceInvoiceId == current.id &&
+                    it.status == "قطعی"
+            }
+            require(!hasFinalizedReturns) {
+                "این فاکتور فروش دارای برگشت قطعی است؛ ابتدا باید برگشت‌های مرتبط تعیین تکلیف شوند. ابطال فاکتور اصلی انجام نشد."
+            }
+        }
         if (current.status == "قطعی") {
             reverseFinalizedInvoiceEffects(current, isCancel = true)
         } else {
