@@ -4967,6 +4967,26 @@ class V8IntegrationTest {
         repository.refundCheque(cheque.id, "تکرار استرداد")
         assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+
+        // Editing the invoice after refund must not reverse the already-reversed
+        // cheque a second time or erase either the original settlement or reversal history.
+        repository.saveInvoiceWithItems(
+            updatedInvoice.copy(notes = "ویرایش پس از استرداد چک"),
+            emptyList(),
+            emptyList()
+        )
+        assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(
+            ChequeStatus.REFUNDED,
+            db.chequeDao().getChequeByIdDirect(cheque.id)!!.status
+        )
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+        val historyAfterEdit = db.transactionDao()
+            .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
+        assertEquals(1, historyAfterEdit.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(1, historyAfterEdit.count { it.type == "برگشت_وصول_چک" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
 
 }
