@@ -412,7 +412,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
-            if (existingInvoice.type == "فروش" && normalizedInvoice.type == "فروش" && items.isEmpty() &&
+            if (existingInvoice.type == "فروش" && items.isEmpty() &&
                 hasRecordedInvoicePaymentsDirect(existingInvoice.id)
             ) {
                 throw IllegalArgumentException(
@@ -1930,6 +1930,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val invoice = invoiceDao.getInvoiceByIdDirect(invoiceId) ?: return false
         if (invoice.paidAmount > 0L) return true
         if (invoiceDao.getPaymentsForInvoiceDirect(invoiceId).isNotEmpty()) return true
+        if (getChequesOwnedByInvoice(invoice).isNotEmpty()) return true
         return transactionDao.getTransactionsForInvoiceDirect(invoice.invoiceNumber).any { transaction ->
             transaction.invoicePaymentId != null ||
                 transaction.type in setOf("دریافت_از_مشتری", "برگشت_وصول_چک")
