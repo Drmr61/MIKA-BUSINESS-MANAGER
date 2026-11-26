@@ -1100,7 +1100,8 @@ class V8IntegrationTest {
                 dateShamsi = "1405/09/01",
                 subtotal = 200L,
                 finalTotal = 200L,
-                remainingBalance = 200L,
+                paidAmount = 200L,
+                remainingBalance = 0L,
                 status = "قطعی"
             ),
             listOf(
@@ -1111,6 +1112,13 @@ class V8IntegrationTest {
                     unitPrice = 100L,
                     totalPrice = 200L,
                     purchaseUnitCost = 40L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 200L,
+                    bankAccountId = bankId
                 )
             )
         )
@@ -1141,7 +1149,7 @@ class V8IntegrationTest {
             ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
-        assertEquals(970L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_170L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(130L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(
             "پرداخت_به_مشتری",
@@ -1162,7 +1170,7 @@ class V8IntegrationTest {
             emptyList(),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
-        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(70L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(
             "دریافت_از_تأمین_کننده",
@@ -1274,7 +1282,7 @@ class V8IntegrationTest {
         // If that cleared cheque is later bounced, the bank amount is restored and
         // the customer credit is reopened because the refund was not completed.
         repository.bounceCheque(outgoingCheque, "چک پرداختی برگشت خورد")
-        assertEquals(1_020L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_220L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(outgoingCheque)!!.status)
         assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(outgoingChequeInvoiceId)!!.paidAmount)
