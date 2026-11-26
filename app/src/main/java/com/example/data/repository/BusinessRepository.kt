@@ -283,6 +283,74 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
 
+        // A sales return must point to one finalized original sale and to its exact
+        // source lines. Validate cumulative returned quantities before any stock,
+        // customer-balance, cheque, or ledger effects are changed.
+        val sourceItemsById: Map<Long, InvoiceItem> = if (normalizedInvoice.type == "برگشت_فروش") {
+            val sourceInvoiceId = normalizedInvoice.sourceInvoiceId
+                ?: throw IllegalArgumentException("برای برگشت فروش باید فاکتور فروش اصلی انتخاب شود.")
+            val sourceInvoice = invoiceDao.getInvoiceByIdDirect(sourceInvoiceId)
+                ?: throw IllegalArgumentException("فاکتور فروش اصلی یافت نشد.")
+            require(sourceInvoice.type == "فروش" && sourceInvoice.status == "قطعی") {
+                "فقط از فاکتور فروش قطعی می‌توان برگشت ثبت کرد."
+            }
+            require(normalizedInvoice.customerId == sourceInvoice.customerId) {
+                "طرف حساب برگشت باید با مشتری فاکتور اصلی یکسان باشد."
+            }
+            if (normalizedInvoice.id > 0L) {
+                val existingReturn = invoiceDao.getInvoiceByIdDirect(normalizedInvoice.id)
+                    ?: throw IllegalArgumentException("فاکتور برگشت برای ویرایش یافت نشد.")
+                require(existingReturn.sourceInvoiceId == sourceInvoiceId) {
+                    "فاکتور اصلی برگشت پس از ثبت قابل تغییر نیست."
+                }
+            }
+
+            val allInvoices = invoiceDao.getAllInvoicesDirect()
+            val priorReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_فروش" &&
+                        it.sourceInvoiceId == sourceInvoiceId &&
+                        it.id != normalizedInvoice.id &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            val priorReturnsBySourceItem = invoiceDao.getAllInvoiceItemsDirect()
+                .asSequence()
+                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
+                .groupBy { it.sourceInvoiceItemId!! }
+                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+            val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
+            require(items.isNotEmpty()) { "برای برگشت فروش حداقل یک قلم باید انتخاب شود." }
+            require(items.all { it.sourceInvoiceItemId != null }) {
+                "هر قلم برگشت باید به ردیف متناظر در فاکتور فروش اصلی متصل باشد."
+            }
+            require(items.mapNotNull { it.sourceInvoiceItemId }.distinct().size == items.size) {
+                "یک ردیف از فاکتور اصلی نمی‌تواند در یک برگشت چند بار تکرار شود."
+            }
+            items.forEach { returnedItem ->
+                val sourceItemId = returnedItem.sourceInvoiceItemId!!
+                val sourceItem = sourceItems[sourceItemId]
+                    ?: throw IllegalArgumentException("ردیف انتخاب‌شده متعلق به فاکتور فروش اصلی نیست.")
+                require(returnedItem.productId == sourceItem.productId) {
+                    "کالای برگشتی با کالای ردیف اصلی مطابقت ندارد."
+                }
+                require(returnedItem.unitPrice == sourceItem.unitPrice) {
+                    "قیمت فروش کالای برگشتی باید مطابق فاکتور اصلی باشد."
+                }
+                val alreadyReturned = priorReturnsBySourceItem[sourceItemId] ?: 0.0
+                require(alreadyReturned + returnedItem.quantity <= sourceItem.quantity + 1e-9) {
+                    "مقدار برگشتی از مقدار فروخته‌شده در فاکتور اصلی بیشتر است."
+                }
+            }
+            sourceItems
+        } else {
+            require(normalizedInvoice.sourceInvoiceId == null && items.all { it.sourceInvoiceItemId == null }) {
+                "اتصال به فاکتور اصلی فقط برای برگشت فروش مجاز است."
+            }
+            emptyMap()
+        }
+
         val preservedClearedChequeIds = mutableSetOf<Long>()
         val effectiveInvoiceNumber: String
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
@@ -349,7 +417,12 @@ class BusinessRepository(private val database: AppDatabase) {
         val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
         val mappedItems = items.map { item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
-            val purchaseUnitCost = if (previousItem != null) {
+            val purchaseUnitCost = if (normalizedInvoice.type == "برگشت_فروش") {
+                val sourceItem = item.sourceInvoiceItemId?.let(sourceItemsById::get)
+                    ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
+                sourceItem.purchaseUnitCost
+                    ?: productDao.getProductByIdDirect(sourceItem.productId)?.purchasePrice
+            } else if (previousItem != null) {
                 // Editing an existing line must never rewrite its historical purchase cost.
                 previousItem.purchaseUnitCost
             } else {
