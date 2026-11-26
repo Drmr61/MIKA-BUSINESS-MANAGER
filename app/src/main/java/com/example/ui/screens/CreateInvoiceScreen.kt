@@ -149,6 +149,9 @@ fun CreateInvoiceScreen(
     var notes by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.notes ?: "") }
 
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var hasRecordedPaymentHistory by remember(editKey) {
+        mutableStateOf(editingInvoice?.invoice?.paidAmount?.let { it > 0L } ?: false)
+    }
     var pendingStockWarning by remember(editKey) { mutableStateOf<String?>(null) }
     var pendingAccountWarning by remember(editKey) { mutableStateOf<String?>(null) }
     var accountShortageConfirmed by remember(editKey) { mutableStateOf(false) }
@@ -156,6 +159,7 @@ fun CreateInvoiceScreen(
     // Load existing payments for editing invoice
     LaunchedEffect(editingInvoice) {
         if (editingInvoice != null) {
+            hasRecordedPaymentHistory = viewModel.repository.hasRecordedInvoicePaymentsDirect(editingInvoice.invoice.id)
             val payments = viewModel.repository.getPaymentsForInvoiceDirect(editingInvoice.invoice.id)
             paymentDrafts.clear()
             paymentDrafts.addAll(payments.map { p ->
@@ -225,10 +229,10 @@ fun CreateInvoiceScreen(
         paymentDrafts.sumOf { it.amount }
     }
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
-    val isReceiptOnlySalesEdit = editingInvoice != null &&
+    val hasAnyRecordedPayments = hasRecordedPaymentHistory || paymentDrafts.isNotEmpty()
+    val mustKeepOneSalesItem = editingInvoice?.invoice?.type == "فروش" &&
         invoiceType == "فروش" &&
-        invoiceItems.isEmpty() &&
-        paymentDrafts.isNotEmpty()
+        hasAnyRecordedPayments
 
     val persistInvoice: () -> Unit = {
         coroutineScope.launch {
@@ -353,8 +357,8 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
-                                errorMessage = "لطفاً حداقل یک کالا یا خدمت به فاکتور اضافه کنید؛ مگر اینکه در حال نگه‌داشتن دریافت‌های قطعی مشتری پس از حذف همه اقلام فاکتور فروش باشید."
+                            if (invoiceItems.isEmpty()) {
+                                errorMessage = "فاکتور باید حداقل یک کالا یا خدمت داشته باشد. اگر قصد برگشت کامل کالاها را دارید، از بخش فاکتورها فاکتور برگشت از فروش ثبت کنید."
                                 return@TextButton
                             }
                             if (selectedCustomer == null) {
@@ -366,9 +370,8 @@ fun CreateInvoiceScreen(
                                 return@TextButton
                             }
 
-                            // For a receipt-only edit of a finalized sales invoice, keep
-                            // the original receipts as customer credit instead of discarding them.
-                            if (totalPaid > finalTotal && !isReceiptOnlySalesEdit) {
+                            // Recorded payments cannot be converted into customer credit by deleting all sale lines.
+                            if (totalPaid > finalTotal) {
                                 errorMessage = "مجموع پرداخت‌ها/دریافت‌ها نباید از مبلغ نهایی فاکتور بیشتر باشد."
                                 return@TextButton
                             }
@@ -664,7 +667,15 @@ fun CreateInvoiceScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.primary
                                 )
-                                IconButton(onClick = { invoiceItems.removeAt(index) }) {
+                                IconButton(
+                                    onClick = {
+                                        if (mustKeepOneSalesItem && invoiceItems.size == 1) {
+                                            errorMessage = "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، از بخش فاکتورها گزینه «برگشت از فروش» را انتخاب و همه اقلام را در فاکتور برگشت ثبت کنید. موجودی به انبار بازمی‌گردد و سوابق پرداخت مشتری بدون تغییر حفظ می‌شود."
+                                        } else {
+                                            invoiceItems.removeAt(index)
+                                        }
+                                    }
+                                ) {
                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense)
                                 }
                             }
@@ -780,14 +791,7 @@ fun CreateInvoiceScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                         }
-                        if (isReceiptOnlySalesEdit) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                "دریافت‌های قطعی حفظ می‌شوند؛ مبلغ آن‌ها از بدهی مشتری کم می‌شود و مانده اضافه به‌عنوان بستانکاری او ثبت خواهد شد.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = EmeraldSuccess
-                            )
-                        }
+
                     }
                 }
             }
