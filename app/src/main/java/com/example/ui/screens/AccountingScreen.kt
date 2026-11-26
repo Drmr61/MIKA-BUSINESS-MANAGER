@@ -1780,7 +1780,7 @@ fun RecordTransactionDialog(
                         dateShamsi = PersianDateHelper.getTodayPersianString()
                     )
                     // Keep this classification aligned with BusinessRepository.recordTransaction.
-                    val incomingTypes = setOf("دریافت_از_مشتری", "درآمد_متفرقه", "تسویه_فاکتور")
+                    val incomingTypes = setOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
                     if (acc != null && type !in incomingTypes && amt > acc.currentBalance) {
                         pendingTransaction = transaction
                     } else {
