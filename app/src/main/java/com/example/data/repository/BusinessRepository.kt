@@ -351,10 +351,44 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(returnedItem.unitPrice == sourceItem.unitPrice) {
                     "قیمت فروش کالای برگشتی باید مطابق فاکتور اصلی باشد."
                 }
+                require(sourceItem.quantity > 0.0) {
+                    "مقدار ردیف اصلی برای محاسبه برگشت معتبر نیست."
+                }
+                val expectedLineDiscount = (
+                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
+                ).toLong().coerceAtLeast(0L)
+                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
+                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
+                    "مبلغ ردیف برگشت از محدوده عددی معتبر خارج است."
+                }
+                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
+                    "تخفیف و مبلغ ردیف برگشت باید متناسب با ردیف فاکتور اصلی باشد."
+                }
                 val alreadyReturned = priorReturnsBySourceItem[sourceItemId] ?: 0.0
                 require(alreadyReturned + returnedItem.quantity <= sourceItem.quantity + 1e-9) {
                     "مقدار برگشتی از مقدار فروخته‌شده در فاکتور اصلی بیشتر است."
                 }
+            }
+            val returnSubtotal = items.sumOf { it.totalPrice }
+            require(normalizedInvoice.subtotal == returnSubtotal) {
+                "جمع اقلام برگشت با مبلغ ردیف‌ها برابر نیست."
+            }
+            val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
+                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+            } else 0L
+            require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
+                "تخفیف برگشت باید متناسب با تخفیف فاکتور اصلی باشد."
+            }
+            val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
+            val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
+            val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
+                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+            } else 0L
+            require(normalizedInvoice.taxAmount == expectedReturnTax &&
+                normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
+            ) {
+                "مالیات و مبلغ نهایی برگشت باید متناسب با فاکتور فروش اصلی باشد."
             }
             sourceItems
         } else {
