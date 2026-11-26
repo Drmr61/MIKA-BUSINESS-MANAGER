@@ -2227,7 +2227,12 @@ class BusinessRepository(private val database: AppDatabase) {
     ): Map<Long, Long> {
         val idMapping = mutableMapOf<Long, Long>()
 
-        for (incoming in invoices) {
+        // Restore source sales before their return invoices so source IDs can be remapped
+        // when the receiving device already has the same invoice under a different local ID.
+        for (rawIncoming in invoices.sortedBy { if (it.type == "برگشت_فروش") 1 else 0 }) {
+            val incoming = rawIncoming.copy(
+                sourceInvoiceId = rawIncoming.sourceInvoiceId?.let { idMapping[it] ?: it }
+            )
             val existingByNumber = incoming.invoiceNumber.takeIf { it.isNotBlank() }
                 ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
             val existingById = incoming.id.takeIf { it > 0L }
