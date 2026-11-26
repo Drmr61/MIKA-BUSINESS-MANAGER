@@ -282,14 +282,6 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
-        if (normalizedInvoice.type == "فروش" && items.isEmpty() &&
-            (normalizedInvoice.paidAmount > 0L || payments.isNotEmpty())
-        ) {
-            throw IllegalArgumentException(
-                "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، فاکتور برگشت از فروش ثبت کنید تا موجودی به انبار بازگردد و سوابق پرداخت مشتری حفظ شود."
-            )
-        }
-
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
         // customer-balance, cheque, or ledger effects are changed.
