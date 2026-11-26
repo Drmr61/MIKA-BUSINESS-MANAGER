@@ -272,7 +272,7 @@ fun CreateInvoiceScreen(
                     val chequeBookPart = if (!isSaleInvoice && draft.chequeBookId != null) " | دسته‌چک: ${draft.chequeBookId}" else ""
                     InvoicePayment(
                         id = draft.persistedPaymentId ?: 0L,
-                        invoiceId = 0L,
+                        invoiceId = editingInvoice?.invoice?.id ?: 0L,
                         invoiceNumber = invoice.invoiceNumber,
                         method = draft.method,
                         amount = draft.amount,
