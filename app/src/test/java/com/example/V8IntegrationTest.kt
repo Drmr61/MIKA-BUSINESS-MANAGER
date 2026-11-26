@@ -1217,6 +1217,22 @@ class V8IntegrationTest {
             "پرداخت_به_مشتری",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CLEAR-01").single().type
         )
+        // Clearing our own cheque for a sales return reduces the bank balance,
+        // but does not alter the already-settled customer credit a second time.
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        // If that cleared cheque is later bounced, the bank amount is restored and
+        // the customer credit is reopened because the refund was not completed.
+        repository.bounceCheque(outgoingCheque, "چک پرداختی برگشت خورد")
+        assertEquals(1_020L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(outgoingCheque)!!.status)
+        assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(outgoingChequeInvoiceId)!!.paidAmount)
+        assertTrue(
+            db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CLEAR-01")
+                .any { it.type == "برگشت_پرداخت_چک" }
+        )
     }
 
     @Test
