@@ -44,6 +44,8 @@ fun CreateInvoiceScreen(
     val coroutineScope = rememberCoroutineScope()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val allInvoiceItems by viewModel.repository.allInvoiceItems.collectAsStateWithLifecycle(initialValue = emptyList())
     val allAccounts by viewModel.accounts.collectAsStateWithLifecycle()
     val activeAccounts by viewModel.activeAccounts.collectAsStateWithLifecycle()
     val accounts = remember(activeAccounts, allAccounts) {
@@ -55,6 +57,16 @@ fun CreateInvoiceScreen(
     val currency = settings?.currency ?: "تومان"
 
     val editKey = editingInvoice?.invoice?.id ?: 0L
+    var selectedSourceInvoice by remember(editKey) {
+        mutableStateOf(editingInvoice?.invoice?.sourceInvoiceId?.let { sourceId ->
+            invoices.find { it.id == sourceId }
+        })
+    }
+    var showSourceInvoicePicker by remember { mutableStateOf(false) }
+    LaunchedEffect(invoices, editKey) {
+        val sourceId = editingInvoice?.invoice?.sourceInvoiceId
+        if (sourceId != null) selectedSourceInvoice = invoices.find { it.id == sourceId }
+    }
     val initialTaxPct = remember(editKey, settings) {
         val inv = editingInvoice?.invoice
         if (inv != null && inv.taxAmount > 0L) {
@@ -98,6 +110,28 @@ fun CreateInvoiceScreen(
             if (editingInvoice != null) {
                 addAll(editingInvoice.items)
             }
+        }
+    }
+    val priorSalesReturnIds = remember(invoices, editKey, selectedSourceInvoice) {
+        invoices.filter {
+            it.type == "برگشت_فروش" &&
+                it.sourceInvoiceId == selectedSourceInvoice?.id &&
+                it.id != editKey &&
+                it.status == "قطعی"
+        }.map { it.id }.toSet()
+    }
+    val returnedQuantityBySourceItem = remember(allInvoiceItems, priorSalesReturnIds) {
+        allInvoiceItems.filter { it.invoiceId in priorSalesReturnIds && it.sourceInvoiceItemId != null }
+            .groupBy { it.sourceInvoiceItemId!! }
+            .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+    }
+    val sourceItems = remember(allInvoiceItems, selectedSourceInvoice) {
+        allInvoiceItems.filter { it.invoiceId == selectedSourceInvoice?.id }
+    }
+    val availableSourceItems = remember(sourceItems, returnedQuantityBySourceItem, invoiceItems.toList()) {
+        sourceItems.filter { sourceItem ->
+            val remaining = sourceItem.quantity - (returnedQuantityBySourceItem[sourceItem.id] ?: 0.0)
+            remaining > 1e-9 && invoiceItems.none { it.sourceInvoiceItemId == sourceItem.id }
         }
     }
     var showAddProductDialog by remember { mutableStateOf(false) }
@@ -178,8 +212,11 @@ fun CreateInvoiceScreen(
                 title = {
                     Text(
                         if (editingInvoice != null) "ویرایش فاکتور (${PersianDateHelper.toPersianDigits(editingInvoice.invoice.invoiceNumber)})"
-                        else if (invoiceType == "فروش") "ثبت فاکتور فروش"
-                        else "ثبت فاکتور خرید"
+                        else when (invoiceType) {
+                            "فروش" -> "ثبت فاکتور فروش"
+                            "برگشت_فروش" -> "ثبت برگشت از فروش"
+                            else -> "ثبت فاکتور خرید"
+                        }
                     )
                 },
                 navigationIcon = {
@@ -196,6 +233,10 @@ fun CreateInvoiceScreen(
                             }
                             if (selectedCustomer == null) {
                                 errorMessage = "لطفاً طرف حساب (مشتری یا تأمین‌کننده) را مشخص کنید."
+                                return@TextButton
+                            }
+                            if (invoiceType == "برگشت_فروش" && selectedSourceInvoice == null) {
+                                errorMessage = "ابتدا فاکتور فروش اصلی را انتخاب کنید."
                                 return@TextButton
                             }
 
@@ -252,7 +293,8 @@ fun CreateInvoiceScreen(
                                         paymentMethod = determinedMethod,
                                         bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
                                         status = "قطعی",
-                                        notes = notes
+                                        notes = notes,
+                                        sourceInvoiceId = if (invoiceType == "برگشت_فروش") selectedSourceInvoice?.id else null
                                     )
 
                                     val paymentsToSave = paymentDrafts.map { draft ->
@@ -329,15 +371,22 @@ fun CreateInvoiceScreen(
                     FilterChip(
                         selected = invoiceType == "فروش",
                         enabled = editingInvoice == null,
-                        onClick = { invoiceType = "فروش" },
+                        onClick = { invoiceType = "فروش"; selectedSourceInvoice = null; invoiceItems.clear() },
                         label = { Text("فاکتور فروش") },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
                         selected = invoiceType == "خرید",
                         enabled = editingInvoice == null,
-                        onClick = { invoiceType = "خرید" },
+                        onClick = { invoiceType = "خرید"; selectedSourceInvoice = null; invoiceItems.clear() },
                         label = { Text("فاکتور خرید") },
+                        modifier = Modifier.weight(1f)
+                    )
+                    FilterChip(
+                        selected = invoiceType == "برگشت_فروش",
+                        enabled = editingInvoice == null,
+                        onClick = { invoiceType = "برگشت_فروش"; selectedSourceInvoice = null; invoiceItems.clear() },
+                        label = { Text("برگشت فروش") },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -384,7 +433,7 @@ fun CreateInvoiceScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            val partyTitle = if (invoiceType == "فروش") "مشتری (خریدار)" else "تأمین‌کننده (فروشنده)"
+                            val partyTitle = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "مشتری (خریدار)" else "تأمین‌کننده (فروشنده)"
                             Text(
                                 text = partyTitle,
                                 style = MaterialTheme.typography.labelMedium,
@@ -923,7 +972,7 @@ fun CreateInvoiceScreen(
             val query = normalizeFa(customerSearchQuery)
             customers.filter { customer ->
                 val type = normalizeFa(customer.type)
-                val roleMatches = if (invoiceType == "فروش") {
+                val roleMatches = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") {
                     type in setOf("مشتری", "هردو", "مشتریوتأمینکننده")
                 } else {
                     // Purchase invoices must also find counterparties created in older versions
@@ -1009,7 +1058,7 @@ fun CreateInvoiceScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showCustomerPicker = false
-                    viewModel.openCustomerDialog(Customer(type = if (invoiceType == "فروش") "مشتری" else "تأمین‌کننده"))
+                    viewModel.openCustomerDialog(Customer(type = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "مشتری" else "تأمین‌کننده"))
                 }) {
                     Text("+ تعریف طرف حساب جدید")
                 }
