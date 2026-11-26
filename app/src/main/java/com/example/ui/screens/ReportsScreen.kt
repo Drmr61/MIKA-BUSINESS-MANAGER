@@ -214,7 +214,12 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 Column(Modifier.padding(16.dp)) {
                     Text("خلاصه وضعیت کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    ReportLine(label = "موجودی نقد و بانک", value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency))
+                    ReportLine(
+                        label = "موجودی نقد و بانک",
+                        value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency),
+                        isBold = metrics.totalCashAndBank < 0L,
+                        color = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.onSurface
+                    )
                     ReportLine(label = "ارزش تقریبی موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
                     ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
                     ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
