@@ -24,10 +24,10 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
     val currency = settings?.currency ?: "تومان"
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("همه") } // همه, فروش, خرید, پرداخت‌نشده, باطل شده
+    var selectedFilter by remember { mutableStateOf("همه") } // همه, فروش, خرید, برگشت فروش, پرداخت‌نشده, باطل شده
     var showFabMenu by remember { mutableStateOf(false) }
 
-    val filterOptions = listOf("همه", "فروش", "خرید", "پرداخت‌نشده", "باطل شده")
+    val filterOptions = listOf("همه", "فروش", "خرید", "برگشت فروش", "پرداخت‌نشده", "باطل شده")
 
     val filteredInvoices = remember(invoices, searchQuery, selectedFilter) {
         invoices.filter { inv ->
@@ -35,6 +35,7 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
                 "همه" -> true
                 "فروش" -> inv.type == "فروش"
                 "خرید" -> inv.type == "خرید"
+                "برگشت فروش" -> inv.type == "برگشت_فروش"
                 "پرداخت‌نشده" -> inv.remainingBalance > 0 && inv.status == "قطعی"
                 "باطل شده" -> inv.status == "باطل شده"
                 else -> true
