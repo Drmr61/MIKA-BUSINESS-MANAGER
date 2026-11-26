@@ -126,6 +126,7 @@ object BackupHelper {
             }
             obj.put("status", inv.status)
             obj.put("notes", inv.notes)
+            if (inv.sourceInvoiceId != null) obj.put("sourceInvoiceId", inv.sourceInvoiceId)
             invoicesArray.put(obj)
         }
         root.put("invoices", invoicesArray)
@@ -144,6 +145,7 @@ object BackupHelper {
             obj.put("quantity", item.quantity)
             obj.put("unitPrice", item.unitPrice)
             if (item.purchaseUnitCost != null) obj.put("purchaseUnitCost", item.purchaseUnitCost)
+            if (item.sourceInvoiceItemId != null) obj.put("sourceInvoiceItemId", item.sourceInvoiceItemId)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -551,6 +553,12 @@ object BackupHelper {
                 require(sameId == null || sameId.invoiceNumber == incomingNumber) {
                     "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
                 }
+                if (sameId != null && incoming.has("sourceInvoiceId") && !incoming.isNull("sourceInvoiceId")) {
+                    val incomingSourceId = incoming.optLong("sourceInvoiceId", 0L)
+                    require(sameId.sourceInvoiceId == null || sameId.sourceInvoiceId == incomingSourceId) {
+                        "بازیابی متوقف شد: ارتباط فاکتور برگشت با فاکتور اصلی با اطلاعات موجود تعارض دارد."
+                    }
+                }
                 val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
                 require(sameNumberId == null || sameNumberId == incomingId) {
                     "بازیابی متوقف شد: شماره فاکتور در دستگاه با شناسهٔ دیگری ثبت شده است. اطلاعات فعلی حفظ شد."
@@ -584,6 +592,13 @@ object BackupHelper {
                 old.quantity != incoming.optDouble("quantity", old.quantity) ||
                 old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
                 old.purchaseUnitCost != incomingPurchaseCost ||
+                old.sourceInvoiceItemId != if (!incoming.has("sourceInvoiceItemId")) {
+                    old.sourceInvoiceItemId
+                } else if (incoming.isNull("sourceInvoiceItemId")) {
+                    null
+                } else {
+                    incoming.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
+                } ||
                 old.discount != incoming.optLong("discount", old.discount) ||
                 old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
         }
@@ -828,7 +843,10 @@ object BackupHelper {
                                 paymentMethod = obj.optString("paymentMethod", "نقدی"),
                                 bankAccountId = if (obj.has("bankAccountId") && !obj.isNull("bankAccountId") && obj.getLong("bankAccountId") > 0) obj.getLong("bankAccountId") else null,
                                 status = obj.optString("status", "قطعی"),
-                                notes = obj.optString("notes")
+                                notes = obj.optString("notes"),
+                                sourceInvoiceId = if (obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId")) {
+                                    obj.optLong("sourceInvoiceId", 0L).takeIf { it > 0L }?.let { invoiceIdMap[it] ?: it }
+                                } else null
                             )
                         )
                     }
@@ -868,6 +886,9 @@ object BackupHelper {
                                 unitPrice = obj.optLong("unitPrice", 0L),
                                 purchaseUnitCost = if (obj.has("purchaseUnitCost") && !obj.isNull("purchaseUnitCost")) {
                                     obj.optLong("purchaseUnitCost", 0L)
+                                } else null,
+                                sourceInvoiceItemId = if (obj.has("sourceInvoiceItemId") && !obj.isNull("sourceInvoiceItemId")) {
+                                    obj.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
                                 } else null,
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
