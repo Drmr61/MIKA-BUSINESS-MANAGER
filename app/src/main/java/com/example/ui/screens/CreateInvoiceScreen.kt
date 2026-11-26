@@ -341,7 +341,7 @@ fun CreateInvoiceScreen(
                                 val shortages = calculateStockShortages(invoiceItems, products, previousItems)
                                 if (shortages.isNotEmpty()) {
                                     pendingStockWarning = shortages.joinToString("\n") { shortage ->
-                                        "${shortage.productName}: درخواست ${CurrencyFormatter.formatQuantity(shortage.requestedQuantity, "عدد")}، موجودی قابل استفاده ${CurrencyFormatter.formatQuantity(shortage.availableQuantity, "عدد")}"
+                                        "${shortage.productName}: درخواست ${CurrencyFormatter.formatQuantity(shortage.requestedQuantity, shortage.unit)}، موجودی قابل استفاده ${CurrencyFormatter.formatQuantity(shortage.availableQuantity, shortage.unit)}"
                                     }
                                     return@TextButton
                                 }

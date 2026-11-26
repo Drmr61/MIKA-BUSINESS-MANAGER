@@ -65,6 +65,7 @@ internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, 
 
 internal data class ProductStockShortage(
     val productName: String,
+    val unit: String,
     val requestedQuantity: Double,
     val availableQuantity: Double
 )
@@ -84,7 +85,7 @@ internal fun calculateStockShortages(
         val requested = rows.sumOf { it.quantity }
         val available = product.currentStock + (previousQuantities[productId] ?: 0.0)
         if (requested > available + 1e-9) {
-            ProductStockShortage(product.name, requested, available)
+            ProductStockShortage(product.name, product.unit, requested, available)
         } else null
     }
 }
