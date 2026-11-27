@@ -789,7 +789,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             val selectedBook = chequeBooks.firstOrNull { it.id == selectedCirculationBookId } ?: chequeBooks.first()
                             val issuedForBook = payableCheques.filter { it.chequeBookId == selectedBook.id }
                             val leafCount = (selectedBook.endNumber - selectedBook.startNumber + 1L).coerceAtLeast(0L)
-                            val visibleLeafCount = minOf(leafCount, Int.MAX_VALUE.toLong()).toInt()
+                            val visibleLeafCount = minOf(leafCount, 5000L).toInt()
                             val issuedByLeafNumber = issuedForBook.mapNotNull { cheque ->
                                 PersianDateHelper.toEnglishDigits(cheque.chequeNumber).toLongOrNull()
                                     ?.takeIf { it in selectedBook.startNumber..selectedBook.endNumber }
@@ -832,8 +832,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            if (leafCount > Int.MAX_VALUE.toLong()) {
-                                Text("تعداد برگ‌های این دسته‌چک از محدودهٔ قابل نمایش بیشتر است؛ با پشتیبانی تماس بگیرید.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            if (leafCount > 5000L) {
+                                Text("برای جلوگیری از کندی، در این صفحه حداکثر ۵۰۰۰ برگ نخست نمایش داده می‌شود.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             }
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
                                 items(visibleLeafCount) { index ->
