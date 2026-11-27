@@ -741,6 +741,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             "همه" -> true
                             "قبل از سررسید" -> dueState == "قبل از سررسید"
                             "سررسید گذشته" -> dueState == "سررسید گذشته"
+                            "سررسید نامشخص" -> dueState == "سررسید نامشخص"
                             "پاس‌شده" -> cheque.status == ChequeStatus.CLEARED
                             "برگشتی" -> cheque.status == ChequeStatus.BOUNCED
                             "باطل‌شده" -> cheque.status == ChequeStatus.VOIDED
@@ -749,12 +750,13 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             else -> true
                         }
                         val query = circulationSearch.trim()
+                        val normalizedQuery = PersianDateHelper.toEnglishDigits(query)
                         val searchMatches = query.isBlank() ||
-                            cheque.chequeNumber.contains(query, ignoreCase = true) ||
+                            PersianDateHelper.toEnglishDigits(cheque.chequeNumber).contains(normalizedQuery, ignoreCase = true) ||
                             cheque.bankName.contains(query, ignoreCase = true) ||
                             cheque.customerName.contains(query, ignoreCase = true) ||
                             cheque.drawerName.contains(query, ignoreCase = true) ||
-                            cheque.invoiceNumber.contains(query, ignoreCase = true)
+                            PersianDateHelper.toEnglishDigits(cheque.invoiceNumber).contains(normalizedQuery, ignoreCase = true)
                         typeMatches && statusMatches && searchMatches
                     }.sortedWith(compareBy<Cheque> { PersianDateHelper.toEnglishDigits(it.dueDateShamsi) }.thenBy { it.id })
                 }
@@ -846,6 +848,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                         linkedCheque != null && linkedCheque.status == ChequeStatus.VOIDED -> "باطل‌شده"
                                         linkedCheque != null && linkedCheque.status == ChequeStatus.TRANSFERRED -> "واگذارشده"
                                         linkedCheque != null && linkedCheque.status == ChequeStatus.REFUNDED -> "مستردشده"
+                                        linkedCheque != null && PersianDateHelper.toEnglishDigits(linkedCheque.dueDateShamsi).isBlank() -> "صادرشده • سررسید نامشخص"
                                         linkedCheque != null && PersianDateHelper.toEnglishDigits(linkedCheque.dueDateShamsi) > today -> "صادرشده • قبل از سررسید"
                                         linkedCheque != null -> "صادرشده • سررسید گذشته"
                                         leafVoided -> "باطل‌شده • برگ سفید"
@@ -890,7 +893,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
                         )
                         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf("همه", "قبل از سررسید", "سررسید گذشته", "پاس‌شده", "برگشتی", "باطل‌شده", "واگذارشده", "مستردشده").forEach { status ->
+                            listOf("همه", "قبل از سررسید", "سررسید گذشته", "سررسید نامشخص", "پاس‌شده", "برگشتی", "باطل‌شده", "واگذارشده", "مستردشده").forEach { status ->
                                 FilterChip(selected = circulationStatus == status, onClick = { circulationStatus = status }, label = { Text(status, fontSize = 10.sp) })
                             }
                         }
