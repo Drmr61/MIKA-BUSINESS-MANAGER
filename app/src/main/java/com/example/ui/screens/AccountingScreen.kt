@@ -797,17 +797,19 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     ?.takeIf { it in selectedBook.startNumber..selectedBook.endNumber }
                                     ?.let { it to cheque }
                             }.toMap()
-                            val voidedLeafNumbers = remember(selectedBook.id, selectedBook.voidedLeafNumbers) {
-                                selectedBook.voidedLeafNumbers.split(',')
-                                    .mapNotNull { it.trim().toLongOrNull() }
-                                    .toSet()
+                            val rawVoidedLeafTokens = remember(selectedBook.id, selectedBook.voidedLeafNumbers) {
+                                selectedBook.voidedLeafNumbers.split(',').filter { it.isNotBlank() }
                             }
+                            val parsedVoidedLeafNumbers = rawVoidedLeafTokens.mapNotNull { it.trim().toLongOrNull() }
+                            val voidedLeafNumbers = parsedVoidedLeafNumbers.toSet()
                             val unusedCount = (
                                 leafCount - issuedByLeafNumber.size - voidedLeafNumbers.size
                             ).coerceAtLeast(0L)
                             val hasLeafRegisterMismatch =
                                 selectedBook.totalLeaves.toLong() != leafCount ||
                                     issuedForBook.size != issuedByLeafNumber.size ||
+                                    rawVoidedLeafTokens.size != parsedVoidedLeafNumbers.size ||
+                                    parsedVoidedLeafNumbers.size != voidedLeafNumbers.size ||
                                     voidedLeafNumbers.any { it !in selectedBook.startNumber..selectedBook.endNumber } ||
                                     issuedByLeafNumber.keys.any { it in voidedLeafNumbers } ||
                                     selectedBook.usedLeaves != issuedForBook.size + voidedLeafNumbers.size
