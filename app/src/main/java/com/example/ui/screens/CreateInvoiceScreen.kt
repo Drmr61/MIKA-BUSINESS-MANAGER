@@ -980,6 +980,7 @@ fun CreateInvoiceScreen(
                                     }
                                 },
                                 modifier = Modifier.weight(1f),
+                                enabled = !isReceiptOnlySalesEdit,
                                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp)
                             ) {
                                 Text(if (isSale) "تسویه نقد" else "پرداخت نقد", fontSize = 11.sp)
