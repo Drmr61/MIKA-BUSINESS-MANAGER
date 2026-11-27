@@ -1095,6 +1095,16 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    private fun parseVoidedChequeBookLeaves(value: String): Set<Long> {
+        if (value.isBlank()) return emptySet()
+        return value.split(',')
+            .map { token ->
+                token.trim().toLongOrNull()
+                    ?: throw IllegalStateException("فهرست برگ‌های باطل‌شده دسته‌چک دارای شماره نامعتبر است.")
+            }
+            .toSet()
+    }
+
     private suspend fun validateAndConsumeChequeBookLeaf(cheque: Cheque) {
         val bookId = cheque.chequeBookId ?: return
         val book = chequeBookDao.getChequeBookByIdDirect(bookId)
@@ -1109,12 +1119,14 @@ class BusinessRepository(private val database: AppDatabase) {
         require(book.containsLeaf(leafNum)) {
             "شماره برگ چک ($leafNum) در بازه دسته‌چک (${book.startNumber} تا ${book.endNumber}) نیست."
         }
-        val duplicateByNormalized = chequeDao.getAllChequesDirect().any {
+        val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
+        require(leafNum !in voidedLeaves) { "این برگ از دسته‌چک قبلاً باطل شده و قابل صدور نیست." }
+        val duplicateByNumber = chequeDao.getAllChequesDirect().any {
             it.chequeBookId == bookId &&
                 it.id != cheque.id &&
-                PersianDateHelper.toEnglishDigits(it.chequeNumber).trim() == normalizedNumber
+                PersianDateHelper.toEnglishDigits(it.chequeNumber).trim().toLongOrNull() == leafNum
         }
-        require(!duplicateByNormalized) { "این شماره برگ قبلاً از همین دسته‌چک ثبت شده است." }
+        require(!duplicateByNumber) { "این شماره برگ قبلاً از همین دسته‌چک ثبت شده است." }
         require(book.usedLeaves < book.totalLeaves) { "تمام برگ‌های این دسته‌چک استفاده شده‌اند." }
         chequeBookDao.incrementUsedLeaves(bookId)
     }
@@ -2427,6 +2439,15 @@ class BusinessRepository(private val database: AppDatabase) {
         require(numberRangeLeaves == book.totalLeaves.toLong()) {
             "تعداد کل برگ‌ها باید دقیقاً با بازه شماره شروع تا پایان دسته‌چک برابر باشد."
         }
+        val voidedLeafTokens = book.voidedLeafNumbers.split(',').filter { it.isNotBlank() }
+        val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
+        require(voidedLeaves.size == voidedLeafTokens.size) { "شماره برگ باطل‌شده تکراری است." }
+        require(voidedLeaves.all { it in book.startNumber..book.endNumber }) {
+            "شماره یکی از برگ‌های باطل‌شده خارج از محدوده دسته‌چک است."
+        }
+        require(book.usedLeaves >= voidedLeaves.size) {
+            "تعداد برگ‌های مصرف‌شده با برگ‌های باطل‌شده سازگار نیست."
+        }
         book.bankAccountId?.let { accountId ->
             require(accountAndSettingsDao.getAccountByIdDirect(accountId) != null) {
                 "حساب بانکی متصل به دسته‌چک وجود ندارد."
@@ -2437,6 +2458,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
         val isNew = validatedBook.id == 0L
+        if (isNew) {
+            require(validatedBook.usedLeaves == 0 && validatedBook.voidedLeafNumbers.isBlank()) {
+                "دسته‌چک جدید باید بدون برگ مصرف‌شده یا باطل‌شده ثبت شود."
+            }
+        }
         val savedId = if (isNew) {
             chequeBookDao.insertChequeBook(validatedBook)
         } else {
@@ -2445,8 +2471,11 @@ class BusinessRepository(private val database: AppDatabase) {
             require(validatedBook.usedLeaves == current.usedLeaves) {
                 "تعداد برگ‌های مصرف‌شده فقط از طریق ثبت یا حذف امن چک قابل تغییر است."
             }
+            require(validatedBook.voidedLeafNumbers == current.voidedLeafNumbers) {
+                "سوابق برگ‌های باطل‌شده قابل ویرایش یا حذف دستی نیستند."
+            }
             val linkedCheques = chequeBookDao.countLinkedCheques(current.id)
-            if (linkedCheques > 0 || current.usedLeaves > 0) {
+            if (linkedCheques > 0 || current.usedLeaves > 0 || current.voidedLeafNumbers.isNotBlank()) {
                 require(
                     validatedBook.bankAccountId == current.bankAccountId &&
                         validatedBook.seriesNumber == current.seriesNumber &&
@@ -2473,8 +2502,8 @@ class BusinessRepository(private val database: AppDatabase) {
         val current = chequeBookDao.getChequeBookByIdDirect(book.id)
             ?: return@withTransaction
         val linkedCheques = chequeBookDao.countLinkedCheques(current.id)
-        require(linkedCheques == 0 && current.usedLeaves == 0) {
-            "این دسته‌چک دارای برگ استفاده‌شده یا چک ثبت‌شده است و قابل حذف نیست. برای حفظ سوابق، ابتدا آن را غیرفعال کنید."
+        require(linkedCheques == 0 && current.usedLeaves == 0 && current.voidedLeafNumbers.isBlank()) {
+            "این دسته‌چک دارای برگ استفاده‌شده، باطل‌شده یا چک ثبت‌شده است و قابل حذف نیست. برای حفظ سوابق، ابتدا آن را غیرفعال کنید."
         }
         insertAuditInCurrentTransaction(
             action = "حذف دسته‌چک",
@@ -2483,6 +2512,38 @@ class BusinessRepository(private val database: AppDatabase) {
             description = "دسته‌چک ${current.seriesNumber} حذف شد"
         )
         chequeBookDao.deleteChequeBook(current)
+    }
+
+    suspend fun voidChequeBookLeaf(
+        chequeBookId: Long,
+        leafNumber: Long,
+        reason: String = "ابطال برگ استفاده‌نشده"
+    ) = database.withTransaction {
+        val book = chequeBookDao.getChequeBookByIdDirect(chequeBookId)
+            ?: throw IllegalArgumentException("دسته‌چک موردنظر یافت نشد.")
+        require(book.containsLeaf(leafNumber)) { "شماره برگ خارج از محدوده این دسته‌چک است." }
+        val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
+        require(leafNumber !in voidedLeaves) { "این برگ قبلاً باطل شده است." }
+        val alreadyIssued = chequeDao.getAllChequesDirect().any { cheque ->
+            cheque.chequeBookId == chequeBookId &&
+                PersianDateHelper.toEnglishDigits(cheque.chequeNumber).trim().toLongOrNull() == leafNumber
+        }
+        require(!alreadyIssued) { "این برگ قبلاً به‌عنوان چک صادرشده ثبت شده است؛ از عملیات ابطال همان چک استفاده کنید." }
+        require(book.usedLeaves < book.totalLeaves) { "تمام برگ‌های این دسته‌چک تعیین‌تکلیف شده‌اند." }
+
+        val updatedVoidedLeaves = (voidedLeaves + leafNumber).sorted().joinToString(",")
+        chequeBookDao.updateChequeBook(
+            book.copy(
+                usedLeaves = book.usedLeaves + 1,
+                voidedLeafNumbers = updatedVoidedLeaves
+            )
+        )
+        insertAuditInCurrentTransaction(
+            action = "ابطال برگ سفید دسته‌چک",
+            entityType = "دسته‌چک",
+            entityId = chequeBookId,
+            description = "برگ شماره $leafNumber از دسته‌چک " + book.seriesNumber + " باطل شد: " + reason
+        )
     }
 
     suspend fun getChequeBookById(id: Long): ChequeBook? {
