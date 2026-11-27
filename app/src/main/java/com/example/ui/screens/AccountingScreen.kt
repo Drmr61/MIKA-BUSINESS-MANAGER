@@ -788,11 +788,13 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             val selectedBook = chequeBooks.firstOrNull { it.id == selectedCirculationBookId } ?: chequeBooks.first()
                             val issuedForBook = payableCheques.filter { it.chequeBookId == selectedBook.id }
                             val leafCount = (selectedBook.endNumber - selectedBook.startNumber + 1L).coerceAtLeast(0L)
-                            val visibleLeafCount = minOf(leafCount, 5000L).toInt()
-                            val issuedLeafNumbers = issuedForBook.mapNotNull {
-                                PersianDateHelper.toEnglishDigits(it.chequeNumber).toLongOrNull()
-                            }.filter { it in selectedBook.startNumber..selectedBook.endNumber }.toSet()
-                            val unusedCount = (leafCount - issuedLeafNumbers.size).coerceAtLeast(0L)
+                            val visibleLeafCount = minOf(leafCount, Int.MAX_VALUE.toLong()).toInt()
+                            val issuedByLeafNumber = issuedForBook.mapNotNull { cheque ->
+                                PersianDateHelper.toEnglishDigits(cheque.chequeNumber).toLongOrNull()
+                                    ?.takeIf { it in selectedBook.startNumber..selectedBook.endNumber }
+                                    ?.let { it to cheque }
+                            }.toMap()
+                            val unusedCount = (leafCount - issuedByLeafNumber.size).coerceAtLeast(0L)
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                     Text(selectedBook.bankTitle, fontWeight = FontWeight.Bold)
@@ -800,15 +802,13 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     Text("کل برگ‌ها: ${CurrencyFormatter.formatInput(leafCount.toString())} • استفاده‌نشده: ${CurrencyFormatter.formatInput(unusedCount.toString())}")
                                 }
                             }
-                            if (leafCount > 5000L) {
-                                Text("برای جلوگیری از کندی، در این صفحه حداکثر ۵۰۰۰ برگ نخست نمایش داده می‌شود.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            if (leafCount > Int.MAX_VALUE.toLong()) {
+                                Text("تعداد برگ‌های این دسته‌چک از محدودهٔ قابل نمایش بیشتر است؛ با پشتیبانی تماس بگیرید.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             }
                             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
                                 items(visibleLeafCount) { index ->
                                     val leafNumber = selectedBook.startNumber + index
-                                    val linkedCheque = issuedForBook.firstOrNull {
-                                        PersianDateHelper.toEnglishDigits(it.chequeNumber).toLongOrNull() == leafNumber
-                                    }
+                                    val linkedCheque = issuedByLeafNumber[leafNumber]
                                     val leafStatus = when {
                                         linkedCheque == null -> "استفاده‌نشده"
                                         linkedCheque.status == ChequeStatus.CLEARED -> "پاس‌شده"
