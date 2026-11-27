@@ -319,7 +319,7 @@ fun InvoicePreviewDialog(
                     }
                 }
 
-                if (invoice.status != "باطل شده") {
+                if (invoice.status != "باطل شده" && invoice.type !in listOf("فروش", "برگشت_فروش")) {
                     Spacer(modifier = Modifier.height(6.dp))
                     TextButton(onClick = { showCancelConfirm = true }, modifier = Modifier.align(Alignment.End)) {
                         Text("ابطال این فاکتور (بازگشت کالا و حساب)", color = RoseExpense, fontSize = 11.sp)
