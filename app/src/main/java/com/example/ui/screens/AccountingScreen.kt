@@ -74,6 +74,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     }
     var chequePendingDelete by remember { mutableStateOf<Cheque?>(null) }
     var chequePendingVoid by remember { mutableStateOf<Cheque?>(null) }
+    var pendingBookLeafVoid by remember { mutableStateOf<Pair<ChequeBook, Long>?>(null) }
 
     val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
     val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
@@ -794,11 +795,20 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     ?.takeIf { it in selectedBook.startNumber..selectedBook.endNumber }
                                     ?.let { it to cheque }
                             }.toMap()
-                            val unusedCount = (leafCount - issuedByLeafNumber.size).coerceAtLeast(0L)
+                            val voidedLeafNumbers = remember(selectedBook.id, selectedBook.voidedLeafNumbers) {
+                                selectedBook.voidedLeafNumbers.split(',')
+                                    .mapNotNull { it.trim().toLongOrNull() }
+                                    .toSet()
+                            }
+                            val unusedCount = (
+                                leafCount - issuedByLeafNumber.size - voidedLeafNumbers.size
+                            ).coerceAtLeast(0L)
                             val hasLeafRegisterMismatch =
                                 selectedBook.totalLeaves.toLong() != leafCount ||
                                     issuedForBook.size != issuedByLeafNumber.size ||
-                                    selectedBook.usedLeaves != issuedForBook.size
+                                    voidedLeafNumbers.any { it !in selectedBook.startNumber..selectedBook.endNumber } ||
+                                    issuedByLeafNumber.keys.any { it in voidedLeafNumbers } ||
+                                    selectedBook.usedLeaves != issuedForBook.size + voidedLeafNumbers.size
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                     Text(selectedBook.bankTitle, fontWeight = FontWeight.Bold)
@@ -829,21 +839,23 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 items(visibleLeafCount) { index ->
                                     val leafNumber = selectedBook.startNumber + index
                                     val linkedCheque = issuedByLeafNumber[leafNumber]
+                                    val leafVoided = leafNumber in voidedLeafNumbers
                                     val leafStatus = when {
-                                        linkedCheque == null -> "استفاده‌نشده"
-                                        linkedCheque.status == ChequeStatus.CLEARED -> "پاس‌شده"
-                                        linkedCheque.status == ChequeStatus.BOUNCED -> "برگشتی"
-                                        linkedCheque.status == ChequeStatus.VOIDED -> "باطل‌شده"
-                                        linkedCheque.status == ChequeStatus.TRANSFERRED -> "واگذارشده"
-                                        linkedCheque.status == ChequeStatus.REFUNDED -> "مستردشده"
-                                        PersianDateHelper.toEnglishDigits(linkedCheque.dueDateShamsi) > today -> "صادرشده • قبل از سررسید"
-                                        else -> "صادرشده • سررسید گذشته"
+                                        linkedCheque != null && linkedCheque.status == ChequeStatus.CLEARED -> "پاس‌شده"
+                                        linkedCheque != null && linkedCheque.status == ChequeStatus.BOUNCED -> "برگشتی"
+                                        linkedCheque != null && linkedCheque.status == ChequeStatus.VOIDED -> "باطل‌شده"
+                                        linkedCheque != null && linkedCheque.status == ChequeStatus.TRANSFERRED -> "واگذارشده"
+                                        linkedCheque != null && linkedCheque.status == ChequeStatus.REFUNDED -> "مستردشده"
+                                        linkedCheque != null && PersianDateHelper.toEnglishDigits(linkedCheque.dueDateShamsi) > today -> "صادرشده • قبل از سررسید"
+                                        linkedCheque != null -> "صادرشده • سررسید گذشته"
+                                        leafVoided -> "باطل‌شده • برگ سفید"
+                                        else -> "استفاده‌نشده"
                                     }
                                     val leafColor = when {
+                                        linkedCheque?.status == ChequeStatus.CLEARED -> EmeraldSuccess
+                                        linkedCheque?.status == ChequeStatus.BOUNCED -> RoseExpense
+                                        linkedCheque?.status == ChequeStatus.VOIDED || leafVoided -> Color.Gray
                                         linkedCheque == null -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        linkedCheque.status == ChequeStatus.CLEARED -> EmeraldSuccess
-                                        linkedCheque.status == ChequeStatus.BOUNCED -> RoseExpense
-                                        linkedCheque.status == ChequeStatus.VOIDED -> Color.Gray
                                         else -> MaterialTheme.colorScheme.primary
                                     }
                                     Card {
@@ -852,7 +864,17 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                                 Text("برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())}", fontWeight = FontWeight.Bold)
                                                 if (linkedCheque != null) Text(CurrencyFormatter.formatAmount(linkedCheque.amount, currency), style = MaterialTheme.typography.labelSmall)
                                             }
-                                            Text(leafStatus, color = leafColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                            Column(horizontalAlignment = Alignment.End) {
+                                                Text(leafStatus, color = leafColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                                if (linkedCheque == null && !leafVoided) {
+                                                    TextButton(
+                                                        onClick = { pendingBookLeafVoid = selectedBook to leafNumber },
+                                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                                    ) {
+                                                        Text("ابطال برگ", color = RoseExpense, fontSize = 10.sp)
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -989,6 +1011,30 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         )
     }
 
+
+    pendingBookLeafVoid?.let { pending ->
+        val (book, leafNumber) = pending
+        AlertDialog(
+            onDismissRequest = { pendingBookLeafVoid = null },
+            title = { Text("ابطال برگ استفاده‌نشده") },
+            text = {
+                Text(
+                    "برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())} از دسته‌چک «${book.seriesNumber}» باطل شود؟ این کار فقط برگ را از چرخه استفاده خارج می‌کند و هیچ تغییری در موجودی حساب‌های بانکی ایجاد نمی‌کند. این ثبت در سوابق باقی می‌ماند."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.voidChequeBookLeaf(book.id, leafNumber)
+                        pendingBookLeafVoid = null
+                    }
+                ) { Text("تأیید ابطال برگ", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingBookLeafVoid = null }) { Text("انصراف") }
+            }
+        )
+    }
 
     chequePendingVoid?.let { cheque ->
         AlertDialog(
