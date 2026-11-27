@@ -806,6 +806,21 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun voidChequeBookLeaf(chequeBookId: Long, leafNumber: Long) {
+        viewModelScope.launch {
+            try {
+                repository.voidChequeBookLeaf(
+                    chequeBookId = chequeBookId,
+                    leafNumber = leafNumber,
+                    reason = "ابطال برگ سفید از بخش گردش چک‌ها"
+                )
+                _statusMessage.value = "برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())} باطل شد؛ موجودی حساب‌ها تغییری نکرد."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "خطا در ابطال برگ دسته‌چک."
+            }
+        }
+    }
+
     fun refundCheque(chequeId: Long, reason: String) {
         viewModelScope.launch {
             try {
