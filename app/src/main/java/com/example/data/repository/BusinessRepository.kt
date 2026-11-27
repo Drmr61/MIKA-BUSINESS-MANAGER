@@ -2441,8 +2441,21 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         require(book.totalLeaves > 0) { "تعداد کل برگ‌ها باید بزرگتر از صفر باشد." }
         val numberRangeLeaves = book.endNumber - book.startNumber + 1L
-        require(numberRangeLeaves == book.totalLeaves.toLong()) {
-            "تعداد کل برگ‌ها باید دقیقاً با بازه شماره شروع تا پایان دسته‌چک برابر باشد."
+        if (book.id == 0L) {
+            require(numberRangeLeaves == book.totalLeaves.toLong()) {
+                "تعداد کل برگ‌ها باید دقیقاً با بازه شماره شروع تا پایان دسته‌چک برابر باشد."
+            }
+        } else {
+            val existingForValidation = chequeBookDao.getChequeBookByIdDirect(book.id)
+                ?: throw IllegalArgumentException("دسته‌چک موردنظر یافت نشد.")
+            val rangeChanged = book.startNumber != existingForValidation.startNumber ||
+                book.endNumber != existingForValidation.endNumber ||
+                book.totalLeaves != existingForValidation.totalLeaves
+            if (rangeChanged) {
+                require(numberRangeLeaves == book.totalLeaves.toLong()) {
+                    "تعداد کل برگ‌ها باید دقیقاً با بازه شماره شروع تا پایان دسته‌چک برابر باشد."
+                }
+            }
         }
         val voidedLeafTokens = book.voidedLeafNumbers.split(',').filter { it.isNotBlank() }
         val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
