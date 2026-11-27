@@ -6406,4 +6406,76 @@ class V8IntegrationTest {
         assertEquals("۵۰۰۱", db.chequeDao().getChequeByIdDirect(validChequeId)!!.chequeNumber)
     }
 
+
+    @Test
+    fun test_voiding_unused_cheque_book_leaf_is_nonfinancial_and_survives_backup_65(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب دسته‌چک برگ سفید", type = "بانک", currentBalance = 2_500_000L)
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک آزمون",
+                seriesNumber = "VOID-UNUSED-LEAF-65",
+                startNumber = 6501L,
+                endNumber = 6503L,
+                totalLeaves = 3
+            )
+        )
+        val transactionsBefore = db.transactionDao().getAllTransactionsDirect().size
+        repository.voidChequeBookLeaf(bookId, 6502L, "برگ سفید مخدوش")
+
+        val updatedBook = repository.getChequeBookById(bookId)!!
+        assertEquals("6502", updatedBook.voidedLeafNumbers)
+        assertEquals(1, updatedBook.usedLeaves)
+        assertEquals(2, updatedBook.remainingLeaves)
+        assertEquals(2_500_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(transactionsBefore, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(
+            1,
+            db.auditLogDao().getAllDirect().count { it.action == "ابطال برگ سفید دسته‌چک" && it.entityId == bookId }
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.voidChequeBookLeaf(bookId, 6502L, "ابطال تکراری") }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    Cheque(
+                        chequeNumber = "۶۵۰۲",
+                        amount = 100_000L,
+                        bankName = "بانک آزمون",
+                        dueDateShamsi = "1405/10/20",
+                        type = ChequeType.PAYABLE,
+                        chequeBookId = bookId
+                    )
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteChequeBook(updatedBook) }
+        }
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val backupBook = JSONObject(backupJson)
+            .getJSONArray("cheque_books")
+            .let { array -> (0 until array.length()).map { array.getJSONObject(it) } }
+            .single { it.getLong("id") == bookId }
+        assertEquals("6502", backupBook.getString("voidedLeafNumbers"))
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val restoredBook = restoredDb.chequeBookDao().getChequeBookByIdDirect(bookId)!!
+            assertEquals("6502", restoredBook.voidedLeafNumbers)
+            assertEquals(1, restoredBook.usedLeaves)
+        } finally {
+            restoredDb.close()
+        }
+    }
+
 }
