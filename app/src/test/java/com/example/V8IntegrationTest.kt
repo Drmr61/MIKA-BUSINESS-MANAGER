@@ -5440,22 +5440,22 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_cancelling_sales_return_with_pending_payable_cheque_restores_customer_and_preserves_cheque_history_55(): Unit = runBlocking {
+    fun test_sales_return_is_editable_but_cannot_be_cancelled_55(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
-            Customer(name = "مشتری چک برگشت فروش", type = "مشتری")
+            Customer(name = "مشتری ویرایش برگشت فروش", type = "مشتری")
         )
         val bankId = repository.saveAccount(
-            BankAccount(title = "حساب چک برگشت فروش", type = "بانک", currentBalance = 1_000L)
+            BankAccount(title = "حساب ویرایش برگشت فروش", type = "بانک", currentBalance = 1_000L)
         )
         val productId = repository.saveProduct(
-            Product(name = "کالای چک برگشت فروش", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0)
+            Product(name = "کالای ویرایش برگشت فروش", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0)
         )
         val sourceSaleId = repository.saveInvoiceWithItems(
             Invoice(
-                invoiceNumber = "SALES-RETURN-PENDING-CHEQUE-SOURCE-55",
+                invoiceNumber = "SALES-RETURN-EDIT-SOURCE-55",
                 type = "فروش",
                 customerId = customerId,
-                customerName = "مشتری چک برگشت فروش",
+                customerName = "مشتری ویرایش برگشت فروش",
                 dateShamsi = "1405/10/27",
                 subtotal = 200L,
                 finalTotal = 200L,
@@ -5465,7 +5465,7 @@ class V8IntegrationTest {
             listOf(
                 InvoiceItem(
                     productId = productId,
-                    productName = "کالای چک برگشت فروش",
+                    productName = "کالای ویرایش برگشت فروش",
                     quantity = 2.0,
                     unitPrice = 100L,
                     totalPrice = 200L,
@@ -5478,68 +5478,79 @@ class V8IntegrationTest {
 
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
-                invoiceNumber = "SALES-RETURN-PENDING-CHEQUE-55",
+                invoiceNumber = "SALES-RETURN-EDIT-55",
                 type = "برگشت_فروش",
                 customerId = customerId,
-                customerName = "مشتری چک برگشت فروش",
+                customerName = "مشتری ویرایش برگشت فروش",
                 dateShamsi = "1405/10/27",
                 subtotal = 100L,
                 finalTotal = 100L,
-                paidAmount = 0L,
+                paidAmount = 40L,
                 sourceInvoiceId = sourceSaleId,
                 status = "قطعی"
             ),
             listOf(
                 InvoiceItem(
                     productId = productId,
-                    productName = "کالای چک برگشت فروش",
+                    productName = "کالای ویرایش برگشت فروش",
                     quantity = 1.0,
                     unitPrice = 100L,
                     totalPrice = 100L,
                     sourceInvoiceItemId = sourceItem.id
                 )
             ),
-            emptyList()
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 40L, bankAccountId = bankId))
         )
 
-        assertEquals(-100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
-        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-
-        repository.addPaymentToInvoice(
-            returnId,
-            InvoicePayment(
-                method = PaymentMethod.CHEQUE,
-                amount = 40L,
-                trackingNumber = "SALES-RETURN-PENDING-55"
-            ),
-            paymentDateShamsi = "1405/10/27",
-            dueDateShamsi = "1405/11/15"
-        )
-
-        val cheque = db.chequeDao()
-            .getChequesForInvoiceDirect("SALES-RETURN-PENDING-CHEQUE-55").single()
-        assertEquals(ChequeType.PAYABLE, cheque.type)
-        assertEquals(ChequeStatus.PENDING, cheque.status)
+        assertEquals(1_160L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-60L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
-        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
-        repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(returnId)!!)
+        val originalReturn = db.invoiceDao().getInvoiceByIdDirect(returnId)!!
+        repository.saveInvoiceWithItems(
+            originalReturn.copy(
+                subtotal = 50L,
+                finalTotal = 50L,
+                paidAmount = 20L,
+                notes = "ویرایش کنترل‌شده برگشت فروش"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای ویرایش برگشت فروش",
+                    quantity = 0.5,
+                    unitPrice = 100L,
+                    totalPrice = 50L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 20L, bankAccountId = bankId))
+        )
 
-        val cancelledReturn = repository.getInvoiceWithItemsDirect(returnId)!!
-        assertEquals("باطل شده", cancelledReturn.invoice.status)
-        assertEquals(1, cancelledReturn.items.size)
-        assertEquals(1, cancelledReturn.payments.size)
-        assertEquals(40L, cancelledReturn.payments.single().amount)
-        assertEquals(cheque.id, cancelledReturn.payments.single().chequeId)
-        assertEquals(ChequeStatus.VOIDED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
-        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
-        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        val editedReturn = repository.getInvoiceWithItemsDirect(returnId)!!
+        assertEquals("قطعی", editedReturn.invoice.status)
+        assertEquals(0.5, editedReturn.items.single().quantity, 0.001)
+        assertEquals(50L, editedReturn.invoice.finalTotal)
+        assertEquals(20L, editedReturn.payments.sumOf { it.amount })
+        assertEquals(1_180L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-30L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
-        val sourceAfterCancel = repository.getInvoiceWithItemsDirect(sourceSaleId)!!
-        assertEquals("قطعی", sourceAfterCancel.invoice.status)
-        assertEquals(sourceItem.id, sourceAfterCancel.items.single().id)
-        assertEquals(2.0, sourceAfterCancel.items.single().quantity, 0.001)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.cancelInvoice(editedReturn.invoice) }
+        }
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(returnId)!!.status)
+        assertEquals(1_180L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-30L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        val sourceAfterEdit = repository.getInvoiceWithItemsDirect(sourceSaleId)!!
+        assertEquals("قطعی", sourceAfterEdit.invoice.status)
+        assertEquals(sourceItem.id, sourceAfterEdit.items.single().id)
+        assertEquals(2.0, sourceAfterEdit.items.single().quantity, 0.001)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.cancelInvoice(sourceAfterEdit.invoice) }
+        }
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(sourceSaleId)!!.status)
     }
-
 }
