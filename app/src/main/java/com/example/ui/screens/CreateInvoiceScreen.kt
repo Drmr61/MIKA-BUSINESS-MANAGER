@@ -238,15 +238,33 @@ fun CreateInvoiceScreen(
     }
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
     val hasAnyRecordedPayments = hasRecordedPaymentHistory || paymentDrafts.isNotEmpty()
-    val mustKeepOneSalesItem = editingInvoice?.invoice?.type == "فروش" &&
-        (!paymentHistoryCheckComplete || hasAnyRecordedPayments)
+    // A finalized sale may become a receipt-only document after all its items are removed.
+    // In that state, the original receipt rows must remain immutable.
+    val isReceiptOnlySalesEdit = editingInvoice?.invoice?.type == "فروش" &&
+        invoiceItems.isEmpty() &&
+        paymentHistoryCheckComplete &&
+        hasRecordedPaymentHistory &&
+        paymentDrafts.isNotEmpty()
 
     val persistInvoice: () -> Unit = {
         coroutineScope.launch {
             try {
+                val receiptOnlyPayments = if (isReceiptOnlySalesEdit) {
+                    val original = viewModel.repository.getPaymentsForInvoiceDirect(editingInvoice!!.invoice.id)
+                    require(original.isNotEmpty()) {
+                        "سوابق ردیف‌های دریافت این فاکتور پیدا نشد؛ برای جلوگیری از تغییر گردش مالی، ذخیره انجام نشد."
+                    }
+                    original
+                } else emptyList()
+
+                val effectiveTotalPaid = if (isReceiptOnlySalesEdit) {
+                    receiptOnlyPayments.sumOf { it.amount }
+                } else totalPaid
+
                 val determinedMethod = when {
-                    paymentDrafts.isEmpty() -> "نسیه"
-                    paymentDrafts.size == 1 -> paymentDrafts.first().method
+                    (if (isReceiptOnlySalesEdit) receiptOnlyPayments.size else paymentDrafts.size) == 0 -> "نسیه"
+                    (if (isReceiptOnlySalesEdit) receiptOnlyPayments.size else paymentDrafts.size) == 1 ->
+                        if (isReceiptOnlySalesEdit) receiptOnlyPayments.first().method else paymentDrafts.first().method
                     else -> "ترکیبی_همزمان"
                 }
 
@@ -269,8 +287,8 @@ fun CreateInvoiceScreen(
                     discountAmount = discount,
                     taxAmount = taxAmount,
                     finalTotal = finalTotal,
-                    paidAmount = totalPaid,
-                    remainingBalance = remainingBalance,
+                    paidAmount = effectiveTotalPaid,
+                    remainingBalance = (finalTotal - effectiveTotalPaid).coerceAtLeast(0L),
                     paymentMethod = determinedMethod,
                     bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
                     status = "قطعی",
@@ -299,6 +317,8 @@ fun CreateInvoiceScreen(
                     )
                 }
 
+                val paymentsToPersist = if (isReceiptOnlySalesEdit) receiptOnlyPayments else paymentsToSave
+
                 // Purchase invoices and sales returns pay money out of selected accounts.
                 // Existing finalized payments are first added back because the repository
                 // reverses them atomically before applying edited invoice payments.
@@ -313,7 +333,7 @@ fun CreateInvoiceScreen(
                         .filter { it.method in outgoingMethods && it.bankAccountId != null }
                         .groupBy { it.bankAccountId!! }
                         .mapValues { (_, rows) -> rows.sumOf { it.amount } }
-                    val newOutflows = paymentsToSave
+                    val newOutflows = paymentsToPersist
                         .filter { it.method in outgoingMethods && it.bankAccountId != null }
                         .groupBy { it.bankAccountId!! }
                         .mapValues { (_, rows) -> rows.sumOf { it.amount } }
@@ -333,7 +353,7 @@ fun CreateInvoiceScreen(
                     }
                 }
 
-                viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToSave)
+                viewModel.repository.saveInvoiceWithItems(invoice, invoiceItems, paymentsToPersist)
                 accountShortageConfirmed = false
                 onClose()
             } catch (e: Exception) {
@@ -364,8 +384,8 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
-                            if (invoiceItems.isEmpty()) {
-                                errorMessage = "فاکتور باید حداقل یک کالا یا خدمت داشته باشد. اگر قصد برگشت کامل کالاها را دارید، از بخش فاکتورها فاکتور برگشت از فروش ثبت کنید."
+                            if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
+                                errorMessage = "فاکتور باید حداقل یک کالا یا خدمت داشته باشد؛ فقط فاکتور فروش دارای دریافت ثبت‌شده می‌تواند به سند دریافت بدون قلم تبدیل شود."
                                 return@TextButton
                             }
                             if (selectedCustomer == null) {
@@ -378,7 +398,7 @@ fun CreateInvoiceScreen(
                             }
 
                             // Recorded payments cannot be converted into customer credit by deleting all sale lines.
-                            if (totalPaid > finalTotal) {
+                            if (totalPaid > finalTotal && !isReceiptOnlySalesEdit) {
                                 errorMessage = "مجموع پرداخت‌ها/دریافت‌ها نباید از مبلغ نهایی فاکتور بیشتر باشد."
                                 return@TextButton
                             }
@@ -831,6 +851,7 @@ fun CreateInvoiceScreen(
                             }
                             Button(
                                 onClick = { showAddPaymentDialog = true },
+                                enabled = !isReceiptOnlySalesEdit,
                                 shape = RoundedCornerShape(8.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
