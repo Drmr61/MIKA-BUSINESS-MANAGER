@@ -6214,8 +6214,8 @@ class V8IntegrationTest {
                 )
             ),
             listOf(
-                original.payments[0].copy(amount = 70L),
-                original.payments[1].copy(
+                original.payments.single { it.method == PaymentMethod.CASH }.copy(amount = 70L),
+                original.payments.single { it.method == PaymentMethod.TRANSFER }.copy(
                     amount = 50L,
                     trackingNumber = "MIXED-NEW-62"
                 )
