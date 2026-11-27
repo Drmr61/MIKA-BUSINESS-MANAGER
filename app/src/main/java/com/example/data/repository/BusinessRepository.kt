@@ -1384,30 +1384,35 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         if (invoice != null && payment != null) {
-            // Remove only the ledger row belonging to this payment, including legacy rows
-            // that predate invoicePaymentId. Do not guess if duplicate candidates exist.
-            val linkedTransaction = transactionDao.getTransactionByInvoicePaymentIdDirect(payment.id)
-            val transactionToDelete = linkedTransaction ?: run {
-                val transactionType = when (invoice.type) {
-                    "فروش" -> "دریافت_از_مشتری"
-                    "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
-                    "خرید" -> "پرداخت_به_تأمین_کننده"
-                    "برگشت_فروش" -> "پرداخت_به_مشتری"
-                    else -> "تسویه_فاکتور"
+            // A cheque has no cash-ledger entry while pending. Its bank transaction
+            // is created only when it is cleared, and that settlement must remain as
+            // immutable history when the cheque later bounces or is refunded. In
+            // particular, do not match it by legacy invoice/amount/tracking fields:
+            // those fields are identical to the clearing event and would erase it.
+            if (payment.method != PaymentMethod.CHEQUE) {
+                val linkedTransaction = transactionDao.getTransactionByInvoicePaymentIdDirect(payment.id)
+                val transactionToDelete = linkedTransaction ?: run {
+                    val transactionType = when (invoice.type) {
+                        "فروش" -> "دریافت_از_مشتری"
+                        "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
+                        "خرید" -> "پرداخت_به_تأمین_کننده"
+                        "برگشت_فروش" -> "پرداخت_به_مشتری"
+                        else -> "تسویه_فاکتور"
+                    }
+                    val legacyCandidates = transactionDao.getLegacyInvoicePaymentTransactionsDirect(
+                        invoiceNumber = invoice.invoiceNumber,
+                        transactionType = transactionType,
+                        amount = payment.amount,
+                        paymentMethod = payment.method,
+                        trackingNumber = payment.trackingNumber
+                    )
+                    require(legacyCandidates.size <= 1) {
+                        "چند تراکنش قدیمی با این پرداخت مطابقت دارند؛ حذف چک متوقف شد تا سوابق مالی حفظ شوند."
+                    }
+                    legacyCandidates.singleOrNull()
                 }
-                val legacyCandidates = transactionDao.getLegacyInvoicePaymentTransactionsDirect(
-                    invoiceNumber = invoice.invoiceNumber,
-                    transactionType = transactionType,
-                    amount = payment.amount,
-                    paymentMethod = payment.method,
-                    trackingNumber = payment.trackingNumber
-                )
-                require(legacyCandidates.size <= 1) {
-                    "چند تراکنش قدیمی با این پرداخت مطابقت دارند؛ حذف چک متوقف شد تا سوابق مالی حفظ شوند."
-                }
-                legacyCandidates.singleOrNull()
+                transactionToDelete?.let { transactionDao.deleteTransaction(it) }
             }
-            transactionToDelete?.let { transactionDao.deleteTransaction(it) }
             invoiceDao.deletePayment(payment)
             insertAuditInCurrentTransaction(
                 action = "حذف پرداخت فاکتور",
