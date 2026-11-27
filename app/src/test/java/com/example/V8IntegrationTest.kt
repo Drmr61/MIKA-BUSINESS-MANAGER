@@ -5117,6 +5117,9 @@ class V8IntegrationTest {
 
         repository.clearCheque(cheque.id, bankId, "1405/10/26")
         assertEquals(140L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        val originalClearingTransaction = db.transactionDao()
+            .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
+            .single { it.type == "دریافت_از_مشتری" && it.trackingNumber == cheque.chequeNumber }
 
         repository.refundCheque(cheque.id, "استرداد چک مشتری")
         assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
@@ -5148,6 +5151,11 @@ class V8IntegrationTest {
             .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
         assertEquals(1, invoiceHistory.count { it.type == "برگشت_وصول_چک" })
         assertEquals(1, invoiceHistory.count { it.type == "دریافت_از_مشتری" })
+        val retainedClearingTransaction = invoiceHistory.single {
+            it.type == "دریافت_از_مشتری" && it.trackingNumber == cheque.chequeNumber
+        }
+        assertEquals(originalClearingTransaction.id, retainedClearingTransaction.id)
+        assertEquals(bankId, retainedClearingTransaction.bankAccountId)
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
 
         // Repeating the refund is idempotent: no second bank reversal or ledger event.
