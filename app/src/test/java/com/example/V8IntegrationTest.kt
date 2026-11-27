@@ -5766,4 +5766,130 @@ class V8IntegrationTest {
         }
         assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(sourceSaleId)!!.status)
     }
+
+
+    @Test
+    fun test_editing_purchase_return_replaces_pending_and_preserves_unchanged_cleared_receivable_cheques_59() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون برگشت خرید", type = "بانک", currentBalance = 1_000L)
+        )
+
+        val pendingSupplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک در انتظار برگشت خرید", type = "تأمین‌کننده")
+        )
+        val pendingReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-PENDING-CHEQUE-59",
+                type = "برگشت_خرید",
+                customerId = pendingSupplierId,
+                customerName = "تأمین‌کننده چک در انتظار برگشت خرید",
+                dateShamsi = "1405/10/28",
+                finalTotal = 100L,
+                paidAmount = 30L,
+                remainingBalance = 70L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 30L,
+                    trackingNumber = "PR-OLD-59",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "بانک آزمون",
+                    notes = "سررسید: 1405/11/20"
+                )
+            )
+        )
+        val oldPendingPayment = repository.getPaymentsForInvoiceDirect(pendingReturnId).single()
+        val oldPendingCheque = db.chequeDao().getChequeByIdDirect(oldPendingPayment.chequeId!!)!!
+        assertEquals(ChequeType.RECEIVABLE, oldPendingCheque.type)
+        assertEquals(ChequeStatus.PENDING, oldPendingCheque.status)
+        assertEquals(70L, db.customerDao().getCustomerByIdDirect(pendingSupplierId)!!.currentBalance)
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val pendingInvoice = db.invoiceDao().getInvoiceByIdDirect(pendingReturnId)!!
+        repository.saveInvoiceWithItems(
+            pendingInvoice.copy(
+                finalTotal = 80L,
+                paidAmount = 25L,
+                remainingBalance = 55L,
+                notes = "ویرایش برگشت خرید با جایگزینی چک"
+            ),
+            emptyList(),
+            listOf(
+                oldPendingPayment.copy(
+                    amount = 25L,
+                    trackingNumber = "PR-NEW-59",
+                    notes = "سررسید: 1405/11/21"
+                )
+            )
+        )
+
+        val editedPendingPayment = repository.getPaymentsForInvoiceDirect(pendingReturnId).single()
+        val editedPendingCheque = db.chequeDao()
+            .getChequesForInvoiceDirect("PURCHASE-RETURN-PENDING-CHEQUE-59").single()
+        assertNull(db.chequeDao().getChequeByIdDirect(oldPendingCheque.id))
+        assertEquals(editedPendingCheque.id, editedPendingPayment.chequeId)
+        assertEquals("PR-NEW-59", editedPendingCheque.chequeNumber)
+        assertEquals(25L, editedPendingCheque.amount)
+        assertEquals(ChequeType.RECEIVABLE, editedPendingCheque.type)
+        assertEquals(ChequeStatus.PENDING, editedPendingCheque.status)
+        assertEquals(55L, db.customerDao().getCustomerByIdDirect(pendingSupplierId)!!.currentBalance)
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val clearedSupplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک وصول‌شده برگشت خرید", type = "تأمین‌کننده")
+        )
+        val clearedReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-CLEARED-CHEQUE-59",
+                type = "برگشت_خرید",
+                customerId = clearedSupplierId,
+                customerName = "تأمین‌کننده چک وصول‌شده برگشت خرید",
+                dateShamsi = "1405/10/28",
+                finalTotal = 50L,
+                paidAmount = 20L,
+                remainingBalance = 30L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 20L,
+                    trackingNumber = "PR-CLEARED-59",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "بانک آزمون",
+                    notes = "سررسید: 1405/11/22"
+                )
+            )
+        )
+        val clearedPayment = repository.getPaymentsForInvoiceDirect(clearedReturnId).single()
+        val clearedChequeId = clearedPayment.chequeId!!
+        repository.clearCheque(clearedChequeId, bankId, "1405/11/22")
+        val bankBalanceAfterClearing = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        assertEquals(1_020L, bankBalanceAfterClearing)
+        assertEquals(30L, db.customerDao().getCustomerByIdDirect(clearedSupplierId)!!.currentBalance)
+
+        val clearedInvoice = db.invoiceDao().getInvoiceByIdDirect(clearedReturnId)!!
+        repository.saveInvoiceWithItems(
+            clearedInvoice.copy(notes = "ویرایش توضیحات بدون تغییر چک وصول‌شده"),
+            emptyList(),
+            repository.getPaymentsForInvoiceDirect(clearedReturnId)
+        )
+
+        val retainedPayment = repository.getPaymentsForInvoiceDirect(clearedReturnId).single()
+        val retainedCheque = db.chequeDao().getChequeByIdDirect(clearedChequeId)!!
+        assertEquals(clearedPayment.id, retainedPayment.id)
+        assertEquals(clearedChequeId, retainedPayment.chequeId)
+        assertEquals(ChequeType.RECEIVABLE, retainedCheque.type)
+        assertEquals(ChequeStatus.CLEARED, retainedCheque.status)
+        assertEquals(20L, retainedCheque.amount)
+        assertEquals(bankBalanceAfterClearing, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(30L, db.customerDao().getCustomerByIdDirect(clearedSupplierId)!!.currentBalance)
+    }
+
 }
