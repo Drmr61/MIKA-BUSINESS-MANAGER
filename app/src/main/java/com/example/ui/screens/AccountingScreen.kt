@@ -50,6 +50,10 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     val currency = settings?.currency ?: "تومان"
 
     var selectedTab by remember { mutableStateOf(0) } // 0: تراکنش‌ها, 1: حساب‌ها, 2: چک‌های دریافتی, 3: چک‌های پرداختی, 4: دسته‌چک‌ها
+    var circulationType by remember { mutableStateOf("همه") }
+    var circulationStatus by remember { mutableStateOf("همه") }
+    var circulationSearch by remember { mutableStateOf("") }
+    var selectedCirculationBookId by remember { mutableStateOf<Long?>(null) }
     var chequeFilter by remember { mutableStateOf("همه") }
     var payableChequeFilter by remember { mutableStateOf("همه") }
     var transferTargetCheque by remember { mutableStateOf<Cheque?>(null) }
@@ -219,6 +223,11 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 selected = selectedTab == 4,
                 onClick = { selectedTab = 4 },
                 text = { Text("دسته‌چک‌ها") }
+            )
+            Tab(
+                selected = selectedTab == 5,
+                onClick = { selectedTab = 5 },
+                text = { Text("گردش چک‌ها") }
             )
         }
 
@@ -711,6 +720,172 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
             }
         }
     }
+
+            5 -> {
+                val today = remember { PersianDateHelper.getTodayPersianString() }
+                val filteredCirculationCheques = remember(cheques, circulationType, circulationStatus, circulationSearch, today) {
+                    cheques.filter { cheque ->
+                        val typeMatches = when (circulationType) {
+                            "دریافتی" -> cheque.type == ChequeType.RECEIVABLE
+                            "پرداختی" -> cheque.type == ChequeType.PAYABLE
+                            else -> true
+                        }
+                        val dueDate = PersianDateHelper.toEnglishDigits(cheque.dueDateShamsi)
+                        val dueState = when {
+                            cheque.status != ChequeStatus.PENDING -> ""
+                            dueDate.isBlank() -> "سررسید نامشخص"
+                            dueDate > today -> "قبل از سررسید"
+                            else -> "سررسید گذشته"
+                        }
+                        val statusMatches = when (circulationStatus) {
+                            "همه" -> true
+                            "قبل از سررسید" -> dueState == "قبل از سررسید"
+                            "سررسید گذشته" -> dueState == "سررسید گذشته"
+                            "پاس‌شده" -> cheque.status == ChequeStatus.CLEARED
+                            "برگشتی" -> cheque.status == ChequeStatus.BOUNCED
+                            "باطل‌شده" -> cheque.status == ChequeStatus.VOIDED
+                            "واگذارشده" -> cheque.status == ChequeStatus.TRANSFERRED
+                            "مستردشده" -> cheque.status == ChequeStatus.REFUNDED
+                            else -> true
+                        }
+                        val query = circulationSearch.trim()
+                        val searchMatches = query.isBlank() ||
+                            cheque.chequeNumber.contains(query, ignoreCase = true) ||
+                            cheque.bankName.contains(query, ignoreCase = true) ||
+                            cheque.customerName.contains(query, ignoreCase = true) ||
+                            cheque.drawerName.contains(query, ignoreCase = true) ||
+                            cheque.invoiceNumber.contains(query, ignoreCase = true)
+                        typeMatches && statusMatches && searchMatches
+                    }.sortedWith(compareBy<Cheque> { PersianDateHelper.toEnglishDigits(it.dueDateShamsi) }.thenBy { it.id })
+                }
+
+                Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("نمای کلی چک‌های دریافتی، پرداختی و برگ‌های دسته‌چک", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("همه", "دریافتی", "پرداختی", "برگ‌های دسته‌چک").forEach { type ->
+                            FilterChip(
+                                selected = circulationType == type,
+                                onClick = { circulationType = type; circulationStatus = "همه" },
+                                label = { Text(type, fontSize = 11.sp) }
+                            )
+                        }
+                    }
+
+                    if (circulationType == "برگ‌های دسته‌چک") {
+                        if (chequeBooks.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                                Text("هنوز دسته‌چکی ثبت نشده است.")
+                            }
+                        } else {
+                            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                chequeBooks.forEach { book ->
+                                    FilterChip(
+                                        selected = (selectedCirculationBookId ?: chequeBooks.first().id) == book.id,
+                                        onClick = { selectedCirculationBookId = book.id },
+                                        label = { Text("${book.bankTitle} • ${book.seriesNumber}", fontSize = 10.sp) }
+                                    )
+                                }
+                            }
+                            val selectedBook = chequeBooks.firstOrNull { it.id == selectedCirculationBookId } ?: chequeBooks.first()
+                            val issuedForBook = payableCheques.filter { it.chequeBookId == selectedBook.id }
+                            val leafCount = (selectedBook.endNumber - selectedBook.startNumber + 1L).coerceAtLeast(0L)
+                            val visibleLeafCount = minOf(leafCount, 5000L).toInt()
+                            val unusedCount = (leafCount - issuedForBook.size).coerceAtLeast(0L)
+                            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))) {
+                                Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                    Text(selectedBook.bankTitle, fontWeight = FontWeight.Bold)
+                                    Text("سری دسته‌چک: ${selectedBook.seriesNumber}")
+                                    Text("کل برگ‌ها: ${CurrencyFormatter.formatInput(leafCount.toString())} • استفاده‌نشده: ${CurrencyFormatter.formatInput(unusedCount.toString())}")
+                                }
+                            }
+                            if (leafCount > 5000L) {
+                                Text("برای جلوگیری از کندی، در این صفحه حداکثر ۵۰۰۰ برگ نخست نمایش داده می‌شود.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                            }
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
+                                items(visibleLeafCount) { index ->
+                                    val leafNumber = selectedBook.startNumber + index
+                                    val linkedCheque = issuedForBook.firstOrNull {
+                                        PersianDateHelper.toEnglishDigits(it.chequeNumber).toLongOrNull() == leafNumber
+                                    }
+                                    val leafStatus = when {
+                                        linkedCheque == null -> "استفاده‌نشده"
+                                        linkedCheque.status == ChequeStatus.CLEARED -> "پاس‌شده"
+                                        linkedCheque.status == ChequeStatus.BOUNCED -> "برگشتی"
+                                        linkedCheque.status == ChequeStatus.VOIDED -> "باطل‌شده"
+                                        linkedCheque.status == ChequeStatus.TRANSFERRED -> "واگذارشده"
+                                        linkedCheque.status == ChequeStatus.REFUNDED -> "مستردشده"
+                                        PersianDateHelper.toEnglishDigits(linkedCheque.dueDateShamsi) > today -> "صادرشده • قبل از سررسید"
+                                        else -> "صادرشده • سررسید گذشته"
+                                    }
+                                    val leafColor = when {
+                                        linkedCheque == null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        linkedCheque.status == ChequeStatus.CLEARED -> EmeraldSuccess
+                                        linkedCheque.status == ChequeStatus.BOUNCED -> RoseExpense
+                                        linkedCheque.status == ChequeStatus.VOIDED -> Color.Gray
+                                        else -> MaterialTheme.colorScheme.primary
+                                    }
+                                    Card {
+                                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Column {
+                                                Text("برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())}", fontWeight = FontWeight.Bold)
+                                                if (linkedCheque != null) Text(CurrencyFormatter.formatAmount(linkedCheque.amount, currency), style = MaterialTheme.typography.labelSmall)
+                                            }
+                                            Text(leafStatus, color = leafColor, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        OutlinedTextField(
+                            value = circulationSearch,
+                            onValueChange = { circulationSearch = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("جست‌وجو: شماره چک، بانک یا طرف حساب") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) }
+                        )
+                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf("همه", "قبل از سررسید", "سررسید گذشته", "پاس‌شده", "برگشتی", "باطل‌شده", "واگذارشده", "مستردشده").forEach { status ->
+                                FilterChip(selected = circulationStatus == status, onClick = { circulationStatus = status }, label = { Text(status, fontSize = 10.sp) })
+                            }
+                        }
+                        Text("${CurrencyFormatter.formatInput(filteredCirculationCheques.size.toString())} چک", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (filteredCirculationCheques.isEmpty()) {
+                            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) { Text("چکی با این مشخصات پیدا نشد.") }
+                        } else {
+                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 80.dp)) {
+                                items(filteredCirculationCheques) { cheque ->
+                                    if (cheque.status == ChequeStatus.PENDING) {
+                                        val dueDate = PersianDateHelper.toEnglishDigits(cheque.dueDateShamsi)
+                                        Text(
+                                            if (dueDate > today) "هنوز موعد سررسید نرسیده است" else "موعد سررسید رسیده یا گذشته؛ وضعیت وصول را ثبت کنید",
+                                            color = if (dueDate > today) MaterialTheme.colorScheme.primary else Color(0xFFD97706),
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                    ChequeCard(
+                                        cheque = cheque,
+                                        currency = currency,
+                                        onClear = { viewModel.openClearChequeDialog(cheque) },
+                                        onBounce = { viewModel.openBounceChequeDialog(cheque) },
+                                        onDelete = null,
+                                        onVoid = if (cheque.status == ChequeStatus.PENDING) ({ viewModel.voidCheque(cheque.id, "ابطال از بخش گردش چک‌ها") }) else null,
+                                        onTransfer = if (cheque.type == ChequeType.RECEIVABLE && cheque.status == ChequeStatus.PENDING) ({
+                                            transferTargetCheque = cheque
+                                            transferRecipient = ""
+                                            transferDate = PersianDateHelper.getTodayPersianString()
+                                            transferNotes = ""
+                                            transferAsExpense = false
+                                            transferExpenseCategory = "متفرقه"
+                                        }) else null
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
     if (statementAccount != null) {
         val account = accounts.firstOrNull { it.id == statementAccount!!.id } ?: statementAccount!!
@@ -1953,7 +2128,7 @@ fun ChequeCard(
     currency: String,
     onClear: () -> Unit,
     onBounce: () -> Unit,
-    onDelete: () -> Unit,
+    onDelete: (() -> Unit)?,
     onVoid: (() -> Unit)? = null,
     onTransfer: (() -> Unit)? = null
 ) {
@@ -2076,13 +2251,15 @@ fun ChequeCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            Icons.Default.DeleteOutline,
-                            contentDescription = "Delete",
-                            tint = RoseExpense,
-                            modifier = Modifier.size(18.dp)
-                        )
+                    if (onDelete != null) {
+                        IconButton(onClick = onDelete, modifier = Modifier.size(32.dp)) {
+                            Icon(
+                                Icons.Default.DeleteOutline,
+                                contentDescription = "Delete",
+                                tint = RoseExpense,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                     if (!isPayable && onTransfer != null) {
                         OutlinedButton(onClick = onTransfer, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp), shape = RoundedCornerShape(8.dp)) {
