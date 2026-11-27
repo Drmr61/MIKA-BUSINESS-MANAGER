@@ -6332,4 +6332,78 @@ class V8IntegrationTest {
         assertEquals(150L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
     }
 
+
+    @Test
+    fun test_cheque_book_range_and_leaf_number_are_exact_for_circulation_64(): Unit = runBlocking {
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveChequeBook(
+                    ChequeBook(
+                        bankTitle = "بانک آزمون",
+                        seriesNumber = "INVALID-RANGE-64",
+                        startNumber = 5001L,
+                        endNumber = 5010L,
+                        totalLeaves = 9
+                    )
+                )
+            }
+        }
+
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankTitle = "بانک آزمون",
+                seriesNumber = "VALID-RANGE-64",
+                startNumber = 5001L,
+                endNumber = 5003L,
+                totalLeaves = 3
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    Cheque(
+                        chequeNumber = "NOT-A-LEAF",
+                        amount = 100_000L,
+                        bankName = "بانک آزمون",
+                        dueDateShamsi = "1405/10/20",
+                        type = ChequeType.PAYABLE,
+                        chequeBookId = bookId
+                    )
+                )
+            }
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    Cheque(
+                        chequeNumber = "5001",
+                        amount = 100_000L,
+                        bankName = "بانک آزمون",
+                        dueDateShamsi = "1405/10/20",
+                        type = ChequeType.RECEIVABLE,
+                        chequeBookId = bookId
+                    )
+                )
+            }
+        }
+
+        assertEquals(0, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertTrue(db.chequeDao().getAllChequesDirect().none { it.chequeBookId == bookId })
+
+        val validChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "۵۰۰۱",
+                amount = 100_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.PAYABLE,
+                chequeBookId = bookId
+            )
+        )
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals("۵۰۰۱", db.chequeDao().getChequeByIdDirect(validChequeId)!!.chequeNumber)
+    }
+
 }
