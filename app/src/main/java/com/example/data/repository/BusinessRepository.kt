@@ -1100,12 +1100,14 @@ class BusinessRepository(private val database: AppDatabase) {
         val book = chequeBookDao.getChequeBookByIdDirect(bookId)
             ?: throw IllegalArgumentException("دسته‌چک انتخاب‌شده یافت نشد.")
         require(book.isActive) { "دسته‌چک انتخاب‌شده غیرفعال است." }
+        require(cheque.type == ChequeType.PAYABLE) {
+            "فقط چک‌های پرداختی خودمان می‌توانند از برگ‌های دسته‌چک استفاده کنند."
+        }
         val normalizedNumber = PersianDateHelper.toEnglishDigits(cheque.chequeNumber).trim()
         val leafNum = normalizedNumber.toLongOrNull()
-        if (leafNum != null && !book.containsLeaf(leafNum)) {
-            throw IllegalArgumentException(
-                "شماره برگ چک ($leafNum) در بازه دسته‌چک (${book.startNumber} تا ${book.endNumber}) نیست."
-            )
+            ?: throw IllegalArgumentException("شماره برگ دسته‌چک باید فقط شامل ارقام معتبر باشد.")
+        require(book.containsLeaf(leafNum)) {
+            "شماره برگ چک ($leafNum) در بازه دسته‌چک (${book.startNumber} تا ${book.endNumber}) نیست."
         }
         val duplicateByNormalized = chequeDao.getAllChequesDirect().any {
             it.chequeBookId == bookId &&
@@ -2417,8 +2419,14 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- ChequeBooks Operations ---
     suspend fun saveChequeBook(book: ChequeBook): Long = database.withTransaction {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
-        require(book.startNumber <= book.endNumber) { "شماره شروع دسته‌چک باید کوچکتر یا مساوی شماره پایان باشد." }
+        require(book.startNumber > 0L && book.startNumber <= book.endNumber) {
+            "شماره شروع و پایان برگ‌های دسته‌چک باید معتبر و مثبت باشند."
+        }
         require(book.totalLeaves > 0) { "تعداد کل برگ‌ها باید بزرگتر از صفر باشد." }
+        val numberRangeLeaves = book.endNumber - book.startNumber + 1L
+        require(numberRangeLeaves == book.totalLeaves.toLong()) {
+            "تعداد کل برگ‌ها باید دقیقاً با بازه شماره شروع تا پایان دسته‌چک برابر باشد."
+        }
         book.bankAccountId?.let { accountId ->
             require(accountAndSettingsDao.getAccountByIdDirect(accountId) != null) {
                 "حساب بانکی متصل به دسته‌چک وجود ندارد."
