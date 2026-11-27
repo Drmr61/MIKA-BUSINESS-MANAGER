@@ -531,7 +531,8 @@ object BackupHelper {
                 old.bankAccountId != incomingBankAccountId ||
                 old.startNumber != incoming.optLong("startNumber", old.startNumber) ||
                 old.endNumber != incoming.optLong("endNumber", old.endNumber) ||
-                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves)
+                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves) ||
+                old.voidedLeafNumbers != incoming.optString("voidedLeafNumbers", old.voidedLeafNumbers)
         }
         @Suppress("UNCHECKED_CAST")
         check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
