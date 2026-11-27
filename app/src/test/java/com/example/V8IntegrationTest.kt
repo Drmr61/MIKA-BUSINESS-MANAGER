@@ -6504,6 +6504,10 @@ class V8IntegrationTest {
                             )
                             """.trimIndent()
                         )
+                        db.execSQL(
+                            "INSERT INTO `cheque_books` (id, bankTitle, seriesNumber, startNumber, endNumber, totalLeaves, usedLeaves, issueDateShamsi, notes, isActive) " +
+                                "VALUES (1, 'بانک آزمون', 'MIGRATION-12-13', 1, 3, 3, 0, '', '', 1)"
+                        )
                     }
                     override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
                 })
@@ -6522,6 +6526,10 @@ class V8IntegrationTest {
                     }
                 }
                 assertTrue(found)
+            }
+            sqliteDb.query("SELECT voidedLeafNumbers FROM `cheque_books` WHERE id = 1").use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals("", cursor.getString(0))
             }
         } finally {
             helper.close()
