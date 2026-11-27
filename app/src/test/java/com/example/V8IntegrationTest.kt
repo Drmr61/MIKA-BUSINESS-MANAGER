@@ -6478,4 +6478,55 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_migration_12_13_adds_default_voided_cheque_book_leaf_register() {
+        val dbName = "migration_12_13_cheque_book_leaf_register_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(12) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE `cheque_books` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `bankAccountId` INTEGER,
+                                `bankTitle` TEXT NOT NULL,
+                                `seriesNumber` TEXT NOT NULL,
+                                `startNumber` INTEGER NOT NULL,
+                                `endNumber` INTEGER NOT NULL,
+                                `totalLeaves` INTEGER NOT NULL,
+                                `usedLeaves` INTEGER NOT NULL,
+                                `issueDateShamsi` TEXT NOT NULL,
+                                `notes` TEXT NOT NULL,
+                                `isActive` INTEGER NOT NULL
+                            )
+                            """.trimIndent()
+                        )
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_12_13.migrate(sqliteDb)
+            sqliteDb.query("PRAGMA table_info(`cheque_books`)").use { cursor ->
+                var found = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) == "voidedLeafNumbers") {
+                        found = true
+                        assertEquals(1, cursor.getInt(cursor.getColumnIndex("notnull")))
+                        assertEquals("''", cursor.getString(cursor.getColumnIndex("dflt_value")))
+                    }
+                }
+                assertTrue(found)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
 }
