@@ -2828,5 +2828,25 @@ class BusinessRepository(private val database: AppDatabase) {
                 tx.referenceInvoiceNumber.isBlank() || tx.referenceInvoiceNumber !in invoiceNumbers
             }
         }
+
+        /**
+         * Returns immutable cheque settlement/reversal events for an invoice.
+         * These are history only: current invoice balances remain based on payment rows.
+         */
+        fun filterInvoiceChequeHistoryTransactions(
+            transactions: List<FinancialTransaction>
+        ): List<FinancialTransaction> {
+            val chequeEventTypes = setOf(
+                "دریافت_از_مشتری",
+                "دریافت_از_تأمین_کننده",
+                "پرداخت_به_تأمین_کننده",
+                "پرداخت_به_مشتری",
+                "برگشت_وصول_چک",
+                "برگشت_پرداخت_چک"
+            )
+            return transactions
+                .filter { it.paymentMethod == PaymentMethod.CHEQUE && it.type in chequeEventTypes }
+                .sortedWith(compareBy<FinancialTransaction> { it.timestamp }.thenBy { it.id })
+        }
     }
 }
