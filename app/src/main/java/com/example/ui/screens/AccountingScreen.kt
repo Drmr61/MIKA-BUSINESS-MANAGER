@@ -719,9 +719,6 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     }
                 }
             }
-        }
-    }
-
             5 -> {
                 val today = remember { PersianDateHelper.getTodayPersianString() }
                 val filteredCirculationCheques = remember(cheques, circulationType, circulationStatus, circulationSearch, today) {
@@ -887,6 +884,10 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     }
                 }
             }
+
+        }
+    }
+
 
     if (statementAccount != null) {
         val account = accounts.firstOrNull { it.id == statementAccount!!.id } ?: statementAccount!!
