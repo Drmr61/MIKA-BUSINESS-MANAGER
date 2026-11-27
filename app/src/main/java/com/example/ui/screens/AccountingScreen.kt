@@ -2329,18 +2329,20 @@ fun ChequeCard(
                         Text(if (isPayable) "وصول از حساب" else "وصول به حساب", fontSize = 11.sp)
                     }
                 }
-            } else if (cheque.status == ChequeStatus.CLEARED && cheque.clearedDateShamsi.isNotBlank()) {
+            } else if (cheque.status == ChequeStatus.CLEARED) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "تاریخ وصول: ${PersianDateHelper.toPersianDigits(cheque.clearedDateShamsi)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = EmeraldSuccess
-                    )
+                    if (cheque.clearedDateShamsi.isNotBlank()) {
+                        Text(
+                            text = "تاریخ وصول: ${PersianDateHelper.toPersianDigits(cheque.clearedDateShamsi)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = EmeraldSuccess
+                        )
+                    }
                     if (onVoid != null) {
                         OutlinedButton(
                             onClick = onVoid,
