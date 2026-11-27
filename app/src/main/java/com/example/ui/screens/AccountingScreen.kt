@@ -872,7 +872,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                         onClear = { viewModel.openClearChequeDialog(cheque) },
                                         onBounce = { viewModel.openBounceChequeDialog(cheque) },
                                         onDelete = null,
-                                        onVoid = if (cheque.status == ChequeStatus.PENDING) ({ chequePendingVoid = cheque }) else null,
+                                        onVoid = if (cheque.status in listOf(ChequeStatus.PENDING, ChequeStatus.CLEARED)) ({ chequePendingVoid = cheque }) else null,
                                         onTransfer = if (cheque.type == ChequeType.RECEIVABLE && cheque.status == ChequeStatus.PENDING) ({
                                             transferTargetCheque = cheque
                                             transferRecipient = ""
@@ -2331,11 +2331,27 @@ fun ChequeCard(
                 }
             } else if (cheque.status == ChequeStatus.CLEARED && cheque.clearedDateShamsi.isNotBlank()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "تاریخ وصول: ${PersianDateHelper.toPersianDigits(cheque.clearedDateShamsi)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = EmeraldSuccess
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "تاریخ وصول: ${PersianDateHelper.toPersianDigits(cheque.clearedDateShamsi)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = EmeraldSuccess
+                    )
+                    if (onVoid != null) {
+                        OutlinedButton(
+                            onClick = onVoid,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = RoseExpense),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(8.dp)
+                        ) {
+                            Text("ابطال چک وصول‌شده", fontSize = 11.sp)
+                        }
+                    }
+                }
             }
         }
     }
