@@ -1527,6 +1527,31 @@ class V8IntegrationTest {
         assertEquals(PaymentMethod.RECEIVED_CHEQUE, settlement.paymentMethod)
         assertNull(settlement.bankAccountId)
         assertEquals(400_000L, settlement.amount)
+
+        // A purchase invoice settled with an endorsed receivable cheque must fail
+        // closed on edit: its supplier settlement and transfer history are immutable.
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    savedInvoice.copy(notes = "تلاش ویرایش پس از واگذاری چک"),
+                    emptyList(),
+                    listOf(savedPayment)
+                )
+            }
+        }
+        val invoiceAfterRejectedEdit = db.invoiceDao().getInvoiceByIdDirect(savedInvoice.id)!!
+        val chequeAfterRejectedEdit = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        val paymentAfterRejectedEdit = repository.getPaymentsForInvoiceDirect(savedInvoice.id).single()
+        val settlementAfterRejectedEdit = db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoice.invoiceNumber).single()
+        assertEquals(savedInvoice.notes, invoiceAfterRejectedEdit.notes)
+        assertEquals(ChequeStatus.TRANSFERRED, chequeAfterRejectedEdit.status)
+        assertEquals("تأمین‌کننده", chequeAfterRejectedEdit.transferredToName)
+        assertEquals(savedPayment.id, paymentAfterRejectedEdit.id)
+        assertEquals(chequeId, paymentAfterRejectedEdit.chequeId)
+        assertEquals(settlement.id, settlementAfterRejectedEdit.id)
+        assertEquals(2_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-600_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
     }
 
     @Test
