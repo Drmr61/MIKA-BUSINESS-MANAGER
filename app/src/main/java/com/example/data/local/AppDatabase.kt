@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -511,6 +511,22 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                val cursor = db.query("PRAGMA table_info(`cheque_books`)")
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally {
+                    cursor.close()
+                }
+                if (!columns.contains("voidedLeafNumbers")) {
+                    db.execSQL("ALTER TABLE `cheque_books` ADD COLUMN `voidedLeafNumbers` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -588,7 +604,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_8_9,
                         MIGRATION_9_10,
                         MIGRATION_10_11,
-                        MIGRATION_11_12
+                        MIGRATION_11_12,
+                        MIGRATION_12_13
                     )
                     .addCallback(DatabaseCallback())
                     .build()
