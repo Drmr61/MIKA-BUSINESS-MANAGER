@@ -545,6 +545,7 @@ class BusinessRepository(private val database: AppDatabase) {
         // Return invoices reverse settlement direction: sales returns pay customers;
         // purchase returns receive funds or cheques back from suppliers.
         val isIncomingSettlement = isSale || isReturnPurchase
+        val isReceiptOnlySale = isSale && invoice.id > 0L && items.isEmpty() && payments.isNotEmpty()
         val settlementTransactionType = when {
             isSale -> "دریافت_از_مشتری"
             isReturnPurchase -> "دریافت_از_تأمین_کننده"
@@ -553,8 +554,8 @@ class BusinessRepository(private val database: AppDatabase) {
             else -> "تسویه_فاکتور"
         }
 
-        require(invoice.paidAmount >= 0L && invoice.paidAmount <= invoice.finalTotal) {
-            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد."
+        require(invoice.paidAmount >= 0L && (invoice.paidAmount <= invoice.finalTotal || isReceiptOnlySale)) {
+            "مبلغ پرداخت‌شده فاکتور نمی‌تواند منفی یا بیشتر از مبلغ نهایی فاکتور باشد؛ استثنا فقط برای سند دریافت بدون قلمِ حاصل از ویرایش فاکتور فروش است."
         }
         if (payments.isNotEmpty()) {
             require(payments.all { it.amount > 0L }) { "مبلغ هر ردیف پرداخت باید بزرگتر از صفر باشد." }
