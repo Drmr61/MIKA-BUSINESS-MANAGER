@@ -1097,12 +1097,14 @@ class BusinessRepository(private val database: AppDatabase) {
 
     private fun parseVoidedChequeBookLeaves(value: String): Set<Long> {
         if (value.isBlank()) return emptySet()
-        return value.split(',')
-            .map { token ->
-                token.trim().toLongOrNull()
-                    ?: throw IllegalStateException("فهرست برگ‌های باطل‌شده دسته‌چک دارای شماره نامعتبر است.")
-            }
-            .toSet()
+        val numbers = value.split(',').map { token ->
+            token.trim().toLongOrNull()
+                ?: throw IllegalStateException("فهرست برگ‌های باطل‌شده دسته‌چک دارای شماره نامعتبر است.")
+        }
+        require(numbers.size == numbers.toSet().size) {
+            "فهرست برگ‌های باطل‌شده دسته‌چک دارای شماره تکراری است."
+        }
+        return numbers.toSet()
     }
 
     private suspend fun validateAndConsumeChequeBookLeaf(cheque: Cheque) {
@@ -1120,6 +1122,9 @@ class BusinessRepository(private val database: AppDatabase) {
             "شماره برگ چک ($leafNum) در بازه دسته‌چک (${book.startNumber} تا ${book.endNumber}) نیست."
         }
         val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
+        require(voidedLeaves.all { it in book.startNumber..book.endNumber }) {
+            "سوابق برگ‌های باطل‌شده خارج از محدوده دسته‌چک است؛ ثبت چک متوقف شد."
+        }
         require(leafNum !in voidedLeaves) { "این برگ از دسته‌چک قبلاً باطل شده و قابل صدور نیست." }
         val duplicateByNumber = chequeDao.getAllChequesDirect().any {
             it.chequeBookId == bookId &&
@@ -2523,6 +2528,9 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: throw IllegalArgumentException("دسته‌چک موردنظر یافت نشد.")
         require(book.containsLeaf(leafNumber)) { "شماره برگ خارج از محدوده این دسته‌چک است." }
         val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
+        require(voidedLeaves.all { it in book.startNumber..book.endNumber }) {
+            "سوابق برگ‌های باطل‌شده خارج از محدوده دسته‌چک است؛ عملیات متوقف شد."
+        }
         require(leafNumber !in voidedLeaves) { "این برگ قبلاً باطل شده است." }
         val linkedCheques = chequeDao.getAllChequesDirect().filter { it.chequeBookId == chequeBookId }
         val issuedLeafNumbers = linkedCheques.mapNotNull { cheque ->
