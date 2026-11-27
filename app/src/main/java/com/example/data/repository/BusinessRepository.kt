@@ -412,12 +412,14 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
-            if (existingInvoice.type == "فروش" && items.isEmpty() &&
-                hasRecordedInvoicePaymentsDirect(existingInvoice.id)
-            ) {
-                throw IllegalArgumentException(
-                    "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، فاکتور برگشت از فروش ثبت کنید تا موجودی به انبار بازگردد و سوابق پرداخت مشتری حفظ شود."
-                )
+            if (existingInvoice.type == "فروش" && items.isEmpty()) {
+                val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
+                require(originalPayments.isNotEmpty()) {
+                    "برای تبدیل فاکتور فروش به سند دریافت، باید ردیف‌های دریافت قبلی موجود باشند."
+                }
+                require(payments == originalPayments) {
+                    "در سند دریافت بدون قلم، دریافت‌های قبلی قابل تغییر یا حذف نیستند."
+                }
             }
             if (existingInvoice.type == "فروش") {
                 val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
