@@ -6128,4 +6128,126 @@ class V8IntegrationTest {
         assertEquals(30L, db.customerDao().getCustomerByIdDirect(clearedSupplierId)!!.currentBalance)
     }
 
+
+    @Test
+    fun test_editing_sales_mixed_payments_rebuild_ledger_once_62() = runBlocking {
+        val cashAccountId = repository.saveAccount(
+            BankAccount(title = "حساب نقدی چندپرداخت", type = "صندوق", currentBalance = 1_000L)
+        )
+        val transferAccountId = repository.saveAccount(
+            BankAccount(title = "حساب حواله چندپرداخت", type = "بانک", currentBalance = 2_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری چندپرداخت ویرایشی")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون چندپرداخت",
+                purchasePrice = 50L,
+                salePrice = 100L,
+                currentStock = 10.0
+            )
+        )
+
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALES-MIXED-PAYMENTS-62",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چندپرداخت ویرایشی",
+                dateShamsi = "1405/10/28",
+                subtotal = 300L,
+                finalTotal = 300L,
+                paidAmount = 150L,
+                remainingBalance = 150L,
+                paymentMethod = PaymentMethod.CASH,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون چندپرداخت",
+                    quantity = 3.0,
+                    unitPrice = 100L,
+                    totalPrice = 300L,
+                    purchaseUnitCost = 50L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100L,
+                    bankAccountId = cashAccountId,
+                    bankAccountTitle = "حساب نقدی چندپرداخت"
+                ),
+                InvoicePayment(
+                    method = PaymentMethod.TRANSFER,
+                    amount = 50L,
+                    bankAccountId = transferAccountId,
+                    bankAccountTitle = "حساب حواله چندپرداخت",
+                    trackingNumber = "MIXED-OLD-62"
+                )
+            )
+        )
+
+        assertEquals(1_100L, repository.getAccountByIdDirect(cashAccountId)!!.currentBalance)
+        assertEquals(2_050L, repository.getAccountByIdDirect(transferAccountId)!!.currentBalance)
+        assertEquals(150L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(
+            2,
+            db.transactionDao().getTransactionsForInvoiceDirect("SALES-MIXED-PAYMENTS-62").size
+        )
+
+        val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(
+            original.invoice.copy(
+                subtotal = 250L,
+                finalTotal = 250L,
+                paidAmount = 120L,
+                remainingBalance = 130L,
+                notes = "ویرایش دو روش پرداخت"
+            ),
+            listOf(
+                original.items.single().copy(
+                    quantity = 2.5,
+                    totalPrice = 250L
+                )
+            ),
+            listOf(
+                original.payments[0].copy(amount = 70L),
+                original.payments[1].copy(
+                    amount = 50L,
+                    trackingNumber = "MIXED-NEW-62"
+                )
+            )
+        )
+
+        val edited = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val editedPayments = edited.payments
+        val invoiceTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("SALES-MIXED-PAYMENTS-62")
+        assertEquals(250L, edited.invoice.finalTotal)
+        assertEquals(120L, edited.invoice.paidAmount)
+        assertEquals(130L, edited.invoice.remainingBalance)
+        assertEquals(2, editedPayments.size)
+        assertEquals(2, invoiceTransactions.size)
+        assertEquals(70L, invoiceTransactions.single {
+            it.paymentMethod == PaymentMethod.CASH
+        }.amount)
+        assertEquals(50L, invoiceTransactions.single {
+            it.paymentMethod == PaymentMethod.TRANSFER
+        }.amount)
+        editedPayments.forEach { payment ->
+            val linkedTransaction = db.transactionDao()
+                .getTransactionByInvoicePaymentIdDirect(payment.id)
+            assertNotNull(linkedTransaction)
+            assertEquals("SALES-MIXED-PAYMENTS-62", linkedTransaction!!.referenceInvoiceNumber)
+            assertEquals(payment.amount, linkedTransaction.amount)
+        }
+        assertEquals(1_070L, repository.getAccountByIdDirect(cashAccountId)!!.currentBalance)
+        assertEquals(2_050L, repository.getAccountByIdDirect(transferAccountId)!!.currentBalance)
+        assertEquals(130L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(7.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
 }
