@@ -270,6 +270,7 @@ object BackupHelper {
             obj.put("issueDateShamsi", cb.issueDateShamsi)
             obj.put("notes", cb.notes)
             obj.put("isActive", cb.isActive)
+            obj.put("voidedLeafNumbers", cb.voidedLeafNumbers)
             chequeBooksArray.put(obj)
         }
         root.put("cheque_books", chequeBooksArray)
@@ -1123,7 +1124,8 @@ object BackupHelper {
                                 usedLeaves = obj.optInt("usedLeaves", 0),
                                 issueDateShamsi = obj.optString("issueDateShamsi"),
                                 notes = obj.optString("notes"),
-                                isActive = obj.optBoolean("isActive", true)
+                                isActive = obj.optBoolean("isActive", true),
+                                voidedLeafNumbers = obj.optString("voidedLeafNumbers", "")
                             )
                         )
                     }
