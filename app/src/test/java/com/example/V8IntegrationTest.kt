@@ -1858,6 +1858,31 @@ class V8IntegrationTest {
     @Test
     fun test_incremental_received_cheque_is_rejected_for_non_purchase_invoice_29(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون چک برگشت", salePrice = 100_000L, currentStock = 10.0)
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "ADD-RCV-CHEQUE-SOURCE-29",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت فروش",
+                dateShamsi = "1405/09/02",
+                subtotal = 300_000L,
+                finalTotal = 300_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون چک برگشت",
+                    quantity = 3.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 300_000L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourceInvoiceId)!!.items.single()
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "ADD-RCV-CHEQUE-RETURN-SALE",
@@ -1867,9 +1892,19 @@ class V8IntegrationTest {
                 dateShamsi = "1405/09/02",
                 subtotal = 300_000L,
                 finalTotal = 300_000L,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = sourceInvoiceId
             ),
-            emptyList()
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون چک برگشت",
+                    quantity = 3.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 300_000L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            )
         )
         val chequeId = repository.saveCheque(
             Cheque(
@@ -1882,7 +1917,7 @@ class V8IntegrationTest {
             )
         )
 
-        assertThrows(IllegalArgumentException::class.java) {
+        val error = assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.addPaymentToInvoice(
                     invoiceId,
@@ -1896,6 +1931,7 @@ class V8IntegrationTest {
                 )
             }
         }
+        assertTrue(error.message.orEmpty().contains("فقط برای تسویه فاکتور خرید"))
         assertEquals(
             ChequeStatus.PENDING,
             db.chequeDao().getChequeByIdDirect(chequeId)!!.status
