@@ -237,7 +237,6 @@ fun CreateInvoiceScreen(
         paymentDrafts.sumOf { it.amount }
     }
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
-    val hasAnyRecordedPayments = hasRecordedPaymentHistory || paymentDrafts.isNotEmpty()
     // A finalized sale may become a receipt-only document after all its items are removed.
     // In that state, the original receipt rows must remain immutable.
     val isReceiptOnlySalesEdit = editingInvoice?.invoice?.type == "فروش" &&
@@ -1071,7 +1070,7 @@ fun CreateInvoiceScreen(
                             )
                         }
 
-                        if (totalPaid > finalTotal) {
+                        if (totalPaid > finalTotal && !isReceiptOnlySalesEdit) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = RoseExpense.copy(alpha = 0.12f)),
