@@ -699,11 +699,10 @@ fun CreateInvoiceScreen(
                                 )
                                 IconButton(
                                     onClick = {
-                                        if (mustKeepOneSalesItem && invoiceItems.size == 1) {
-                                            errorMessage = "این فاکتور سابقه پرداخت دارد و حذف تمام اقلام آن مجاز نیست. برای برگشت کامل کالاها، از بخش فاکتورها گزینه «برگشت از فروش» را انتخاب و همه اقلام را در فاکتور برگشت ثبت کنید. موجودی به انبار بازمی‌گردد و سوابق پرداخت مشتری بدون تغییر حفظ می‌شود."
-                                        } else {
-                                            invoiceItems.removeAt(index)
-                                        }
+                                        // Removing the final line is allowed. A finalized sale with
+                                        // existing receipts becomes a receipt-only document; the
+                                        // repository preserves its original payment rows unchanged.
+                                        invoiceItems.removeAt(index)
                                     }
                                 ) {
                                     Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = RoseExpense)
