@@ -5338,6 +5338,137 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_editing_sales_return_replaces_pending_payable_cheque_without_double_counting_leaf_56() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک برگشت فروش", type = "بانک", currentBalance = 1_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری چک برگشت فروش", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای چک برگشت فروش", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0)
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک آزمون",
+                seriesNumber = "SALES-RETURN-PAYABLE-BOOK-56",
+                startNumber = 9301L,
+                endNumber = 9310L,
+                totalLeaves = 10
+            )
+        )
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALES-RETURN-CHEQUE-SOURCE-56",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری چک برگشت فروش",
+                dateShamsi = "1405/10/27",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای چک برگشت فروش",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    purchaseUnitCost = 40L
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 200L, bankAccountId = bankId))
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALES-RETURN-CHEQUE-56",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری چک برگشت فروش",
+                dateShamsi = "1405/10/27",
+                subtotal = 100L,
+                finalTotal = 100L,
+                paidAmount = 100L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                sourceInvoiceId = sourceSaleId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای چک برگشت فروش",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100L,
+                    trackingNumber = "9301",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "بانک آزمون",
+                    notes = "سررسید: 1405/11/20 | دسته‌چک: $bookId"
+                )
+            )
+        )
+
+        val originalPayment = repository.getPaymentsForInvoiceDirect(returnId).single()
+        val originalCheque = db.chequeDao().getChequeByIdDirect(originalPayment.chequeId!!)!!
+        assertEquals(ChequeType.PAYABLE, originalCheque.type)
+        assertEquals(ChequeStatus.PENDING, originalCheque.status)
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        val originalReturn = db.invoiceDao().getInvoiceByIdDirect(returnId)!!
+        val editedPayment = originalPayment.copy(
+            amount = 50L,
+            trackingNumber = "9302",
+            notes = "سررسید: 1405/11/21 | دسته‌چک: $bookId"
+        )
+        repository.saveInvoiceWithItems(
+            originalReturn.copy(subtotal = 50L, finalTotal = 50L, paidAmount = 50L),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای چک برگشت فروش",
+                    quantity = 0.5,
+                    unitPrice = 100L,
+                    totalPrice = 50L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            ),
+            listOf(editedPayment)
+        )
+
+        val editedPayments = repository.getPaymentsForInvoiceDirect(returnId)
+        val editedCheque = db.chequeDao().getChequesForInvoiceDirect("SALES-RETURN-CHEQUE-56").single()
+        assertEquals(1, editedPayments.size)
+        assertEquals(50L, editedPayments.single().amount)
+        assertEquals(editedCheque.id, editedPayments.single().chequeId)
+        assertTrue(editedCheque.id != originalCheque.id)
+        assertNull(db.chequeDao().getChequeByIdDirect(originalCheque.id))
+        assertEquals("9302", editedCheque.chequeNumber)
+        assertEquals(50L, editedCheque.amount)
+        assertEquals(ChequeType.PAYABLE, editedCheque.type)
+        assertEquals(ChequeStatus.PENDING, editedCheque.status)
+        assertEquals(1, repository.getChequeBookById(bookId)!!.usedLeaves)
+        assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
+
     @Test
     fun test_sales_return_is_editable_but_cannot_be_cancelled_55(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
