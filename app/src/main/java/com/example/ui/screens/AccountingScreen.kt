@@ -73,6 +73,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         else viewModel.repository.getTransactionsForAccountDirect(selectedAccount.id)
     }
     var chequePendingDelete by remember { mutableStateOf<Cheque?>(null) }
+    var chequePendingVoid by remember { mutableStateOf<Cheque?>(null) }
 
     val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
     val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
@@ -788,7 +789,10 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                             val issuedForBook = payableCheques.filter { it.chequeBookId == selectedBook.id }
                             val leafCount = (selectedBook.endNumber - selectedBook.startNumber + 1L).coerceAtLeast(0L)
                             val visibleLeafCount = minOf(leafCount, 5000L).toInt()
-                            val unusedCount = (leafCount - issuedForBook.size).coerceAtLeast(0L)
+                            val issuedLeafNumbers = issuedForBook.mapNotNull {
+                                PersianDateHelper.toEnglishDigits(it.chequeNumber).toLongOrNull()
+                            }.filter { it in selectedBook.startNumber..selectedBook.endNumber }.toSet()
+                            val unusedCount = (leafCount - issuedLeafNumbers.size).coerceAtLeast(0L)
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                     Text(selectedBook.bankTitle, fontWeight = FontWeight.Bold)
@@ -868,7 +872,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                         onClear = { viewModel.openClearChequeDialog(cheque) },
                                         onBounce = { viewModel.openBounceChequeDialog(cheque) },
                                         onDelete = null,
-                                        onVoid = if (cheque.status == ChequeStatus.PENDING) ({ viewModel.voidCheque(cheque.id, "ابطال از بخش گردش چک‌ها") }) else null,
+                                        onVoid = if (cheque.status == ChequeStatus.PENDING) ({ chequePendingVoid = cheque }) else null,
                                         onTransfer = if (cheque.type == ChequeType.RECEIVABLE && cheque.status == ChequeStatus.PENDING) ({
                                             transferTargetCheque = cheque
                                             transferRecipient = ""
@@ -961,6 +965,30 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { chequePendingDelete = null }) { Text("انصراف") }
+            }
+        )
+    }
+
+
+    chequePendingVoid?.let { cheque ->
+        AlertDialog(
+            onDismissRequest = { chequePendingVoid = null },
+            title = { Text("تأیید ابطال چک") },
+            text = {
+                Text(
+                    "چک شماره ${PersianDateHelper.toPersianDigits(cheque.chequeNumber)} به مبلغ ${CurrencyFormatter.formatAmount(cheque.amount, currency)} باطل شود؟ سابقه چک حفظ می‌شود و اثر پرداخت یا دریافت مرتبط، طبق وضعیت مالی آن اصلاح خواهد شد."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.voidCheque(cheque.id, "ابطال از بخش گردش چک‌ها")
+                        chequePendingVoid = null
+                    }
+                ) { Text("تأیید ابطال", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { chequePendingVoid = null }) { Text("انصراف") }
             }
         )
     }
