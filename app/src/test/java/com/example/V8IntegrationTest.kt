@@ -5864,6 +5864,114 @@ class V8IntegrationTest {
         assertEquals(80L, invoiceTransactions.single { it.type == "پرداخت_به_تأمین_کننده" }.amount)
     }
 
+
+    @Test
+    fun test_editing_purchase_return_reverses_and_reapplies_stock_supplier_balance_and_receipt_once_61() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب ویرایش برگشت خرید", type = "بانک", currentBalance = 1_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده ویرایش برگشت خرید", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای برگشت خرید قابل ویرایش",
+                purchasePrice = 100L,
+                salePrice = 150L,
+                currentStock = 2.0
+            )
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-SOURCE-FOR-RETURN-61",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده ویرایش برگشت خرید",
+                dateShamsi = "1405/10/28",
+                subtotal = 400L,
+                finalTotal = 400L,
+                paidAmount = 100L,
+                remainingBalance = 300L,
+                paymentMethod = PaymentMethod.CASH,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت خرید قابل ویرایش",
+                    quantity = 4.0,
+                    unitPrice = 100L,
+                    totalPrice = 400L,
+                    purchaseUnitCost = 100L
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
+        )
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-ITEM-EDIT-61",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده ویرایش برگشت خرید",
+                dateShamsi = "1405/10/28",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 50L,
+                remainingBalance = 150L,
+                paymentMethod = PaymentMethod.CASH,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت خرید قابل ویرایش",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    purchaseUnitCost = 100L
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 50L, bankAccountId = bankId))
+        )
+
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-150L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(950L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val originalReturn = repository.getInvoiceWithItemsDirect(returnId)!!
+        repository.saveInvoiceWithItems(
+            originalReturn.invoice.copy(
+                subtotal = 100L,
+                finalTotal = 100L,
+                paidAmount = 30L,
+                remainingBalance = 70L,
+                notes = "ویرایش مقدار برگشت و مبلغ دریافتی"
+            ),
+            listOf(
+                originalReturn.items.single().copy(
+                    quantity = 1.0,
+                    totalPrice = 100L
+                )
+            ),
+            listOf(originalReturn.payments.single().copy(amount = 30L))
+        )
+
+        val editedReturn = repository.getInvoiceWithItemsDirect(returnId)!!
+        val returnTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PURCHASE-RETURN-ITEM-EDIT-61")
+        assertEquals(100L, editedReturn.invoice.finalTotal)
+        assertEquals(30L, editedReturn.invoice.paidAmount)
+        assertEquals(70L, editedReturn.invoice.remainingBalance)
+        assertEquals(1.0, editedReturn.items.single().quantity, 0.001)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-230L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(930L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, returnTransactions.count { it.type == "دریافت_از_تأمین_کننده" })
+        assertEquals(30L, returnTransactions.single { it.type == "دریافت_از_تأمین_کننده" }.amount)
+    }
+
     @Test
     fun test_editing_purchase_return_replaces_pending_and_preserves_unchanged_cleared_receivable_cheques_59() = runBlocking {
         val bankId = repository.saveAccount(
