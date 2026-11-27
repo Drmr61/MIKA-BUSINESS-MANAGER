@@ -1060,6 +1060,13 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun cancelInvoice(invoice: Invoice) = database.withTransaction {
         val current = invoiceDao.getInvoiceByIdDirect(invoice.id) ?: return@withTransaction
         if (current.status == "باطل شده") return@withTransaction
+        require(current.type !in listOf("فروش", "برگشت_فروش")) {
+            if (current.type == "فروش") {
+                "فاکتور فروش قابل ابطال نیست؛ برای بازگرداندن کالا از فاکتور برگشت از فروش استفاده کنید."
+            } else {
+                "فاکتور برگشت از فروش قابل ابطال نیست؛ در صورت نیاز آن را ویرایش کنید."
+            }
+        }
         if (current.type == "فروش") {
             val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
                 it.type == "برگشت_فروش" &&
