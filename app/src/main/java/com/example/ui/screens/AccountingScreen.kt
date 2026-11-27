@@ -39,6 +39,7 @@ import com.example.util.PersianDateHelper
 fun AccountingScreen(viewModel: BusinessViewModel) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val cheques by viewModel.cheques.collectAsStateWithLifecycle()
     val receivableCheques by viewModel.receivableCheques.collectAsStateWithLifecycle()
     val payableCheques by viewModel.payableCheques.collectAsStateWithLifecycle()
     val pendingChequeCount by viewModel.pendingChequeCount.collectAsStateWithLifecycle()
