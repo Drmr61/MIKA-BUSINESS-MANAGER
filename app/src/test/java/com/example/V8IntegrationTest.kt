@@ -6537,4 +6537,49 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_customer_invoice_statement_keeps_cheque_settlement_and_reversal_history_67() {
+        val events = listOf(
+            FinancialTransaction(
+                id = 12L,
+                type = "برگشت_وصول_چک",
+                amount = 100L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                referenceInvoiceNumber = "SALE-CHEQUE-HISTORY-67",
+                timestamp = 300L
+            ),
+            FinancialTransaction(
+                id = 11L,
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                referenceInvoiceNumber = "SALE-CHEQUE-HISTORY-67",
+                timestamp = 200L
+            ),
+            FinancialTransaction(
+                id = 13L,
+                type = "دریافت_از_مشتری",
+                amount = 50L,
+                paymentMethod = PaymentMethod.CASH,
+                referenceInvoiceNumber = "SALE-CHEQUE-HISTORY-67",
+                timestamp = 250L
+            ),
+            FinancialTransaction(
+                id = 14L,
+                type = "هزینه",
+                amount = 25L,
+                paymentMethod = PaymentMethod.CHEQUE,
+                referenceInvoiceNumber = "SALE-CHEQUE-HISTORY-67",
+                timestamp = 275L
+            )
+        )
+
+        val history = BusinessRepository.filterInvoiceChequeHistoryTransactions(events)
+
+        assertEquals(listOf(11L, 12L), history.map { it.id })
+        assertEquals(listOf("دریافت_از_مشتری", "برگشت_وصول_چک"), history.map { it.type })
+        assertEquals(2, history.size)
+    }
+
 }
