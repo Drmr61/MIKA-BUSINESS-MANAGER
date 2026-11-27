@@ -630,7 +630,11 @@ fun CreateInvoiceScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "هیچ کالایی اضافه نشده است. دکمه «افزودن کالا/خدمت» را بزنید.",
+                                text = if (isReceiptOnlySalesEdit) {
+                                    "این سند فقط شامل دریافت‌های قبلی مشتری است؛ دریافت‌ها هنگام ذخیره بدون تغییر حفظ می‌شوند."
+                                } else {
+                                    "هیچ کالایی اضافه نشده است. دکمه «افزودن کالا/خدمت» را بزنید."
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
