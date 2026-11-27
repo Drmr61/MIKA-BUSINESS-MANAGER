@@ -6250,4 +6250,78 @@ class V8IntegrationTest {
         assertEquals(7.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
     }
 
+
+    @Test
+    fun test_delete_invoice_payment_rejects_ambiguous_legacy_ledger_rows_63() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون تراکنش قدیمی", type = "بانک", currentBalance = 1_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون تراکنش قدیمی")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-AMBIGUOUS-PAYMENT-63",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری آزمون تراکنش قدیمی",
+                dateShamsi = "1405/10/28",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 0L,
+                remainingBalance = 200L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+
+        val paymentId = repository.addPaymentToInvoice(
+            invoiceId = invoiceId,
+            payment = InvoicePayment(
+                method = PaymentMethod.CASH,
+                amount = 50L,
+                bankAccountId = bankId,
+                bankAccountTitle = "حساب آزمون تراکنش قدیمی",
+                trackingNumber = "LEGACY-AMBIG-63"
+            )
+        )
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        assertEquals(paymentId, payment.id)
+        assertEquals(1_050L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(150L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        val originalTransaction = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(paymentId)!!
+        db.transactionDao().deleteTransaction(originalTransaction)
+        db.transactionDao().insertTransaction(
+            originalTransaction.copy(id = 0L, invoicePaymentId = null)
+        )
+        db.transactionDao().insertTransaction(
+            originalTransaction.copy(id = 0L, invoicePaymentId = null)
+        )
+
+        assertEquals(
+            2,
+            db.transactionDao()
+                .getTransactionsForInvoiceDirect("LEGACY-AMBIGUOUS-PAYMENT-63")
+                .size
+        )
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(payment) }
+        }
+
+        val retainedPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val retainedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val retainedTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("LEGACY-AMBIGUOUS-PAYMENT-63")
+        assertEquals(paymentId, retainedPayment.id)
+        assertEquals(50L, retainedInvoice.paidAmount)
+        assertEquals(150L, retainedInvoice.remainingBalance)
+        assertEquals(2, retainedTransactions.size)
+        assertTrue(retainedTransactions.all { it.invoicePaymentId == null })
+        assertEquals(1_050L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(150L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
 }
