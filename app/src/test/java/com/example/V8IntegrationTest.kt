@@ -5568,6 +5568,90 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_edit_sales_invoice_to_receipt_only_preserves_existing_customer_receipts_58() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری سند دریافت بدون قلم", type = "مشتری")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب سند دریافت بدون قلم", type = "بانک", currentBalance = 1_000L)
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای سند دریافت بدون قلم", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-RECEIPT-ONLY-58",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری سند دریافت بدون قلم",
+                dateShamsi = "1405/10/27",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 80L,
+                remainingBalance = 120L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای سند دریافت بدون قلم",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    purchaseUnitCost = 40L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 80L,
+                    bankAccountId = bankId,
+                    trackingNumber = "RECEIPT-58"
+                )
+            )
+        )
+
+        val originalInvoice = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val originalPayment = originalInvoice.payments.single()
+        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        repository.saveInvoiceWithItems(
+            originalInvoice.invoice.copy(
+                subtotal = 0L,
+                discountAmount = 0L,
+                taxAmount = 0L,
+                finalTotal = 0L,
+                paidAmount = originalPayment.amount,
+                remainingBalance = 0L
+            ),
+            emptyList(),
+            originalInvoice.payments
+        )
+
+        val receiptOnly = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val preservedPayment = receiptOnly.payments.single()
+        assertTrue(receiptOnly.items.isEmpty())
+        assertEquals(0L, receiptOnly.invoice.finalTotal)
+        assertEquals(80L, receiptOnly.invoice.paidAmount)
+        assertEquals(0L, receiptOnly.invoice.remainingBalance)
+        assertEquals(originalPayment.method, preservedPayment.method)
+        assertEquals(originalPayment.amount, preservedPayment.amount)
+        assertEquals(originalPayment.bankAccountId, preservedPayment.bankAccountId)
+        assertEquals(originalPayment.trackingNumber, preservedPayment.trackingNumber)
+        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-80L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        val receiptTransactions = db.transactionDao().getTransactionsForInvoiceDirect("SALE-RECEIPT-ONLY-58")
+        assertEquals(1, receiptTransactions.size)
+        assertEquals(80L, receiptTransactions.single().amount)
+        assertEquals(preservedPayment.id, receiptTransactions.single().invoicePaymentId)
+    }
+
+
     @Test
     fun test_sales_return_is_editable_but_cannot_be_cancelled_55(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
