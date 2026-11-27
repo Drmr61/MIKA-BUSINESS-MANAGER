@@ -1550,6 +1550,13 @@ class V8IntegrationTest {
         assertEquals(savedPayment.id, paymentAfterRejectedEdit.id)
         assertEquals(chequeId, paymentAfterRejectedEdit.chequeId)
         assertEquals(settlement.id, settlementAfterRejectedEdit.id)
+
+        // Cancellation is also blocked while the endorsed cheque is still in use.
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { repository.cancelInvoice(invoiceAfterRejectedEdit) }
+        }
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(savedInvoice.id)!!.status)
+        assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
         assertEquals(2_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(-600_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
     }
