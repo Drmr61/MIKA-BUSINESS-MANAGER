@@ -512,6 +512,12 @@ fun CustomerEditDialog(
 private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewModel: BusinessViewModel) {
     val items by remember(invoice.id) { viewModel.repository.getItemsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
     val payments by remember(invoice.id) { viewModel.repository.getPaymentsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
+    val invoiceTransactions by remember(invoice.id, invoice.invoiceNumber) {
+        viewModel.repository.getTransactionsForInvoice(invoice.invoiceNumber)
+    }.collectAsState(initial = emptyList())
+    val chequeHistory = remember(invoiceTransactions) {
+        BusinessRepository.filterInvoiceChequeHistoryTransactions(invoiceTransactions)
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -562,6 +568,35 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("تسویه (${invoice.paymentMethod})", fontSize = 10.sp, modifier = Modifier.weight(1f))
                     Text(CurrencyFormatter.formatAmount(invoice.paidAmount, currency), fontSize = 10.sp, color = EmeraldSuccess)
+                }
+            }
+            if (chequeHistory.isNotEmpty()) {
+                Divider()
+                Text(
+                    "تاریخچه وصول و برگشت چک‌ها (رویدادهای بانکی):",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                )
+                chequeHistory.forEach { event ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(event.type.replace("_", " "), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • ${event.description}",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            CurrencyFormatter.formatAmount(event.amount, currency),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }
