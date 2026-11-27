@@ -5768,6 +5768,102 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_editing_purchase_invoice_reverses_and_reapplies_stock_supplier_balance_and_cash_once_60() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب ویرایش خرید اقلام", type = "بانک", currentBalance = 1_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده ویرایش اقلام خرید", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای خرید قابل ویرایش",
+                purchasePrice = 100L,
+                salePrice = 150L,
+                currentStock = 2.0
+            )
+        )
+
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-ITEM-EDIT-60",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده ویرایش اقلام خرید",
+                dateShamsi = "1405/10/28",
+                subtotal = 400L,
+                finalTotal = 400L,
+                paidAmount = 100L,
+                remainingBalance = 300L,
+                paymentMethod = PaymentMethod.CASH,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای خرید قابل ویرایش",
+                    quantity = 4.0,
+                    unitPrice = 100L,
+                    totalPrice = 400L,
+                    purchaseUnitCost = 100L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100L,
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب ویرایش خرید اقلام"
+                )
+            )
+        )
+
+        assertEquals(6.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-300L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, db.transactionDao()
+            .getTransactionsForInvoiceDirect("PURCHASE-ITEM-EDIT-60")
+            .count { it.type == "پرداخت_به_تأمین_کننده" })
+
+        val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(
+            original.invoice.copy(
+                subtotal = 300L,
+                finalTotal = 300L,
+                paidAmount = 80L,
+                remainingBalance = 220L,
+                notes = "ویرایش تعداد کالا و پرداخت نقدی"
+            ),
+            listOf(
+                original.items.single().copy(
+                    quantity = 3.0,
+                    totalPrice = 300L
+                )
+            ),
+            listOf(
+                original.payments.single().copy(
+                    amount = 80L
+                )
+            )
+        )
+
+        val edited = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val invoiceTransactions = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PURCHASE-ITEM-EDIT-60")
+        assertEquals(300L, edited.invoice.finalTotal)
+        assertEquals(80L, edited.invoice.paidAmount)
+        assertEquals(220L, edited.invoice.remainingBalance)
+        assertEquals(3.0, edited.items.single().quantity, 0.001)
+        assertEquals(100L, edited.items.single().purchaseUnitCost)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-220L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, invoiceTransactions.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(80L, invoiceTransactions.single { it.type == "پرداخت_به_تأمین_کننده" }.amount)
+    }
+
     @Test
     fun test_editing_purchase_return_replaces_pending_and_preserves_unchanged_cleared_receivable_cheques_59() = runBlocking {
         val bankId = repository.saveAccount(
