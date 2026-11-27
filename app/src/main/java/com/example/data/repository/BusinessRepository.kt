@@ -2524,11 +2524,21 @@ class BusinessRepository(private val database: AppDatabase) {
         require(book.containsLeaf(leafNumber)) { "شماره برگ خارج از محدوده این دسته‌چک است." }
         val voidedLeaves = parseVoidedChequeBookLeaves(book.voidedLeafNumbers)
         require(leafNumber !in voidedLeaves) { "این برگ قبلاً باطل شده است." }
-        val alreadyIssued = chequeDao.getAllChequesDirect().any { cheque ->
-            cheque.chequeBookId == chequeBookId &&
-                PersianDateHelper.toEnglishDigits(cheque.chequeNumber).trim().toLongOrNull() == leafNumber
+        val linkedCheques = chequeDao.getAllChequesDirect().filter { it.chequeBookId == chequeBookId }
+        val issuedLeafNumbers = linkedCheques.mapNotNull { cheque ->
+            PersianDateHelper.toEnglishDigits(cheque.chequeNumber).trim().toLongOrNull()
         }
-        require(!alreadyIssued) { "این برگ قبلاً به‌عنوان چک صادرشده ثبت شده است؛ از عملیات ابطال همان چک استفاده کنید." }
+        require(linkedCheques.size == issuedLeafNumbers.size &&
+            issuedLeafNumbers.toSet().size == issuedLeafNumbers.size &&
+            issuedLeafNumbers.all { it in book.startNumber..book.endNumber } &&
+            issuedLeafNumbers.none { it in voidedLeaves } &&
+            book.usedLeaves == linkedCheques.size + voidedLeaves.size
+        ) {
+            "سوابق مصرف برگ‌های این دسته‌چک با شماره‌های ثبت‌شده مطابقت ندارد؛ برای جلوگیری از شمارش اشتباه، ابطال برگ متوقف شد."
+        }
+        require(leafNumber !in issuedLeafNumbers) {
+            "این برگ قبلاً به‌عنوان چک صادرشده ثبت شده است؛ از عملیات ابطال همان چک استفاده کنید."
+        }
         require(book.usedLeaves < book.totalLeaves) { "تمام برگ‌های این دسته‌چک تعیین‌تکلیف شده‌اند." }
 
         val updatedVoidedLeaves = (voidedLeaves + leafNumber).sorted().joinToString(",")
