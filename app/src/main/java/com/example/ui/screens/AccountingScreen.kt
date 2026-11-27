@@ -795,12 +795,32 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     ?.let { it to cheque }
                             }.toMap()
                             val unusedCount = (leafCount - issuedByLeafNumber.size).coerceAtLeast(0L)
+                            val hasLeafRegisterMismatch =
+                                selectedBook.totalLeaves.toLong() != leafCount ||
+                                    issuedForBook.size != issuedByLeafNumber.size ||
+                                    selectedBook.usedLeaves != issuedForBook.size
                             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f))) {
                                 Column(Modifier.fillMaxWidth().padding(10.dp)) {
                                     Text(selectedBook.bankTitle, fontWeight = FontWeight.Bold)
                                     Text("سری دسته‌چک: ${selectedBook.seriesNumber}")
-                                    Text("کل برگ‌ها: ${CurrencyFormatter.formatInput(leafCount.toString())} • استفاده‌نشده: ${CurrencyFormatter.formatInput(unusedCount.toString())}")
+                                    Text("کل برگ‌های بازه: ${CurrencyFormatter.formatInput(leafCount.toString())}")
+                                    if (!hasLeafRegisterMismatch) {
+                                        Text("استفاده‌نشده: ${CurrencyFormatter.formatInput(unusedCount.toString())}")
+                                    } else {
+                                        Text(
+                                            "تعداد استفاده‌نشده نیازمند بررسی سوابق است؛ تعداد چک‌های ثبت‌شده: ${issuedForBook.size}",
+                                            color = MaterialTheme.colorScheme.error,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
+                            }
+                            if (hasLeafRegisterMismatch) {
+                                Text(
+                                    "هشدار: اطلاعات تعداد برگ‌ها یا شماره چک‌های ثبت‌شده با سوابق دسته‌چک مطابقت کامل ندارد. تا رفع مغایرت، تعداد استفاده‌نشده قطعی نمایش داده نمی‌شود.",
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                             if (leafCount > Int.MAX_VALUE.toLong()) {
                                 Text("تعداد برگ‌های این دسته‌چک از محدودهٔ قابل نمایش بیشتر است؛ با پشتیبانی تماس بگیرید.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
