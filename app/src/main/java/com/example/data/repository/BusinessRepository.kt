@@ -2226,9 +2226,24 @@ class BusinessRepository(private val database: AppDatabase) {
             val exactLinkedTransaction = if (paymentToDelete.id > 0L) {
                 transactionDao.getTransactionByInvoicePaymentIdDirect(paymentToDelete.id)
             } else null
+            if (exactLinkedTransaction != null) {
+                // The payment ID is the primary link, but validate the row before
+                // deleting it so a corrupt/stale cross-invoice link cannot erase
+                // an unrelated ledger transaction.
+                check(
+                    exactLinkedTransaction.referenceInvoiceNumber == invoice.invoiceNumber &&
+                        exactLinkedTransaction.type == transactionType &&
+                        exactLinkedTransaction.amount == paymentToDelete.amount &&
+                        exactLinkedTransaction.paymentMethod == paymentToDelete.method &&
+                        exactLinkedTransaction.trackingNumber == paymentToDelete.trackingNumber
+                ) {
+                    "تراکنش متصل به این پرداخت با فاکتور یا مشخصات پرداخت تطابق ندارد؛ حذف برای حفظ سوابق مالی متوقف شد."
+                }
+            }
             val transactionToDelete = exactLinkedTransaction ?: run {
-                // Legacy records have no identity. Never guess when multiple identical
-                // candidates exist; preserving the ledger is safer than deleting the wrong row.
+                // Legacy records have no identity. If more than one candidate matches,
+                // fail the whole transaction; deleting the payment while leaving ambiguous
+                // ledger rows would corrupt the invoice statement and account history.
                 val legacyCandidates = transactionDao.getLegacyInvoicePaymentTransactionsDirect(
                     invoiceNumber = invoice.invoiceNumber,
                     transactionType = transactionType,
@@ -2236,6 +2251,9 @@ class BusinessRepository(private val database: AppDatabase) {
                     paymentMethod = paymentToDelete.method,
                     trackingNumber = paymentToDelete.trackingNumber
                 )
+                check(legacyCandidates.size <= 1) {
+                    "چند تراکنش قدیمی با این پرداخت مطابقت دارند؛ حذف پرداخت متوقف شد تا سوابق مالی ناهماهنگ نشوند."
+                }
                 legacyCandidates.singleOrNull()
             }
             transactionToDelete?.let { transactionDao.deleteTransaction(it) }
