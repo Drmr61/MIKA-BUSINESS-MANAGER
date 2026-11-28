@@ -4831,6 +4831,63 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_return_of_legacy_sale_keeps_unknown_historical_cost_visible() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای فروش قدیمی بدون بهای ثبت‌شده", purchasePrice = 150L, currentStock = 1.0)
+        )
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-SALE-WITHOUT-COST-SNAPSHOT",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای فروش قدیمی بدون بهای ثبت‌شده",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = null
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
+        assertNull(sourceItem.purchaseUnitCost)
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-RETURN-WITHOUT-COST-SNAPSHOT",
+                type = "برگشت_فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی",
+                sourceInvoiceId = sourceSaleId
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourceItem.productName,
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            )
+        )
+        val returnedItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+        assertNull(returnedItem.purchaseUnitCost)
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        // The warehouse uses today's average only as the operational estimate,
+        // but the return line remains explicitly marked as lacking historical cost.
+        val movement = db.stockDao().getAllMovementsDirect()
+            .single { it.referenceInvoiceNumber == "LEGACY-RETURN-WITHOUT-COST-SNAPSHOT" }
+        assertEquals(150L, movement.unitPrice)
+    }
+
+    @Test
     fun test_purchase_after_negative_stock_resets_live_average_without_rewriting_past_sale_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای کسری موجودی", purchasePrice = 80L, salePrice = 150L)
