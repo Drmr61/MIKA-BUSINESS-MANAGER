@@ -25,6 +25,7 @@ import com.example.ui.screens.*
 import com.example.ui.theme.BusinessManagerTheme
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.ui.viewmodel.ScreenTab
+import com.example.util.SecurityHelper
 
 class MainActivity : FragmentActivity() {
 
@@ -43,10 +44,26 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // If the app stayed in the background longer than the configured timeout,
+        // lock before presenting the main content again.
+        if (SecurityHelper.shouldLockAfterBackground(this)) {
+            viewModel.lockApp()
+        }
+    }
+
     override fun onStop() {
         super.onStop()
-        // Lock app upon exiting or returning to background
-        viewModel.lockApp()
+        val currentSettings = viewModel.settings.value
+        if (currentSettings?.isPinLockEnabled == true) {
+            val timeoutMinutes = currentSettings.lockTimeoutMinutes.coerceAtLeast(0)
+            SecurityHelper.recordAppBackgrounded(this, timeoutMinutes)
+            // Zero means lock immediately; positive values defer locking until return.
+            if (timeoutMinutes == 0) viewModel.lockApp()
+        } else {
+            SecurityHelper.clearBackgroundState(this)
+        }
     }
 }
 
