@@ -18,6 +18,7 @@ import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.calculateInventoryValuation
+import com.example.ui.viewmodel.calculatePartyBalanceTotals
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -7227,6 +7228,28 @@ class V8IntegrationTest {
         assertEquals(1_000L, valuation.positiveStockValue)
         assertEquals(400L, valuation.shortfallCost)
         assertEquals(2, valuation.negativeStockProductCount)
+    }
+
+    @Test
+    fun test_party_balance_totals_include_all_party_types_without_mislabeling_by_sign(): Unit {
+        val totals = calculatePartyBalanceTotals(
+            listOf(
+                Customer(name = "مشتری بدهکار", type = "مشتری", currentBalance = 500L),
+                Customer(name = "مشتری بستانکار", type = "مشتری", currentBalance = -150L),
+                Customer(name = "تأمین‌کننده طلبکار", type = "تأمین‌کننده", currentBalance = 300L),
+                Customer(name = "تأمین‌کننده بستانکار", type = "تأمین‌کننده", currentBalance = -700L),
+                Customer(name = "طرف حساب دوگانه مثبت", type = "هر دو", currentBalance = 100L),
+                Customer(name = "طرف حساب دوگانه منفی", type = "هر دو", currentBalance = -50L)
+            )
+        )
+
+        assertEquals(900L, totals.receivables)
+        assertEquals(900L, totals.payables)
+
+        val minimumBalance = calculatePartyBalanceTotals(
+            listOf(Customer(name = "مانده حداقل", currentBalance = Long.MIN_VALUE))
+        )
+        assertEquals(Long.MAX_VALUE, minimumBalance.payables)
     }
 
 }
