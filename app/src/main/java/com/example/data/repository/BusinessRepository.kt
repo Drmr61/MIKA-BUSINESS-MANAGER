@@ -2889,7 +2889,14 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun insertLoanInstallmentsDirect(items: List<LoanInstallment>) { loanDao.insertInstallments(items) }
     suspend fun insertAuditLogsDirect(items: List<AuditLog>) { auditLogDao.insertAll(items) }
 
-    suspend fun getAllDataForBackup(): Map<String, Any> {
+    suspend fun getAllDataForBackup(): Map<String, Any> =
+        database.withTransaction { getAllDataForBackupSnapshot() }
+
+    /**
+     * Reads all backup tables without opening a new transaction.
+     * Call only from an existing database transaction (for example during restore).
+     */
+    suspend fun getAllDataForBackupSnapshot(): Map<String, Any> {
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
         // Strip sensitive credentials so password, salt, and raw PIN never leave the device
         val sanitizedSettings = settings.copy(
