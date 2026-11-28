@@ -27,22 +27,21 @@ class BusinessRepository(private val database: AppDatabase) {
      * arithmetic overflow to silently change a persisted customer/account balance.
      * All callers execute inside the enclosing Room write transaction.
      */
-    private fun checkedBalanceAdd(current: Long, delta: Long, label: String): Long {
+    private fun addLongExact(current: Long, delta: Long, label: String): Long {
         return try {
             Math.addExact(current, delta)
         } catch (_: ArithmeticException) {
-            throw IllegalArgumentException("مانده $label از محدوده عددی مجاز خارج می‌شود؛ عملیات مالی ثبت نشد.")
+            throw IllegalArgumentException("مجموع یا مانده $label از محدوده عددی مجاز خارج می‌شود؛ عملیات ثبت نشد.")
         }
     }
+
+    private fun checkedBalanceAdd(current: Long, delta: Long, label: String): Long =
+        addLongExact(current, delta, label)
 
     private fun sumLongExact(values: Iterable<Long>, label: String): Long {
         var total = 0L
         for (value in values) {
-            total = try {
-                Math.addExact(total, value)
-            } catch (_: ArithmeticException) {
-                throw IllegalArgumentException("مجموع $label از محدوده عددی مجاز خارج می‌شود؛ عملیات مالی ثبت نشد.")
-            }
+            total = addLongExact(total, value, label)
         }
         return total
     }
@@ -756,14 +755,15 @@ class BusinessRepository(private val database: AppDatabase) {
             require(item.totalPrice == expectedLineTotal) {
                 "مبلغ خالص ردیف با تعداد، قیمت واحد و تخفیف ردیف همخوانی ندارد."
             }
-            computedSubtotal = Math.addExact(computedSubtotal, item.totalPrice)
+            computedSubtotal = addLongExact(computedSubtotal, item.totalPrice, "جمع ردیف‌های فاکتور")
         }
         require(invoice.subtotal == computedSubtotal) {
             "جمع فاکتور با مجموع مبلغ خالص ردیف‌های آن برابر نیست."
         }
-        val expectedFinalTotal = Math.addExact(
+        val expectedFinalTotal = addLongExact(
             invoice.subtotal - invoice.discountAmount,
-            invoice.taxAmount
+            invoice.taxAmount,
+            "مبلغ نهایی فاکتور"
         )
         require(invoice.finalTotal == expectedFinalTotal) {
             "مبلغ نهایی فاکتور با جمع پس از تخفیف و مالیات همخوانی ندارد."
@@ -786,7 +786,7 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         var remainingSubtotal = items.fold(0L) { total, item ->
-            total + item.totalPrice
+            addLongExact(total, item.totalPrice, "مجموع ردیف‌های خرید")
         }
         var remainingDiscount = invoice.discountAmount
         return items.mapIndexed { index, item ->
