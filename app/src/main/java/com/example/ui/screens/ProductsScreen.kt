@@ -403,6 +403,7 @@ fun ProductEditDialog(
     var minStock by remember { mutableStateOf(CurrencyFormatter.formatQuantityInput(initialProduct.minStockAlert.toString())) }
     var isService by remember { mutableStateOf(initialProduct.isService) }
     var description by remember { mutableStateOf(initialProduct.description) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -517,6 +518,15 @@ fun ProductEditDialog(
                         )
                     }
                 }
+                if (validationError != null) {
+                    item {
+                        Text(
+                            text = validationError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 item {
                     OutlinedTextField(
                         value = description,
@@ -531,7 +541,29 @@ fun ProductEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
+                    val parsedPurchasePrice = CurrencyFormatter.parseLongInput(purchasePrice) ?: 0L
+                    val parsedSalePrice = CurrencyFormatter.parseLongInput(salePrice) ?: 0L
+                    val parsedMinStock = if (isService) {
+                        initialProduct.minStockAlert.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    } else {
+                        CurrencyFormatter.parseDoubleInput(minStock) ?: Double.NaN
+                    }
+                    val parsedInitialStock = if (initialProduct.id == 0L && !isService) {
+                        CurrencyFormatter.parseDoubleInput(currentStock) ?: Double.NaN
+                    } else {
+                        initialProduct.currentStock
+                    }
+                    validationError = when {
+                        name.isBlank() -> "نام کالا یا خدمت الزامی است."
+                        parsedPurchasePrice < 0L -> "قیمت خرید نمی‌تواند منفی باشد."
+                        parsedSalePrice < 0L -> "قیمت فروش نمی‌تواند منفی باشد."
+                        !parsedMinStock.isFinite() || parsedMinStock < 0.0 ->
+                            "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
+                        !parsedInitialStock.isFinite() ->
+                            "موجودی اولیه باید یک عدد معتبر باشد."
+                        else -> null
+                    }
+                    if (validationError == null) {
                         onSave(
                             initialProduct.copy(
                                 name = name.trim(),
@@ -539,10 +571,10 @@ fun ProductEditDialog(
                                 barcode = barcode.trim(),
                                 category = category.trim().ifBlank { "عمومی" },
                                 unit = unit.trim().ifBlank { "عدد" },
-                                purchasePrice = CurrencyFormatter.parseLongInput(purchasePrice) ?: 0L,
-                                salePrice = CurrencyFormatter.parseLongInput(salePrice) ?: 0L,
-                                currentStock = if (initialProduct.id == 0L && !isService) CurrencyFormatter.parseDoubleInput(currentStock) ?: 0.0 else initialProduct.currentStock,
-                                minStockAlert = CurrencyFormatter.parseDoubleInput(minStock) ?: 5.0,
+                                purchasePrice = parsedPurchasePrice,
+                                salePrice = parsedSalePrice,
+                                currentStock = if (initialProduct.id == 0L && !isService) parsedInitialStock else initialProduct.currentStock,
+                                minStockAlert = parsedMinStock,
                                 isService = isService,
                                 description = description.trim()
                             )
