@@ -30,10 +30,20 @@ enum class ScreenTab(val title: String) {
 
 enum class DateFilter(val title: String) {
     TODAY("امروز"),
-    THIS_WEEK("این هفته"),
+    THIS_WEEK("۷ روز اخیر"),
     THIS_MONTH("این ماه"),
     THIS_YEAR("امسال"),
-    ALL("همه زمان‌ها")
+    ALL("همه زمان‌ها");
+
+    fun includes(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        when (this) {
+            TODAY -> PersianDateHelper.isToday(timestampMillis)
+            THIS_WEEK -> nowMillis >= timestampMillis &&
+                nowMillis - timestampMillis <= 7L * 24L * 60L * 60L * 1000L
+            THIS_MONTH -> PersianDateHelper.isThisMonth(timestampMillis)
+            THIS_YEAR -> PersianDateHelper.isThisYear(timestampMillis)
+            ALL -> true
+        }
 }
 
 internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
@@ -90,6 +100,30 @@ internal fun calculateStockShortages(
     }
 }
 
+internal data class InventoryValuation(
+    val positiveStockValue: Long,
+    val shortfallCost: Long,
+    val negativeStockProductCount: Int
+)
+
+internal fun calculateInventoryValuation(products: List<Product>): InventoryValuation {
+    val stockProducts = products.filter { !it.isService }
+    val positiveStockValue = stockProducts.sumOf { product ->
+        (product.currentStock.coerceAtLeast(0.0) * product.purchasePrice.coerceAtLeast(0L))
+            .takeIf { it.isFinite() }?.toLong() ?: 0L
+    }
+    val shortfallCost = stockProducts.sumOf { product ->
+        ((-product.currentStock).coerceAtLeast(0.0) * product.purchasePrice.coerceAtLeast(0L))
+            .takeIf { it.isFinite() }?.toLong() ?: 0L
+    }
+    val negativeStockProductCount = stockProducts.count { it.currentStock < 0.0 }
+    return InventoryValuation(
+        positiveStockValue = positiveStockValue,
+        shortfallCost = shortfallCost,
+        negativeStockProductCount = negativeStockProductCount
+    )
+}
+
 internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
     grossProfit + otherIncome - totalExpenses
 
@@ -127,7 +161,9 @@ data class DashboardMetrics(
     val totalCashAndBank: Long = 0L,
     val totalReceivables: Long = 0L, // مطالبات از مشتریان
     val totalPayables: Long = 0L,    // بدهی به تأمین‌کنندگان
-    val inventoryValue: Long = 0L,   // ارزش انبار
+    val inventoryValue: Long = 0L,   // ارزش موجودی مثبت انبار
+    val inventoryShortfallCost: Long = 0L,
+    val negativeStockProductCount: Int = 0,
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
@@ -438,25 +474,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(repository.allInvoiceItems, dateFilter) { items, filter -> items to filter }
     ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filter) ->
         val now = System.currentTimeMillis()
-        val filteredInvoices = invList.filter { inv ->
-            when (filter) {
-                DateFilter.TODAY -> PersianDateHelper.isToday(inv.timestamp)
-                DateFilter.THIS_WEEK -> now >= inv.timestamp && now - inv.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(inv.timestamp)
-                DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(inv.timestamp)
-                DateFilter.ALL -> true
-            }
-        }
-
-        val filteredTransactions = txList.filter { tx ->
-            when (filter) {
-                DateFilter.TODAY -> PersianDateHelper.isToday(tx.timestamp)
-                DateFilter.THIS_WEEK -> now >= tx.timestamp && now - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(tx.timestamp)
-                DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(tx.timestamp)
-                DateFilter.ALL -> true
-            }
-        }
+        val filteredInvoices = invList.filter { filter.includes(it.timestamp, now) }
+        val filteredTransactions = txList.filter { filter.includes(it.timestamp, now) }
 
         val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
@@ -480,8 +499,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         // Payables: sum of negative customer balance
         val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
 
-        val inventoryValue = prodList.filter { !it.isService }
-            .sumOf { (it.currentStock * it.purchasePrice).toLong() }
+        val inventoryValuation = calculateInventoryValuation(prodList)
+        val inventoryValue = inventoryValuation.positiveStockValue
 
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
@@ -503,6 +522,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             totalReceivables = totalReceivables,
             totalPayables = totalPayables,
             inventoryValue = inventoryValue,
+            inventoryShortfallCost = inventoryValuation.shortfallCost,
+            negativeStockProductCount = inventoryValuation.negativeStockProductCount,
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
             pendingChequeCount = pendingChequeCount,
