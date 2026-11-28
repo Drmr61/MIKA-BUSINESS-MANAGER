@@ -93,7 +93,7 @@ object SecurityHelper {
             prefs.edit()
                 .putInt(KEY_FAILED_ATTEMPTS, 0)
                 .putLong(KEY_LOCKOUT_UNTIL, 0L)
-                .apply()
+                .commit()
         }
         return false
     }
@@ -114,10 +114,10 @@ object SecurityHelper {
             prefs.edit()
                 .putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
                 .putLong(KEY_LOCKOUT_UNTIL, System.currentTimeMillis() + LOCKOUT_DURATION_MS)
-                .apply()
+                .commit()
             LOCKOUT_DURATION_MS / 1000L
         } else {
-            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, failedAttempts).apply()
+            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, failedAttempts).commit()
             0L
         }
     }
@@ -127,7 +127,7 @@ object SecurityHelper {
         statePreferences(context).edit()
             .putInt(KEY_FAILED_ATTEMPTS, 0)
             .putLong(KEY_LOCKOUT_UNTIL, 0L)
-            .apply()
+            .commit()
     }
 
     @Synchronized
@@ -148,7 +148,7 @@ object SecurityHelper {
         statePreferences(context).edit()
             .putLong(KEY_BACKGROUND_AT, backgroundAtMillis)
             .putInt(KEY_BACKGROUND_TIMEOUT_MINUTES, timeoutMinutes.coerceAtLeast(0))
-            .apply()
+            .commit()
     }
 
     @Synchronized
@@ -161,7 +161,7 @@ object SecurityHelper {
         prefs.edit()
             .remove(KEY_BACKGROUND_AT)
             .remove(KEY_BACKGROUND_TIMEOUT_MINUTES)
-            .apply()
+            .commit()
         return timeoutMinutes == 0 || elapsed < 0L || elapsed >= timeoutMinutes * 60_000L
     }
 
@@ -170,7 +170,7 @@ object SecurityHelper {
         statePreferences(context).edit()
             .remove(KEY_BACKGROUND_AT)
             .remove(KEY_BACKGROUND_TIMEOUT_MINUTES)
-            .apply()
+            .commit()
     }
 
     /**
