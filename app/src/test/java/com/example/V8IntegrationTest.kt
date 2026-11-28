@@ -4400,6 +4400,64 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_invoice_edit_preserves_cost_for_same_product_but_refreshes_when_product_is_replaced() = runBlocking {
+        val originalProductId = repository.saveProduct(
+            Product(name = "کالای اصلی بهای تاریخی", purchasePrice = 40L, salePrice = 100L)
+        )
+        val replacementProductId = repository.saveProduct(
+            Product(name = "کالای جایگزین بهای تاریخی", purchasePrice = 70L, salePrice = 120L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INVOICE-EDIT-COST-BASIS-01",
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "پیش‌نویس"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = originalProductId,
+                    productName = "کالای اصلی بهای تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(40L, original.items.single().purchaseUnitCost)
+
+        // A price change on the same product must not rewrite the historical cost snapshot.
+        val originalProduct = db.productDao().getProductByIdDirect(originalProductId)!!
+        repository.saveProduct(originalProduct.copy(purchasePrice = 55L))
+        repository.saveInvoiceWithItems(
+            original.invoice.copy(subtotal = 200L, finalTotal = 200L),
+            listOf(original.items.single().copy(quantity = 2.0, totalPrice = 200L))
+        )
+        val sameProductEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(40L, sameProductEdit.items.single().purchaseUnitCost)
+
+        // Replacing the product must use the replacement product's cost, not the old line's cost.
+        repository.saveInvoiceWithItems(
+            sameProductEdit.invoice.copy(subtotal = 120L, finalTotal = 120L),
+            listOf(
+                sameProductEdit.items.single().copy(
+                    productId = replacementProductId,
+                    productName = "کالای جایگزین بهای تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 120L,
+                    totalPrice = 120L
+                )
+            )
+        )
+        val replacedProductEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(replacementProductId, replacedProductEdit.items.single().productId)
+        assertEquals(70L, replacedProductEdit.items.single().purchaseUnitCost)
+    }
+
+    @Test
     fun test_backup_restore_preserves_historical_invoice_item_purchase_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
