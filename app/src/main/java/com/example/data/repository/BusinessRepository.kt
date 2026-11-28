@@ -587,7 +587,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?.takeIf { originalInvoiceWasFinalized && it.productId == item.productId }
                 ?.purchaseUnitCost
             val purchaseUnitCost = when {
-                sourceItem != null -> sourceItem.purchaseUnitCost ?: product?.purchasePrice
+                // A legacy source sale without a historical cost must remain unknown
+                // on its return line; using today's average would disguise an estimate
+                // as a historical snapshot in profit reports.
+                sourceItem != null -> sourceItem.purchaseUnitCost
                 normalizedInvoice.type == "خرید" -> purchaseUnitCosts[index]
                 normalizedInvoice.type == "فروش" ->
                     sameProductPreviousCost ?: product?.purchasePrice
