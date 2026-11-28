@@ -343,16 +343,16 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
                     title = "بهای برآوردی کسری موجودی",
-                    amount = "${CurrencyFormatter.formatAmount(metrics.inventoryShortfallCost, currency)} (${CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString())} کالا)",
+                    amount = CurrencyFormatter.formatAmount(metrics.inventoryShortfallCost, currency),
                     icon = Icons.Default.Warning,
                     accentColor = if (metrics.negativeStockProductCount > 0) RoseExpense else CyanAccent,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "فاکتورهای پرداخت‌نشده",
-                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور",
-                    icon = Icons.Default.Receipt,
-                    accentColor = RoseExpense,
+                    title = "کالاهای دارای موجودی منفی",
+                    amount = CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString()),
+                    icon = Icons.Default.Inventory2,
+                    accentColor = if (metrics.negativeStockProductCount > 0) RoseExpense else CyanAccent,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -383,7 +383,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
-
+                MetricCard(
+                    title = "فاکتورهای پرداخت‌نشده",
+                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور",
+                    icon = Icons.Default.Receipt,
+                    accentColor = RoseExpense,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
 
