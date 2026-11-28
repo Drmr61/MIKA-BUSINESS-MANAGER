@@ -894,6 +894,19 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updateBusinessProfileSettings(newSettings: BusinessSettings) {
+        viewModelScope.launch {
+            try {
+                repository.updateBusinessProfileSettings(newSettings)
+                _statusMessage.value = "تنظیمات عمومی کسب‌وکار ذخیره شد."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ذخیره تنظیمات کسب‌وکار انجام نشد."
+            }
+        }
+    }
+
     fun updateSettings(newSettings: BusinessSettings) {
         viewModelScope.launch {
             repository.updateSettings(newSettings)
