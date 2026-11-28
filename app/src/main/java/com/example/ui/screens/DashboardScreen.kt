@@ -360,14 +360,14 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
-                    title = "طلب از مشتریان",
+                    title = "مطالبات از طرف‌حساب‌ها",
                     amount = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency),
                     icon = Icons.Default.CallReceived,
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "بدهی به تأمین‌کننده",
+                    title = "بدهی به طرف‌حساب‌ها",
                     amount = CurrencyFormatter.formatAmount(metrics.totalPayables, currency),
                     icon = Icons.Default.CallMade,
                     accentColor = RoseExpense,
