@@ -708,7 +708,9 @@ class V8IntegrationTest {
         // 1. Seed V8 records, including a note linked to both a party and an invoice.
         val loanId = repository.saveLoan(Loan(loanName = "وام تجهیز", bankName = "سپه", totalAmount = 200_000_000L))
         repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵/۱۰/۰۱", amount = 20_000_000L, isPaid = true))
-        val linkedPartyId = repository.saveCustomer(Customer(name = "طرف حساب یادداشت پشتیبان", type = "مشتری"))
+        val linkedPartyId = db.customerDao().insertCustomer(
+            Customer(name = "طرف حساب یادداشت پشتیبان", type = "مشتری")
+        )
         val linkedInvoiceId = db.invoiceDao().insertInvoice(
             Invoice(
                 invoiceNumber = "BACKUP-NOTE-LINK-13",
