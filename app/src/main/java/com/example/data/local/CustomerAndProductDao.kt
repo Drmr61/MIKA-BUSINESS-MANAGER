@@ -73,6 +73,9 @@ interface ProductDao {
     @Query("UPDATE products SET currentStock = :newStock WHERE id = :id")
     suspend fun updateStock(id: Long, newStock: Double)
 
+    @Query("UPDATE products SET currentStock = :newStock, purchasePrice = :newPurchasePrice WHERE id = :id")
+    suspend fun updateStockAndPurchasePrice(id: Long, newStock: Double, newPurchasePrice: Long)
+
     @Query("UPDATE products SET currentStock = currentStock + :delta WHERE id = :id")
     suspend fun adjustStock(id: Long, delta: Double)
 
