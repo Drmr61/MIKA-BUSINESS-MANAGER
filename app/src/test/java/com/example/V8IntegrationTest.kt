@@ -14,6 +14,9 @@ import com.example.util.InvoicePresentation
 import com.example.util.PersianDateHelper
 import com.example.util.SecurityHelper
 import com.example.ui.viewmodel.calculateDashboardFinancialMetrics
+import com.example.ui.viewmodel.calculateProductValueTotals
+import com.example.ui.viewmodel.calculateSafeProductValue
+import com.example.ui.viewmodel.calculateSafeLongDifference
 import com.example.ui.viewmodel.calculateSafeLongSum
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateNetProfit
@@ -5196,6 +5199,22 @@ class V8IntegrationTest {
         assertEquals(Long.MAX_VALUE, overflowMetrics.inventoryValue)
         assertEquals(Long.MAX_VALUE, overflowMetrics.pendingChequesAmount)
         assertTrue(overflowMetrics.hasFinancialOverflow)
+
+        val productTotals = calculateProductValueTotals(
+            listOf(
+                Product(
+                    name = "کالای ارزش‌گذاری سرریز",
+                    currentStock = 2.0,
+                    purchasePrice = Long.MAX_VALUE,
+                    salePrice = Long.MAX_VALUE
+                )
+            )
+        )
+        assertEquals(Long.MAX_VALUE, productTotals.purchaseValue.value)
+        assertEquals(Long.MAX_VALUE, productTotals.saleValue.value)
+        assertTrue(productTotals.overflowed)
+        assertTrue(calculateSafeProductValue(2.0, Long.MAX_VALUE).overflowed)
+        assertTrue(calculateSafeLongDifference(Long.MAX_VALUE, Long.MIN_VALUE).overflowed)
     }
 
     @Test
