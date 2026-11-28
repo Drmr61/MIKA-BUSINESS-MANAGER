@@ -6234,19 +6234,21 @@ class V8IntegrationTest {
             "هزینه"
         )
 
-        chequeTransactions.forEach { transactionType ->
-            assertThrows(IllegalArgumentException::class.java) {
-                runBlocking {
-                    repository.recordTransaction(
-                        FinancialTransaction(
-                            type = transactionType,
-                            amount = 300L,
-                            bankAccountId = accountId,
-                            bankAccountName = "حساب تراکنش چکی مستقل",
-                            paymentMethod = PaymentMethod.CHEQUE,
-                            description = "چک ثبت‌نشده برای آزمون نوع $transactionType"
+        listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE).forEach { chequeMethod ->
+            chequeTransactions.forEach { transactionType ->
+                assertThrows(IllegalArgumentException::class.java) {
+                    runBlocking {
+                        repository.recordTransaction(
+                            FinancialTransaction(
+                                type = transactionType,
+                                amount = 300L,
+                                bankAccountId = accountId,
+                                bankAccountName = "حساب تراکنش چکی مستقل",
+                                paymentMethod = chequeMethod,
+                                description = "چک ثبت‌نشده برای آزمون نوع $transactionType و روش $chequeMethod"
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
