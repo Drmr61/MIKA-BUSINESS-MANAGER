@@ -7200,7 +7200,7 @@ class V8IntegrationTest {
 
     @Test
     fun test_date_filter_seven_recent_days_uses_rolling_window_and_clear_label(): Unit {
-        val now = 1_800_000_000_000L
+        val now = System.currentTimeMillis()
         val sevenDays = 7L * 24L * 60L * 60L * 1000L
 
         assertEquals("۷ روز اخیر", DateFilter.THIS_WEEK.title)
