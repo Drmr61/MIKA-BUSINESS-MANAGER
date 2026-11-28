@@ -1985,15 +1985,24 @@ fun RecordTransactionDialog(
     }
     var description by remember { mutableStateOf("") }
     var pendingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
-    var selectedCustomerId by remember(type) { mutableStateOf<Long?>(null) }
+    var selectedPartyId by remember(type) { mutableStateOf<Long?>(null) }
     var customerMenuExpanded by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
-    val eligibleCustomers = remember(customers) {
-        customers.filter { it.type == "مشتری" || it.type == "هر دو" }.sortedBy { it.name }
+    val requiresParty = type in listOf("دریافت_از_مشتری", "پرداخت_به_تأمین_کننده")
+    val eligibleParties = remember(customers, type) {
+        when (type) {
+            "دریافت_از_مشتری" -> customers.filter {
+                it.type == "مشتری" || it.type == "هر دو"
+            }.sortedBy { it.name }
+            "پرداخت_به_تأمین_کننده" -> customers.filter {
+                it.type == "تأمین‌کننده" || it.type == "هر دو"
+            }.sortedBy { it.name }
+            else -> emptyList()
+        }
     }
-    LaunchedEffect(eligibleCustomers, type) {
-        if (type == "دریافت_از_مشتری" && eligibleCustomers.none { it.id == selectedCustomerId }) {
-            selectedCustomerId = eligibleCustomers.firstOrNull()?.id
+    LaunchedEffect(eligibleParties, requiresParty) {
+        if (requiresParty && eligibleParties.none { it.id == selectedPartyId }) {
+            selectedPartyId = eligibleParties.firstOrNull()?.id
         }
     }
 
@@ -2024,34 +2033,35 @@ fun RecordTransactionDialog(
                     singleLine = true
                 )
 
-                if (type == "دریافت_از_مشتری") {
-                    val selectedCustomer = eligibleCustomers.firstOrNull { it.id == selectedCustomerId }
+                if (requiresParty) {
+                    val selectedParty = eligibleParties.firstOrNull { it.id == selectedPartyId }
+                    val partyRole = if (type == "دریافت_از_مشتری") "مشتری" else "تأمین‌کننده"
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("مشتری بابت دریافت:", style = MaterialTheme.typography.labelMedium)
+                        Text("$partyRole بابت این عملیات:", style = MaterialTheme.typography.labelMedium)
                         Box {
                             OutlinedButton(
                                 onClick = { customerMenuExpanded = true },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(selectedCustomer?.let { "مشتری: ${it.name}" } ?: "انتخاب مشتری")
+                                Text(selectedParty?.let { "$partyRole: ${it.name}" } ?: "انتخاب $partyRole")
                             }
                             DropdownMenu(
                                 expanded = customerMenuExpanded,
                                 onDismissRequest = { customerMenuExpanded = false },
                                 modifier = Modifier.heightIn(max = 280.dp)
                             ) {
-                                eligibleCustomers.forEach { customer ->
+                                eligibleParties.forEach { party ->
                                     DropdownMenuItem(
                                         text = {
                                             Column {
-                                                Text(customer.name)
-                                                if (customer.phone.isNotBlank()) {
-                                                    Text(customer.phone, style = MaterialTheme.typography.labelSmall)
+                                                Text(party.name)
+                                                if (party.phone.isNotBlank()) {
+                                                    Text(party.phone, style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         },
                                         onClick = {
-                                            selectedCustomerId = customer.id
+                                            selectedPartyId = party.id
                                             customerMenuExpanded = false
                                             validationError = null
                                         }
@@ -2059,9 +2069,10 @@ fun RecordTransactionDialog(
                                 }
                             }
                         }
-                        if (eligibleCustomers.isEmpty()) {
+                        if (eligibleParties.isEmpty()) {
+                            val requiredType = if (type == "دریافت_از_مشتری") "مشتری" else "تأمین‌کننده"
                             Text(
-                                "ابتدا یک طرف حساب با نوع «مشتری» یا «هر دو» تعریف کنید.",
+                                "ابتدا یک طرف حساب با نوع «$requiredType» یا «هر دو» تعریف کنید.",
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -2165,13 +2176,14 @@ fun RecordTransactionDialog(
         confirmButton = {
             Button(onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
-                val selectedCustomer = eligibleCustomers.firstOrNull { it.id == selectedCustomerId }
+                val selectedParty = eligibleParties.firstOrNull { it.id == selectedPartyId }
+                val partyRole = if (type == "دریافت_از_مشتری") "مشتری" else "تأمین‌کننده"
                 validationError = when {
                     amt <= 0L -> "مبلغ باید بزرگ‌تر از صفر باشد."
-                    type == "دریافت_از_مشتری" && selectedCustomer == null ->
-                        "برای ثبت دریافت، انتخاب یک مشتری معتبر الزامی است."
-                    type == "دریافت_از_مشتری" && accounts.none { it.id == selectedAccountId && it.isActive } ->
-                        "برای ثبت دریافت، انتخاب یک حساب فعال صندوق یا بانک الزامی است."
+                    requiresParty && selectedParty == null ->
+                        "برای این عملیات، انتخاب یک $partyRole معتبر الزامی است."
+                    requiresParty && accounts.none { it.id == selectedAccountId && it.isActive } ->
+                        "برای این عملیات، انتخاب یک حساب فعال صندوق یا بانک الزامی است."
                     else -> null
                 }
                 if (validationError == null) {
@@ -2179,8 +2191,8 @@ fun RecordTransactionDialog(
                     val transaction = FinancialTransaction(
                         type = type,
                         amount = amt,
-                        customerId = if (type == "دریافت_از_مشتری") selectedCustomer?.id else null,
-                        customerName = if (type == "دریافت_از_مشتری") selectedCustomer?.name.orEmpty() else "",
+                        customerId = if (requiresParty) selectedParty?.id else null,
+                        customerName = if (requiresParty) selectedParty?.name.orEmpty() else "",
                         bankAccountId = selectedAccountId,
                         bankAccountName = acc?.title ?: "صندوق",
                         category = if (type == "هزینه") selectedCategory else "",
