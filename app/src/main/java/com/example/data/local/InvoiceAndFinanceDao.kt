@@ -127,6 +127,9 @@ interface StockDao {
     @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY timestamp DESC")
     fun getMovementsForProduct(productId: Long): Flow<List<StockMovement>>
 
+    @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY id ASC")
+    suspend fun getMovementsForProductDirect(productId: Long): List<StockMovement>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertMovement(movement: StockMovement): Long
 
