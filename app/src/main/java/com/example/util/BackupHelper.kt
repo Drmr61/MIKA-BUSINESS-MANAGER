@@ -291,6 +291,8 @@ object BackupHelper {
             obj.put("priority", n.priority)
             obj.put("isPinned", n.isPinned)
             obj.put("isPrivateReminder", n.isPrivateReminder)
+            obj.put("customerId", n.customerId)
+            obj.put("invoiceId", n.invoiceId)
             notesArray.put(obj)
         }
         root.put("notes", notesArray)
@@ -453,6 +455,34 @@ object BackupHelper {
             }
         }
 
+        fun validateOptionalParentReferences(
+            childKey: String,
+            parentKey: String,
+            foreignKey: String,
+            existingParentIds: Set<Long>
+        ) {
+            if (!root.has(childKey)) return
+            val children = root.optJSONArray(childKey)
+                ?: throw IllegalArgumentException("بازیابی متوقف شد: ساختار بخش «$childKey» معتبر نیست.")
+            val availableParentIds = existingParentIds.toMutableSet()
+            root.optJSONArray(parentKey)?.let { incomingParents ->
+                for (index in 0 until incomingParents.length()) {
+                    val parent = incomingParents.optJSONObject(index) ?: continue
+                    val parentId = parent.optLong("id", 0L)
+                    if (parentId > 0L) availableParentIds.add(parentId)
+                }
+            }
+            for (index in 0 until children.length()) {
+                val child = children.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: یک رکورد در بخش «$childKey» معتبر نیست.")
+                if (!child.has(foreignKey) || child.isNull(foreignKey)) continue
+                val parentId = child.optLong(foreignKey, 0L)
+                require(parentId > 0L && parentId in availableParentIds) {
+                    "بازیابی متوقف شد: پیوند اختیاری یادداشت در بخش «$childKey» به رکورد معتبر «$parentKey» اشاره نمی‌کند. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
+
         @Suppress("UNCHECKED_CAST")
         validateParentReferences(
             childKey = "invoice_items",
@@ -475,6 +505,22 @@ object BackupHelper {
             parentKey = "loans",
             foreignKey = "loanId",
             existingParentIds = (currentData["loans"] as? List<Loan> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            childKey = "notes",
+            parentKey = "customers",
+            foreignKey = "customerId",
+            existingParentIds = (currentData["customers"] as? List<Customer> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            childKey = "notes",
+            parentKey = "invoices",
+            foreignKey = "invoiceId",
+            existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                 .mapTo(HashSet()) { it.id }
         )
 
@@ -540,6 +586,15 @@ object BackupHelper {
             old.loanName != incoming.optString("loanName") ||
                 old.bankName != incoming.optString("bankName") ||
                 old.totalAmount != incoming.optLong("totalAmount", 0L)
+        }
+        check("notes", currentData["notes"] as? List<Note> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.title != incoming.optString("title") ||
+                old.content != incoming.optString("content") ||
+                old.dateShamsi != incoming.optString("dateShamsi") ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi") ||
+                old.customerId != incoming.optLong("customerId", 0L).takeIf { it > 0L } ||
+                old.invoiceId != incoming.optLong("invoiceId", 0L).takeIf { it > 0L }
         }
 
         @Suppress("UNCHECKED_CAST")
@@ -1152,7 +1207,14 @@ object BackupHelper {
                                 isDone = obj.optBoolean("isDone", false),
                                 priority = obj.optString("priority", "عادی"),
                                 isPinned = obj.optBoolean("isPinned", false),
-                                isPrivateReminder = obj.optBoolean("isPrivateReminder", false)
+                                isPrivateReminder = obj.optBoolean("isPrivateReminder", false),
+                                customerId = if (obj.has("customerId") && !obj.isNull("customerId")) {
+                                    obj.optLong("customerId", 0L).takeIf { it > 0L }
+                                } else null,
+                                invoiceId = if (obj.has("invoiceId") && !obj.isNull("invoiceId")) {
+                                    obj.optLong("invoiceId", 0L).takeIf { it > 0L }
+                                        ?.let { invoiceIdMap[it] ?: it }
+                                } else null
                             )
                         )
                     }
