@@ -6653,9 +6653,10 @@ class V8IntegrationTest {
         )
         val transactionsBefore = repository.allTransactions.first().size
         val chequeTransactions = listOf(
-            "دریافت_از_تأمین_کننده",
+            "دریافت_از_مشتری",
             "پرداخت_به_تأمین_کننده",
-            "هزینه"
+            "هزینه",
+            "درآمد_متفرقه"
         )
 
         listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE).forEach { chequeMethod ->
