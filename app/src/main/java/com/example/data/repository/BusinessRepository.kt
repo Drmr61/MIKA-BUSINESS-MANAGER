@@ -151,17 +151,22 @@ class BusinessRepository(private val database: AppDatabase) {
                     "کالایی که سابقه فاکتور یا گردش انبار دارد، قابل تبدیل به خدمت نیست؛ برای حفظ سوابق آن را به‌صورت کالا نگه دارید."
                 }
             }
-            // For an existing stock item, purchasePrice is the moving weighted-average cost.
-            // It can only change through inventory receipts/returns, never through the product form.
-            require(product.purchasePrice == current.purchasePrice) {
-                "میانگین بهای خرید فقط از طریق فاکتور خرید و گردش انبار به‌روزرسانی می‌شود."
+            val productMovements = stockDao.getMovementsForProductDirect(current.id)
+            val weightedCostInitialized = productMovements.any {
+                it.previousPurchaseUnitCost != null || it.newPurchaseUnitCost != null
+            }
+            // Legacy products may need one opening-cost correction before the first
+            // movement recorded under the new weighted-average model. After that,
+            // the purchase cost is controlled only by invoice/stock workflows.
+            require(!weightedCostInitialized || product.purchasePrice == current.purchasePrice) {
+                "میانگین موزون بهای خرید پس از شروع گردش‌های جدید فقط از طریق فاکتور خرید و گردش انبار به‌روزرسانی می‌شود."
             }
             // Stock is changed only through stock-adjustment or invoice workflows.
             // Ignore stale/edited stock values submitted by the product information form.
             productDao.updateProduct(
                 product.copy(
                     currentStock = current.currentStock,
-                    purchasePrice = current.purchasePrice
+                    purchasePrice = if (weightedCostInitialized) current.purchasePrice else product.purchasePrice
                 )
             )
             current.id
