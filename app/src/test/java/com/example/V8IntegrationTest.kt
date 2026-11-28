@@ -5517,6 +5517,7 @@ class V8IntegrationTest {
                     productName = "کالای تبدیل قطعی به پیش‌نویس",
                     quantity = 2.0,
                     unitPrice = 100L,
+                    discount = 100L,
                     totalPrice = 100L
                 )
             )
@@ -5987,6 +5988,7 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری چک وصول‌شده",
                 dateShamsi = "1405/09/05",
+                subtotal = 200_000L,
                 finalTotal = 200_000L,
                 paidAmount = 100_000L,
                 remainingBalance = 100_000L,
