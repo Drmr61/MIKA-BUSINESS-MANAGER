@@ -149,9 +149,19 @@ class BusinessRepository(private val database: AppDatabase) {
                     "کالایی که سابقه فاکتور یا گردش انبار دارد، قابل تبدیل به خدمت نیست؛ برای حفظ سوابق آن را به‌صورت کالا نگه دارید."
                 }
             }
+            // For an existing stock item, purchasePrice is the moving weighted-average cost.
+            // It can only change through inventory receipts/returns, never through the product form.
+            require(product.purchasePrice == current.purchasePrice) {
+                "میانگین بهای خرید فقط از طریق فاکتور خرید و گردش انبار به‌روزرسانی می‌شود."
+            }
             // Stock is changed only through stock-adjustment or invoice workflows.
             // Ignore stale/edited stock values submitted by the product information form.
-            productDao.updateProduct(product.copy(currentStock = current.currentStock))
+            productDao.updateProduct(
+                product.copy(
+                    currentStock = current.currentStock,
+                    purchasePrice = current.purchasePrice
+                )
+            )
             current.id
         }
         insertAuditInCurrentTransaction(
