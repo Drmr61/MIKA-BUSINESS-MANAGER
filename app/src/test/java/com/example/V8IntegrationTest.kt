@@ -13,6 +13,7 @@ import com.example.util.CurrencyFormatter
 import com.example.util.InvoicePresentation
 import com.example.util.PersianDateHelper
 import com.example.util.SecurityHelper
+import com.example.ui.screens.calculateInvoiceLineTotal
 import com.example.ui.viewmodel.calculateDashboardFinancialMetrics
 import com.example.ui.viewmodel.calculateProductValueTotals
 import com.example.ui.viewmodel.calculateSafeProductValue
@@ -5089,6 +5090,19 @@ class V8IntegrationTest {
         val movement = db.stockDao().getAllMovementsDirect()
             .single { it.referenceInvoiceNumber == "LEGACY-RETURN-WITHOUT-COST-SNAPSHOT" }
         assertEquals(150L, movement.unitPrice)
+    }
+
+    @Test
+    fun test_invoice_line_decimal_amounts_match_repository_big_decimal_rounding() {
+        assertEquals(29L, calculateInvoiceLineTotal(0.29, 100L, 0L))
+        assertEquals(10L, calculateInvoiceLineTotal(0.1, 101L, 0L))
+        assertEquals(28L, calculateInvoiceLineTotal(0.29, 100L, 1L))
+        assertNull(calculateInvoiceLineTotal(0.29, 100L, 30L))
+        assertNull(calculateInvoiceLineTotal(Double.NaN, 100L, 0L))
+        assertNull(calculateInvoiceLineTotal(Double.POSITIVE_INFINITY, 100L, 0L))
+        assertNull(calculateInvoiceLineTotal(1.0, -1L, 0L))
+        assertNull(calculateInvoiceLineTotal(1.0, 100L, -1L))
+        assertNull(calculateInvoiceLineTotal(Double.MAX_VALUE, 2L, 0L))
     }
 
     @Test
