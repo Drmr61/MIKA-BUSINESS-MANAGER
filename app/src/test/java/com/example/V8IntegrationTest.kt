@@ -5035,6 +5035,39 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_editing_customer_or_account_from_stale_form_does_not_restore_old_balance() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری قبل از دریافت", type = "مشتری", currentBalance = 500L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب قبل از دریافت", currentBalance = 1_000L)
+        )
+        // Simulate forms opened before the financial transaction was posted.
+        val staleCustomer = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val staleAccount = repository.getAccountByIdDirect(accountId)!!
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                customerId = customerId,
+                bankAccountId = accountId,
+                paymentMethod = PaymentMethod.CASH
+            )
+        )
+        assertEquals(400L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_100L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+
+        repository.saveCustomer(staleCustomer.copy(name = "مشتری با نام ویرایش‌شده"))
+        repository.saveAccount(staleAccount.copy(title = "حساب با عنوان ویرایش‌شده"))
+
+        assertEquals("مشتری با نام ویرایش‌شده", db.customerDao().getCustomerByIdDirect(customerId)!!.name)
+        assertEquals("حساب با عنوان ویرایش‌شده", repository.getAccountByIdDirect(accountId)!!.title)
+        assertEquals(400L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_100L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+    }
+
+    @Test
     fun test_payment_rows_that_overflow_long_cannot_match_invoice_paid_amount_by_wrapping() = runBlocking {
         val invoiceNumber = "PAYMENT-SUM-OVERFLOW-01"
         val transactionCount = db.transactionDao().getAllTransactionsDirect().size
