@@ -105,12 +105,28 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Customers ---
     suspend fun saveCustomer(customer: Customer): Long = database.withTransaction {
+        require(customer.type in setOf("مشتری", "تأمین‌کننده", "هر دو")) {
+            "نوع طرف حساب معتبر نیست."
+        }
         val isNew = customer.id == 0L
         val savedId = if (isNew) {
             customerDao.insertCustomer(customer)
         } else {
             val current = customerDao.getCustomerByIdDirect(customer.id)
                 ?: throw IllegalArgumentException("طرف حساب موردنظر یافت نشد.")
+            if (current.type != customer.type) {
+                val hasInvoices = invoiceDao.getAllInvoicesDirect().any { it.customerId == current.id }
+                val hasTransactions = transactionDao.getAllTransactionsDirect().any { it.customerId == current.id }
+                val hasCheques = chequeDao.getAllChequesDirect().any { it.customerId == current.id }
+                require(
+                    current.currentBalance == 0L &&
+                        !hasInvoices &&
+                        !hasTransactions &&
+                        !hasCheques
+                ) {
+                    "نوع طرف حساب پس از ثبت مانده، فاکتور، تراکنش یا چک قابل تغییر نیست؛ برای حفظ سوابق، نوع فعلی را نگه دارید."
+                }
+            }
             // The running balance is ledger-managed; ignore stale balance data
             // submitted by an already-open customer edit form.
             customerDao.updateCustomer(customer.copy(currentBalance = current.currentBalance))
@@ -244,12 +260,37 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Accounts & Settings ---
     suspend fun saveAccount(account: BankAccount): Long = database.withTransaction {
+        require(account.type in setOf("بانک", "صندوق", "کارتخوان")) {
+            "نوع حساب بانکی معتبر نیست."
+        }
         val isNew = account.id == 0L
         val savedId = if (isNew) {
             accountAndSettingsDao.insertAccount(account)
         } else {
             val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
                 ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
+            if (current.type != account.type) {
+                val hasTransactionHistory =
+                    transactionDao.getTransactionsForAccountDirect(current.id).isNotEmpty()
+                val hasInvoicePaymentHistory =
+                    invoiceDao.getAllInvoicePaymentsDirect().any { it.bankAccountId == current.id }
+                val hasInvoiceHistory =
+                    invoiceDao.getAllInvoicesDirect().any { it.bankAccountId == current.id }
+                val hasChequeHistory =
+                    chequeDao.getAllChequesDirect().any { it.depositedBankAccountId == current.id }
+                val hasChequeBookHistory =
+                    chequeBookDao.getAllChequeBooksDirect().any { it.bankAccountId == current.id }
+                require(
+                    current.currentBalance == 0L &&
+                        !hasTransactionHistory &&
+                        !hasInvoicePaymentHistory &&
+                        !hasInvoiceHistory &&
+                        !hasChequeHistory &&
+                        !hasChequeBookHistory
+                ) {
+                    "نوع حساب پس از ثبت مانده، تراکنش، فاکتور یا چک قابل تغییر نیست؛ برای حفظ سوابق، نوع فعلی را نگه دارید."
+                }
+            }
             // The running balance is transaction-managed; preserve the latest
             // value read inside this transaction instead of stale form state.
             accountAndSettingsDao.updateAccount(account.copy(currentBalance = current.currentBalance))
