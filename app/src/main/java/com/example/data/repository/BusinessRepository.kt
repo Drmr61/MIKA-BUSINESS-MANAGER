@@ -105,6 +105,11 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Products ---
     suspend fun saveProduct(product: Product): Long = database.withTransaction {
         require(product.currentStock.isFinite()) { "موجودی کالا باید عدد معتبر باشد." }
+        require(product.purchasePrice >= 0L) { "قیمت خرید کالا نمی‌تواند منفی باشد." }
+        require(product.salePrice >= 0L) { "قیمت فروش کالا نمی‌تواند منفی باشد." }
+        require(product.minStockAlert.isFinite() && product.minStockAlert >= 0.0) {
+            "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
+        }
         val isNew = product.id == 0L
         val savedId = if (isNew) {
             val initialStock = if (product.isService) 0.0 else product.currentStock
@@ -1768,7 +1773,17 @@ class BusinessRepository(private val database: AppDatabase) {
         require(type in setOf("ورود_دستی", "خروج_دستی", "ضایعات")) {
             "نوع عملیات انبار معتبر نیست."
         }
-        val product = productDao.getProductByIdDirect(productId) ?: return@withTransaction
+        when (type) {
+            "ورود_دستی" -> require(quantityDelta > 0.0) {
+                "مقدار ورود دستی باید مثبت باشد."
+            }
+            "خروج_دستی", "ضایعات" -> require(quantityDelta < 0.0) {
+                "مقدار خروج یا ضایعات باید منفی باشد."
+            }
+        }
+        val product = productDao.getProductByIdDirect(productId)
+            ?: throw IllegalArgumentException("کالای موردنظر برای عملیات انبار یافت نشد.")
+        require(!product.isService) { "برای خدمت، عملیات انبار قابل ثبت نیست." }
         require(product.currentStock.isFinite()) { "موجودی فعلی کالا معتبر نیست." }
         val newStock = product.currentStock + quantityDelta
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
