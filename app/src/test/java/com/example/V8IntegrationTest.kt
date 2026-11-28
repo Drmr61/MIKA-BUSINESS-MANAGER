@@ -4927,6 +4927,12 @@ class V8IntegrationTest {
             assertEquals(restoredInvoice.id, restoredReturn.sourceInvoiceId)
             assertEquals(restoredItem.id, restoredReturnItem.sourceInvoiceItemId)
             assertEquals(90L, restoredReturnItem.purchaseUnitCost)
+
+            val restoredPurchaseMovement = restoredDb.stockDao()
+                .getAllMovementsDirect()
+                .single { it.referenceInvoiceNumber == "BACKUP-HISTORICAL-COST-PURCHASE-01" }
+            assertEquals(90L, restoredPurchaseMovement.previousPurchaseUnitCost)
+            assertEquals(120L, restoredPurchaseMovement.newPurchaseUnitCost)
         } finally {
             restoredDb.close()
         }
