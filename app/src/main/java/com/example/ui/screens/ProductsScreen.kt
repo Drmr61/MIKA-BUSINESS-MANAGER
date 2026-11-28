@@ -63,10 +63,14 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
     }
 
     val totalPurchaseValue = remember(products) {
-        products.filter { !it.isService }.sumOf { (it.currentStock * it.purchasePrice).toLong() }
+        products.filter { !it.isService }.sumOf {
+            (it.currentStock.coerceAtLeast(0.0) * it.purchasePrice.coerceAtLeast(0L)).toLong()
+        }
     }
     val totalSaleValue = remember(products) {
-        products.filter { !it.isService }.sumOf { (it.currentStock * it.salePrice).toLong() }
+        products.filter { !it.isService }.sumOf {
+            (it.currentStock.coerceAtLeast(0.0) * it.salePrice.coerceAtLeast(0L)).toLong()
+        }
     }
 
     Scaffold(
