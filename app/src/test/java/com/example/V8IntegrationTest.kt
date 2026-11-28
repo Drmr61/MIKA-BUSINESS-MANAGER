@@ -4835,6 +4835,55 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_purchase_discount_is_allocated_across_multiple_products_and_tax_is_excluded_from_stock_cost() = runBlocking {
+        val productA = repository.saveProduct(
+            Product(name = "کالای تخفیف ردیفی", purchasePrice = 0L)
+        )
+        val productB = repository.saveProduct(
+            Product(name = "کالای سهم تخفیف کل", purchasePrice = 0L)
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "WEIGHTED-DISCOUNT-ALLOCATION-01",
+                type = "خرید",
+                subtotal = 290L,
+                discountAmount = 29L,
+                taxAmount = 26L,
+                finalTotal = 287L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productA,
+                    productName = "کالای تخفیف ردیفی",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    discount = 10L,
+                    totalPrice = 90L
+                ),
+                InvoiceItem(
+                    productId = productB,
+                    productName = "کالای سهم تخفیف کل",
+                    quantity = 1.0,
+                    unitPrice = 200L,
+                    totalPrice = 200L
+                )
+            )
+        )
+
+        // Invoice discount 29 is split proportionally over net line amounts 90:200.
+        // VAT 26 stays separate and does not increase inventory acquisition cost.
+        assertEquals(81L, db.productDao().getProductByIdDirect(productA)!!.purchasePrice)
+        assertEquals(180L, db.productDao().getProductByIdDirect(productB)!!.purchasePrice)
+        val movements = db.stockDao().getAllMovementsDirect()
+            .filter { it.referenceInvoiceNumber == "WEIGHTED-DISCOUNT-ALLOCATION-01" }
+            .associateBy { it.productId }
+        assertEquals(81L, movements[productA]!!.unitPrice)
+        assertEquals(180L, movements[productB]!!.unitPrice)
+    }
+
+    @Test
     fun test_moving_weighted_average_cost_uses_purchase_discounts_and_freezes_sale_cost_snapshot() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای میانگین موزون", purchasePrice = 0L, salePrice = 200L)
