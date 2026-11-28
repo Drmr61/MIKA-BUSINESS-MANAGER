@@ -6525,6 +6525,44 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_invoice_and_cheque_lifecycle_transaction_types_cannot_be_posted_standalone() = runBlocking {
+        val partyId = repository.saveCustomer(
+            Customer(name = "طرف حساب برای رویداد سیستمی", type = "هر دو", currentBalance = -500L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب رویداد سیستمی", currentBalance = 800L)
+        )
+        val beforeCount = db.transactionDao().getAllTransactionsDirect().size
+        val reservedTypes = listOf(
+            "دریافت_از_تأمین_کننده",
+            "پرداخت_به_مشتری",
+            "تسویه_فاکتور",
+            "برگشت_وصول_چک",
+            "برگشت_پرداخت_چک",
+            "انتقال_حساب"
+        )
+        reservedTypes.forEachIndexed { index, reservedType ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordTransaction(
+                        FinancialTransaction(
+                            type = reservedType,
+                            amount = 100L,
+                            customerId = partyId,
+                            bankAccountId = accountId,
+                            paymentMethod = PaymentMethod.CASH,
+                            description = "رویداد سیستمی نباید مستقل ثبت شود: $reservedType"
+                        )
+                    )
+                }
+            }
+        }
+        assertEquals(-500L, db.customerDao().getCustomerByIdDirect(partyId)!!.currentBalance)
+        assertEquals(800L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(beforeCount, db.transactionDao().getAllTransactionsDirect().size)
+    }
+
+    @Test
     fun test_standalone_transaction_rejects_unknown_payment_method_without_any_side_effect() = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب روش پرداخت نامعتبر", currentBalance = 700L)
