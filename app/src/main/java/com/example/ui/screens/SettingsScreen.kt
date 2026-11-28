@@ -63,7 +63,6 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
         item {
             Button(
                 onClick = {
-                    val s = currentSettings
                     val updated = BusinessSettings(
                         id = 1,
                         businessName = businessName.trim(),
