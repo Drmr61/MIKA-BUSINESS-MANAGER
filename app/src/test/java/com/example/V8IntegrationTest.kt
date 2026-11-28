@@ -6722,7 +6722,7 @@ class V8IntegrationTest {
             )
         )
 
-        assertEquals(550L, repository.getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(550L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_250L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
         val customerTransactions = repository.getTransactionsForCustomer(customerId).first()
         assertEquals(1, customerTransactions.size)
@@ -6773,8 +6773,8 @@ class V8IntegrationTest {
             }
         }
 
-        assertEquals(500L, repository.getCustomerByIdDirect(customerId)!!.currentBalance)
-        assertEquals(-700L, repository.getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(500L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(900L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
         assertEquals(transactionCountBefore, repository.allTransactions.first().size)
     }
