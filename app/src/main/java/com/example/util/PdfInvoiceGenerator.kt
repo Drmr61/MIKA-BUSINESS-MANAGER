@@ -59,7 +59,8 @@ object PdfInvoiceGenerator {
         textPaint.textSize = 18f
         textPaint.isFakeBoldText = true
         textPaint.textAlign = Paint.Align.RIGHT
-        val invoiceTypeTitle = if (invoice.type == "فروش") "فاکتور فروش کالا و خدمات" else "فاکتور خرید"
+        val isReceiptOnlySale = InvoicePresentation.isReceiptOnlySale(data)
+        val invoiceTypeTitle = InvoicePresentation.documentTitle(data)
         canvas.drawText(invoiceTypeTitle, pageWidth - margin - 20f, margin + 35f, textPaint)
 
         textPaint.textSize = 10f
@@ -91,7 +92,7 @@ object PdfInvoiceGenerator {
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.textSize = 10f
         textPaint.isFakeBoldText = true
-        val partyLabel = if (invoice.type == "فروش") "خریدار:" else "فروشنده:"
+        val partyLabel = "${InvoicePresentation.partyLabel(invoice.type)}:"
         canvas.drawText("$partyLabel ${invoice.customerName}", pageWidth - margin - 15f, currentY + 22f, textPaint)
 
         textPaint.isFakeBoldText = false
@@ -195,7 +196,13 @@ object PdfInvoiceGenerator {
         val summaryCardWidth = 260f
         val summaryCardLeft = margin
         val summaryCardRight = summaryCardLeft + summaryCardWidth
-        val summaryHeight = 96f
+        val summaryRowCount =
+            2 +
+            (if (invoice.discountAmount > 0L) 1 else 0) +
+            (if (invoice.taxAmount > 0L) 1 else 0) +
+            (if (isReceiptOnlySale) 0 else if (invoice.paidAmount > 0L) 1 else 0) +
+            (if (invoice.remainingBalance != 0L) 1 else 0)
+        val summaryHeight = maxOf(96f, 18f + summaryRowCount * 17f + 12f)
 
         // Draw Summary Box
         paint.color = lightGray
@@ -225,17 +232,31 @@ object PdfInvoiceGenerator {
         if (invoice.taxAmount > 0) {
             drawSummaryRow("مالیات ارزش افزوده:", CurrencyFormatter.formatAmount(invoice.taxAmount, settings.currency))
         }
-        drawSummaryRow(
-            "مبلغ قابل پرداخت:",
-            CurrencyFormatter.formatAmount(invoice.finalTotal, settings.currency),
-            isBold = true,
-            color = primaryColor
-        )
-        if (invoice.paidAmount > 0) {
-            drawSummaryRow("مبلغ پرداخت شده:", CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency), color = Color.rgb(5, 150, 105))
+        if (isReceiptOnlySale) {
+            drawSummaryRow(
+                "مبلغ دریافتی ثبت‌شده:",
+                CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency),
+                isBold = true,
+                color = Color.rgb(5, 150, 105)
+            )
+        } else {
+            drawSummaryRow(
+                "مبلغ قابل پرداخت:",
+                CurrencyFormatter.formatAmount(invoice.finalTotal, settings.currency),
+                isBold = true,
+                color = primaryColor
+            )
+            if (invoice.paidAmount > 0L) {
+                drawSummaryRow("مبلغ پرداخت شده:", CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency), color = Color.rgb(5, 150, 105))
+            }
         }
-        if (invoice.remainingBalance > 0) {
-            drawSummaryRow("مانده بدهی:", CurrencyFormatter.formatAmount(invoice.remainingBalance, settings.currency), isBold = true, color = Color.rgb(225, 29, 72))
+        if (invoice.remainingBalance != 0L) {
+            drawSummaryRow(
+                InvoicePresentation.outstandingLabel(invoice.type, invoice.remainingBalance) + ":",
+                CurrencyFormatter.formatAmount(kotlin.math.abs(invoice.remainingBalance), settings.currency),
+                isBold = true,
+                color = if (invoice.remainingBalance > 0L) Color.rgb(225, 29, 72) else Color.rgb(5, 150, 105)
+            )
         }
 
         // Amount in Words on the right side of summary box
@@ -250,7 +271,7 @@ object PdfInvoiceGenerator {
         textPaint.isFakeBoldText = false
         textPaint.textSize = 9f
         textPaint.color = mutedText
-        val words = CurrencyFormatter.numberToPersianWords(invoice.finalTotal, settings.currency)
+        val words = CurrencyFormatter.numberToPersianWords(InvoicePresentation.amountForWords(data), settings.currency)
         canvas.drawText(words, wordsBoxRight, currentY + 38f, textPaint)
 
         if (invoice.notes.isNotBlank()) {
@@ -358,13 +379,26 @@ object PdfInvoiceGenerator {
 
     fun sendInvoiceSms(context: Context, data: InvoiceWithItems, settings: BusinessSettings, recipientPhone: String) {
         val invoice = data.invoice
-        val smsBody = """
-            مشتری گرامی ${invoice.customerName}
-            فاکتور شماره ${PersianDateHelper.toPersianDigits(invoice.invoiceNumber)} به مبلغ ${CurrencyFormatter.formatAmount(invoice.finalTotal, settings.currency)} صادر گردید.
-            پرداخت شده: ${CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency)}
-            مانده حساب: ${CurrencyFormatter.formatAmount(invoice.remainingBalance, settings.currency)}
-            ${settings.businessName}
-        """.trimIndent()
+        val smsBody = if (InvoicePresentation.isReceiptOnlySale(data)) {
+            """
+                مشتری گرامی ${invoice.customerName}
+                رسید دریافت شماره ${PersianDateHelper.toPersianDigits(invoice.invoiceNumber)} به مبلغ ${CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency)} ثبت شد.
+                ${settings.businessName}
+            """.trimIndent()
+        } else {
+            val balanceLine = if (invoice.remainingBalance != 0L) {
+                "${InvoicePresentation.outstandingLabel(invoice.type, invoice.remainingBalance)}: ${CurrencyFormatter.formatAmount(kotlin.math.abs(invoice.remainingBalance), settings.currency)}"
+            } else {
+                "مانده حساب: تسویه شده"
+            }
+            """
+                طرف حساب گرامی ${invoice.customerName}
+                ${InvoicePresentation.documentTitle(data)} شماره ${PersianDateHelper.toPersianDigits(invoice.invoiceNumber)} به مبلغ ${CurrencyFormatter.formatAmount(invoice.finalTotal, settings.currency)} صادر شد.
+                مبلغ پرداخت‌شده: ${CurrencyFormatter.formatAmount(invoice.paidAmount, settings.currency)}
+                $balanceLine
+                ${settings.businessName}
+            """.trimIndent()
+        }
 
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setData(Uri.parse("smsto:$recipientPhone"))
