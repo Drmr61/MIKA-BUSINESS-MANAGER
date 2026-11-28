@@ -29,6 +29,7 @@ import com.example.data.local.ChequeStatus
 import com.example.data.local.ChequeType
 import com.example.data.local.Customer
 import com.example.data.local.FinancialTransaction
+import com.example.data.local.PaymentMethod
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
@@ -1961,8 +1962,13 @@ fun RecordTransactionDialog(
 ) {
     var amountInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("اجاره") }
-    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
-    var paymentMethod by remember { mutableStateOf("نقدی") }
+    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull { it.isActive }?.id) }
+    var paymentMethod by remember { mutableStateOf(PaymentMethod.CASH) }
+    LaunchedEffect(accounts) {
+        if (accounts.none { it.id == selectedAccountId && it.isActive }) {
+            selectedAccountId = accounts.firstOrNull { it.isActive }?.id
+        }
+    }
     var description by remember { mutableStateOf("") }
     var pendingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
     var selectedCustomerId by remember(type) { mutableStateOf<Long?>(null) }
@@ -2056,6 +2062,34 @@ fun RecordTransactionDialog(
                     )
                 }
 
+                Text(
+                    if (type == "دریافت_از_مشتری") "روش دریافت وجه:" else "روش پرداخت:",
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        PaymentMethod.CASH to "نقدی",
+                        PaymentMethod.POS to "کارتخوان",
+                        PaymentMethod.TRANSFER to "حواله بانکی"
+                    ).forEach { (method, label) ->
+                        FilterChip(
+                            selected = paymentMethod == method,
+                            onClick = { paymentMethod = method },
+                            label = { Text(label, fontSize = 11.sp) }
+                        )
+                    }
+                }
+                if (type == "دریافت_از_مشتری") {
+                    Text(
+                        "برای دریافت با چک، باید خود چک در بخش چک‌های دریافتی ثبت و به گردش آن متصل شود.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
                 if (type == "هزینه") {
                     Text("دسته‌بندی هزینه:", style = MaterialTheme.typography.labelMedium)
                     LazyColumn(modifier = Modifier.heightIn(max = 140.dp)) {
@@ -2075,10 +2109,9 @@ fun RecordTransactionDialog(
                 }
 
                 val activeAccountsList = remember(accounts) { accounts.filter { it.isActive } }
-                val displayAccounts = if (activeAccountsList.isNotEmpty()) activeAccountsList else accounts
-                if (displayAccounts.isNotEmpty()) {
+                if (activeAccountsList.isNotEmpty()) {
                     Text("پرداخت از / واریز به حساب:", style = MaterialTheme.typography.labelMedium)
-                    displayAccounts.forEach { acc ->
+                    activeAccountsList.forEach { acc ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
@@ -2098,6 +2131,12 @@ fun RecordTransactionDialog(
                             )
                         }
                     }
+                } else {
+                    Text(
+                        "هیچ حساب فعالی برای ثبت این عملیات وجود ندارد؛ ابتدا حساب صندوق یا بانک را فعال کنید.",
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
 
                 OutlinedTextField(
@@ -2117,8 +2156,8 @@ fun RecordTransactionDialog(
                     amt <= 0L -> "مبلغ باید بزرگ‌تر از صفر باشد."
                     type == "دریافت_از_مشتری" && selectedCustomer == null ->
                         "برای ثبت دریافت، انتخاب یک مشتری معتبر الزامی است."
-                    type == "دریافت_از_مشتری" && selectedAccountId == null ->
-                        "برای ثبت دریافت، انتخاب حساب صندوق یا بانک الزامی است."
+                    type == "دریافت_از_مشتری" && accounts.none { it.id == selectedAccountId && it.isActive } ->
+                        "برای ثبت دریافت، انتخاب یک حساب فعال صندوق یا بانک الزامی است."
                     else -> null
                 }
                 if (validationError == null) {
