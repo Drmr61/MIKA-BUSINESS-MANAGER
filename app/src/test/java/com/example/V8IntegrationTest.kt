@@ -7035,7 +7035,7 @@ class V8IntegrationTest {
         assertFalse(
             SecurityHelper.shouldLockAfterBackground(
                 context,
-                nowMillis = now + 4L * 60L * 60L
+                nowMillis = now + 4L * 60_000L
             )
         )
 
