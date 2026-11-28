@@ -177,6 +177,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     private val _stockAdjustProduct = MutableStateFlow<Product?>(null)
     val stockAdjustProduct: StateFlow<Product?> = _stockAdjustProduct.asStateFlow()
+    private var isStockAdjustmentInProgress = false
 
     private val _showCreateInvoice = MutableStateFlow(false)
     val showCreateInvoice: StateFlow<Boolean> = _showCreateInvoice.asStateFlow()
@@ -631,10 +632,18 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun recordStockAdjustment(quantityDelta: Double, type: String, reason: String) {
         val prod = _stockAdjustProduct.value ?: return
+        if (isStockAdjustmentInProgress) return
+        isStockAdjustmentInProgress = true
         viewModelScope.launch {
-            repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
-            _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
-            closeStockAdjustDialog()
+            try {
+                repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
+                _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
+                closeStockAdjustDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ثبت عملیات انبار انجام نشد."
+            } finally {
+                isStockAdjustmentInProgress = false
+            }
         }
     }
 
