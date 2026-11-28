@@ -84,6 +84,65 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_legacy_product_opening_cost_can_be_corrected_once_before_weighted_costing_starts() = runBlocking {
+        val productId = db.productDao().insertProduct(
+            Product(
+                name = "کالای قدیمی برای بهای افتتاحیه",
+                purchasePrice = 100L,
+                currentStock = 2.0
+            )
+        )
+        // Simulate a pre-v15 stock movement: its weighted-cost snapshots are absent.
+        db.stockDao().insertMovement(
+            StockMovement(
+                productId = productId,
+                productName = "کالای قدیمی برای بهای افتتاحیه",
+                type = "ورود_دستی",
+                quantity = 2.0,
+                previousStock = 0.0,
+                newStock = 2.0,
+                unitPrice = 100L,
+                timestamp = 1L,
+                dateShamsi = "1404/01/01"
+            )
+        )
+
+        val legacyProduct = db.productDao().getProductByIdDirect(productId)!!
+        repository.saveProduct(legacyProduct.copy(purchasePrice = 125L))
+        assertEquals(125L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LEGACY-OPENING-COST-FIRST-PURCHASE",
+                type = "خرید",
+                subtotal = 130L,
+                finalTotal = 130L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای قدیمی برای بهای افتتاحیه",
+                    quantity = 1.0,
+                    unitPrice = 130L,
+                    totalPrice = 130L
+                )
+            )
+        )
+        val weightedProduct = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(127L, weightedProduct.purchasePrice)
+        assertEquals(3.0, weightedProduct.currentStock, 0.001)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(weightedProduct.copy(purchasePrice = 140L))
+            }
+        }
+        assertEquals(127L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+    }
+
+    @Test
     fun test_currency_input_formatting_preserves_negative_balances(): Unit {
         assertEquals("-۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("-10345764908"))
         assertEquals(-10345764908L, CurrencyFormatter.parseLongInput("-۱۰.۳۴۵.۷۶۴.۹۰۸"))
@@ -4514,8 +4573,8 @@ class V8IntegrationTest {
         val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
         assertEquals(40L, original.items.single().purchaseUnitCost)
 
-        // A later finalized purchase changes the live weighted average, but the
-        // draft sale keeps the cost snapshot that was captured when its line was created.
+        // A later finalized purchase changes the live weighted average; the draft
+        // adopts that current average when it is finalized/edited, not its old draft cost.
         repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "INVOICE-EDIT-COST-BASIS-PURCHASE-01",
