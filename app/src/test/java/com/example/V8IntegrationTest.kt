@@ -6965,7 +6965,7 @@ class V8IntegrationTest {
                 businessName = "نام پیشین",
                 isPinLockEnabled = true,
                 pinCode = "legacy-pin",
-                passwordHash = "PBKDF2-SHA256$test-hash",
+                passwordHash = "PBKDF2-SHA256\$test-hash",
                 isBiometricEnabled = true,
                 isSecuritySetupCompleted = true,
                 lockTimeoutMinutes = 5
@@ -7000,7 +7000,7 @@ class V8IntegrationTest {
 
         assertTrue(saved.isPinLockEnabled)
         assertEquals("legacy-pin", saved.pinCode)
-        assertEquals("PBKDF2-SHA256$test-hash", saved.passwordHash)
+        assertEquals("PBKDF2-SHA256\$test-hash", saved.passwordHash)
         assertTrue(saved.isBiometricEnabled)
         assertTrue(saved.isSecuritySetupCompleted)
     }
