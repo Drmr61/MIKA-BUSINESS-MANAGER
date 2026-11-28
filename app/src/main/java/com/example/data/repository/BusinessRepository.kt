@@ -141,14 +141,14 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = productDao.getProductByIdDirect(product.id)
                 ?: throw IllegalArgumentException("کالای موردنظر یافت نشد.")
-            if (!current.isService && product.isService) {
+            if (current.isService != product.isService) {
                 require(current.currentStock == 0.0) {
-                    "برای تبدیل کالا به خدمت، ابتدا موجودی آن را از طریق عملیات انبار تعیین تکلیف کنید."
+                    "برای تغییر نوع کالا/خدمت، ابتدا موجودی انبار باید صفر باشد."
                 }
                 val hasInvoiceHistory = invoiceDao.getAllInvoiceItemsDirect().any { it.productId == current.id }
                 val hasStockHistory = stockDao.getAllMovementsDirect().any { it.productId == current.id }
                 require(!hasInvoiceHistory && !hasStockHistory) {
-                    "کالایی که سابقه فاکتور یا گردش انبار دارد، قابل تبدیل به خدمت نیست؛ برای حفظ سوابق آن را به‌صورت کالا نگه دارید."
+                    "نوع کالا/خدمت پس از ثبت سابقه فاکتور یا گردش انبار قابل تغییر نیست؛ برای حفظ تفسیر تاریخی اسناد، نوع فعلی را نگه دارید."
                 }
             }
             val productMovements = stockDao.getMovementsForProductDirect(current.id)
