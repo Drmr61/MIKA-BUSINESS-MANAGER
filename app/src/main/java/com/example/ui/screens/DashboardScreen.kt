@@ -104,6 +104,18 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             }
         }
 
+        if (metrics.hasFinancialOverflow) {
+            item {
+                Text(
+                    "هشدار مهم: حداقل یکی از جمع‌های مالی داشبورد از محدوده عددی قابل نمایش خارج شده است؛ ارقام اشباع‌شده‌اند و برای تصمیم‌گیری مالی باید با اسناد منبع تطبیق داده شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RoseExpense,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         // Upcoming loan installments summary
         val upcomingLoanRows = loanInstallments.filter { !it.isPaid }.sortedBy { it.dueDateShamsi }.take(3)
         if (upcomingLoanRows.isNotEmpty()) {
