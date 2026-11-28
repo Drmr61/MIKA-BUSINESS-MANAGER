@@ -315,14 +315,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun unlockApp(password: String): Pair<Boolean, String?> {
-        if (SecurityHelper.isLockedOut()) {
-            val sec = SecurityHelper.getRemainingLockoutSeconds()
+        if (SecurityHelper.isLockedOut(getApplication())) {
+            val sec = SecurityHelper.getRemainingLockoutSeconds(getApplication())
             return false to "به دلیل تلاش‌های ناموفق مکرر، ورود مسدود است. لطفاً $sec ثانیه دیگر شکیبا باشید."
         }
         val s = settings.value ?: return false to "تنظیمات در دسترس نیست."
         val isValid = SecurityHelper.verifyPassword(password, s.passwordHash, s.pinCode)
         return if (isValid) {
-            SecurityHelper.recordSuccessfulAttempt()
+            SecurityHelper.recordSuccessfulAttempt(getApplication())
             if (s.passwordHash.isBlank() && s.pinCode.isNotBlank()) {
                 val newHash = SecurityHelper.hashPassword(password)
                 viewModelScope.launch {
@@ -332,18 +332,18 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             _isUnlocked.value = true
             true to null
         } else {
-            val lockout = SecurityHelper.recordFailedAttempt()
+            val lockout = SecurityHelper.recordFailedAttempt(getApplication())
             if (lockout > 0) {
                 false to "تعداد دفعات اشتباه بیش از حد مجاز. ورود برای ۳۰ ثانیه مسدود شد."
             } else {
-                val left = 5 - SecurityHelper.getFailedAttempts()
+                val left = 5 - SecurityHelper.getFailedAttempts(getApplication())
                 false to "رمز عبور اشتباه است ($left تلاش باقیمانده)."
             }
         }
     }
 
     fun unlockWithBiometric(): Boolean {
-        SecurityHelper.recordSuccessfulAttempt()
+        SecurityHelper.recordSuccessfulAttempt(getApplication())
         _isUnlocked.value = true
         return true
     }
