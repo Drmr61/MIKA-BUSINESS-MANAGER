@@ -544,9 +544,14 @@ class BusinessRepository(private val database: AppDatabase) {
             val purchaseUnitCost = if (sourceItem != null) {
                 sourceItem.purchaseUnitCost
                     ?: productDao.getProductByIdDirect(sourceItem.productId)?.purchasePrice
-            } else if (previousItem != null) {
-                // Editing an existing line must never rewrite its historical purchase cost.
+            } else if (previousItem != null && previousItem.productId == item.productId) {
+                // Preserve the historical cost only while the line still represents the same product.
                 previousItem.purchaseUnitCost
+            } else if (previousItem != null) {
+                // Replacing the product changes the cost basis: use the replacement product's
+                // current purchase cost, never carry the old product's historical cost forward.
+                productDao.getProductByIdDirect(item.productId)?.purchasePrice
+                    ?: throw IllegalArgumentException("کالای جایگزین‌شده برای محاسبه بهای تمام‌شده یافت نشد.")
             } else {
                 item.purchaseUnitCost
                     ?: productDao.getProductByIdDirect(item.productId)?.purchasePrice
