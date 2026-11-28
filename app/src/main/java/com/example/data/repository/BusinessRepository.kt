@@ -2301,6 +2301,14 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
+        require(transaction.type in setOf(
+            "هزینه",
+            "دریافت_از_مشتری",
+            "پرداخت_به_تأمین_کننده",
+            "درآمد_متفرقه"
+        )) {
+            "نوع این رویداد فقط از مسیر فاکتور یا چرخه چک ثبت می‌شود و تراکنش مستقل مجاز نیست."
+        }
         // A standalone transaction has no cheque identity/lifecycle metadata. Neither
         // an issued cheque nor a received cheque may be treated as cleared cash here.
         // Both must be recorded through an invoice/cheque workflow with a stable cheque ID.
@@ -2357,7 +2365,8 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // Adjust Account Balance
         transactionToSave.bankAccountId?.let { accId ->
-            val isIncome = transactionToSave.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
+            val isIncome = transactionToSave.type == "دریافت_از_مشتری" ||
+                transactionToSave.type == "درآمد_متفرقه"
             val delta = if (isIncome) transactionToSave.amount else -transactionToSave.amount
             adjustAccountBalanceChecked(accId, delta)
         }
