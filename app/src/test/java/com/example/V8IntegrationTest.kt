@@ -5004,6 +5004,53 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_legacy_finalized_invoice_without_linked_stock_movement_cannot_change_inventory_after_any_stock_history() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای فاکتور legacy", purchasePrice = 100L, currentStock = 0.0)
+        )
+        val invoiceId = db.invoiceDao().insertInvoice(
+            Invoice(
+                invoiceNumber = "LEGACY-INVOICE-WITHOUT-STOCK-MOVEMENT",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            )
+        )
+        db.invoiceDao().insertInvoiceItems(
+            listOf(
+                InvoiceItem(
+                    invoiceId = invoiceId,
+                    productId = productId,
+                    productName = "کالای فاکتور legacy",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        // A later/manual movement exists, but no movement is linked to the legacy invoice.
+        repository.recordManualStockAdjustment(productId, 2.0, "ورود_دستی", "گردش پس از فاکتور قدیمی")
+
+        val legacyInvoice = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    legacyInvoice.invoice,
+                    listOf(legacyInvoice.items.single().copy(quantity = 2.0, totalPrice = 200L)),
+                    legacyInvoice.payments
+                )
+            }
+        }
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(
+            1.0,
+            repository.getInvoiceWithItemsDirect(invoiceId)!!.items.single().quantity,
+            0.001
+        )
+    }
+
+    @Test
     fun test_editing_purchase_after_a_later_stock_movement_is_rejected_atomically() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای وابسته به گردش بعدی", purchasePrice = 100L, currentStock = 10.0)
