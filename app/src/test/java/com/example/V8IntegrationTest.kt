@@ -112,13 +112,21 @@ class V8IntegrationTest {
         )
         val oldBackup = JSONObject().put(
             "customers",
-            JSONArray().put(
-                JSONObject()
-                    .put("id", customerId)
-                    .put("name", "شخص دیگری")
-                    .put("phone", "09350000002")
-                    .put("code", "CUS-999")
-            )
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("id", 0L)
+                        .put("name", "مشتری جدید نباید درج شود")
+                        .put("phone", "09350000003")
+                        .put("code", "CUS-NEW")
+                )
+                .put(
+                    JSONObject()
+                        .put("id", customerId)
+                        .put("name", "شخص دیگری")
+                        .put("phone", "09350000002")
+                        .put("code", "CUS-999")
+                )
         )
 
         assertFalse(BackupHelper.restoreBackupFromJson(oldBackup.toString(), repository))
@@ -126,6 +134,11 @@ class V8IntegrationTest {
         assertEquals("مشتری فعلی", unchanged.name)
         assertEquals("09120000001", unchanged.phone)
         assertEquals(750_000L, unchanged.currentBalance)
+        assertTrue(
+            db.customerDao().getAllCustomersDirect().none {
+                it.name == "مشتری جدید نباید درج شود"
+            }
+        )
     }
 
     @Test
