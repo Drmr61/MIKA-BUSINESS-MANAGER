@@ -4380,6 +4380,70 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_migration_14_15_adds_nullable_weighted_cost_snapshots_without_losing_movements() {
+        val dbName = "migration_14_15_weighted_cost_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("""
+                            CREATE TABLE stock_movements (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                productId INTEGER NOT NULL,
+                                productName TEXT NOT NULL,
+                                type TEXT NOT NULL,
+                                quantity REAL NOT NULL,
+                                previousStock REAL NOT NULL,
+                                newStock REAL NOT NULL,
+                                unitPrice INTEGER NOT NULL,
+                                referenceInvoiceNumber TEXT NOT NULL,
+                                reason TEXT NOT NULL,
+                                timestamp INTEGER NOT NULL,
+                                dateShamsi TEXT NOT NULL
+                            )
+                        """.trimIndent())
+                        db.execSQL("""
+                            INSERT INTO stock_movements (
+                                id, productId, productName, type, quantity,
+                                previousStock, newStock, unitPrice,
+                                referenceInvoiceNumber, reason, timestamp, dateShamsi
+                            ) VALUES (7, 3, 'کالای مهاجرت', 'ورود_خرید', 2, 0, 2, 100, 'OLD-INV', '', 1, '1405/01/01')
+                        """.trimIndent())
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_14_15.migrate(sqliteDb)
+            val columns = mutableMapOf<String, Boolean>()
+            sqliteDb.query("PRAGMA table_info(stock_movements)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(cursor.getColumnIndex("name"))
+                    if (name == "previousPurchaseUnitCost" || name == "newPurchaseUnitCost") {
+                        columns[name] = cursor.getInt(cursor.getColumnIndex("notnull")) == 0
+                    }
+                }
+            }
+            assertEquals(true, columns["previousPurchaseUnitCost"])
+            assertEquals(true, columns["newPurchaseUnitCost"])
+            sqliteDb.query(
+                "SELECT id, previousPurchaseUnitCost, newPurchaseUnitCost FROM stock_movements WHERE id = 7"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(7L, cursor.getLong(0))
+                assertTrue(cursor.isNull(1))
+                assertTrue(cursor.isNull(2))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
     fun test_migration_10_11_adds_nullable_purchase_cost_without_losing_invoice_items() {
         val dbName = "migration_10_11_purchase_cost_test"
         val helper = FrameworkSQLiteOpenHelperFactory().create(
@@ -4584,7 +4648,7 @@ class V8IntegrationTest {
                 )
             )
         )
-        assertEquals(154L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        assertEquals(151L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
         // A later purchase may change the live average, never the past sale snapshot.
         assertEquals(120L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
     }
@@ -4703,6 +4767,54 @@ class V8IntegrationTest {
         assertEquals(
             200L,
             repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single().unitPrice
+        )
+    }
+
+    @Test
+    fun test_editing_purchase_restores_exact_pre_invoice_weighted_average_without_rounding_drift() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای بازگشت دقیق میانگین", purchasePrice = 100L, currentStock = 1.0)
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "EXACT-AVERAGE-EDIT-01",
+                type = "خرید",
+                subtotal = 101L,
+                finalTotal = 101L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای بازگشت دقیق میانگین",
+                    quantity = 1.0,
+                    unitPrice = 101L,
+                    totalPrice = 101L
+                )
+            )
+        )
+        // (100 + 101) / 2 = 100.5, rounded to 101 in Product.purchasePrice.
+        assertEquals(101L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        val beforeEdit = repository.getInvoiceWithItemsDirect(purchaseId)!!
+
+        repository.saveInvoiceWithItems(
+            beforeEdit.invoice.copy(subtotal = 120L, finalTotal = 120L),
+            listOf(
+                beforeEdit.items.single().copy(
+                    unitPrice = 120L,
+                    totalPrice = 120L
+                )
+            )
+        )
+
+        val updatedProduct = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(2.0, updatedProduct.currentStock, 0.001)
+        // The pre-invoice average is restored from the stock movement snapshot:
+        // (100 + 120) / 2 = 110, not 111 from reversing the rounded average.
+        assertEquals(110L, updatedProduct.purchasePrice)
+        assertEquals(
+            120L,
+            repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single().purchaseUnitCost
         )
     }
 
