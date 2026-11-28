@@ -441,6 +441,7 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        validateInvoiceHeaderAmounts(normalizedInvoice)
         validateInvoiceLineTotals(normalizedInvoice, items)
 
         // A sales return must point to one finalized original sale and to its exact
@@ -765,6 +766,22 @@ class BusinessRepository(private val database: AppDatabase) {
             ) return false
             true
         }.all { it }
+    }
+
+    private fun validateInvoiceHeaderAmounts(invoice: Invoice) {
+        require(
+            invoice.subtotal >= 0L &&
+                invoice.discountAmount >= 0L &&
+                invoice.taxAmount >= 0L &&
+                invoice.finalTotal >= 0L &&
+                invoice.paidAmount >= 0L &&
+                invoice.remainingBalance >= 0L
+        ) {
+            "جمع، تخفیف، مالیات، مبلغ نهایی، پرداخت‌شده و مانده فاکتور نمی‌توانند منفی باشند."
+        }
+        require(invoice.discountAmount <= invoice.subtotal) {
+            "تخفیف کل فاکتور نمی‌تواند از جمع فاکتور بیشتر باشد."
+        }
     }
 
     /**
