@@ -2243,11 +2243,11 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
-        // A standalone transaction has no cheque identity/lifecycle metadata. Posting CHEQUE
-        // here would incorrectly treat an unpresented cheque as cleared cash and mutate bank
-        // balances immediately. Cheques must be created and settled through the cheque ledger.
-        require(transaction.paymentMethod != PaymentMethod.CHEQUE) {
-            "ثبت تراکنش با چک از این مسیر مجاز نیست؛ ابتدا چک را در بخش چک‌ها با مشخصات کامل ثبت کنید."
+        // A standalone transaction has no cheque identity/lifecycle metadata. Neither
+        // an issued cheque nor a received cheque may be treated as cleared cash here.
+        // Both must be recorded through an invoice/cheque workflow with a stable cheque ID.
+        require(transaction.paymentMethod !in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
+            "ثبت تراکنش مستقل با چک از این مسیر مجاز نیست؛ چک باید با مشخصات کامل در گردش چک یا پرداخت فاکتور ثبت شود."
         }
 
         val customerForReceipt = if (transaction.type == "دریافت_از_مشتری") {
