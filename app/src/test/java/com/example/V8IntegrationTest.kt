@@ -5035,6 +5035,36 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_payment_rows_that_overflow_long_cannot_match_invoice_paid_amount_by_wrapping() = runBlocking {
+        val invoiceNumber = "PAYMENT-SUM-OVERFLOW-01"
+        val transactionCount = db.transactionDao().getAllTransactionsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = invoiceNumber,
+                        type = "فروش",
+                        subtotal = 0L,
+                        finalTotal = Long.MAX_VALUE - 2L,
+                        paidAmount = Long.MAX_VALUE - 2L,
+                        remainingBalance = 0L,
+                        status = "قطعی"
+                    ),
+                    emptyList(),
+                    listOf(
+                        InvoicePayment(method = PaymentMethod.CASH, amount = Long.MAX_VALUE),
+                        InvoicePayment(method = PaymentMethod.CASH, amount = Long.MAX_VALUE),
+                        InvoicePayment(method = PaymentMethod.CASH, amount = Long.MAX_VALUE)
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber))
+        assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
+        assertTrue(db.invoiceDao().getAllInvoicePaymentsDirect().isEmpty())
+    }
+
+    @Test
     fun test_customer_and_bank_balance_overflow_is_rejected_with_full_transaction_rollback() = runBlocking {
         val maxCustomerId = repository.saveCustomer(
             Customer(name = "مشتری مرز مثبت", type = "مشتری", currentBalance = Long.MAX_VALUE)
