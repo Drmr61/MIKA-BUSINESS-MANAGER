@@ -477,8 +477,9 @@ fun ProductEditDialog(
                         )
                         OutlinedTextField(
                             value = purchasePrice,
-                            onValueChange = { purchasePrice = CurrencyFormatter.formatInput(it) },
-                            label = { Text("قیمت خرید ($currency)") },
+                            onValueChange = { if (initialProduct.id == 0L) purchasePrice = CurrencyFormatter.formatInput(it) },
+                            readOnly = initialProduct.id != 0L,
+                            label = { Text(if (initialProduct.id == 0L) "بهای اولیه خرید ($currency)" else "میانگین موزون بهای خرید ($currency)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
