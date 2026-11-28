@@ -5035,6 +5035,64 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_customer_and_account_classification_cannot_change_after_financial_history() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده دارای فاکتور", type = "تأمین‌کننده")
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PARTY-TYPE-HISTORY-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده دارای فاکتور",
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val supplier = db.customerDao().getCustomerByIdDirect(supplierId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCustomer(supplier.copy(type = "مشتری"))
+            }
+        }
+        assertEquals(
+            "تأمین‌کننده",
+            db.customerDao().getCustomerByIdDirect(supplierId)!!.type
+        )
+
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب بانکی دارای سابقه", type = "بانک", currentBalance = 0L)
+        )
+        repository.recordAccountDeposit(accountId, 50L, category = "واریز آزمایشی")
+        val bankAccount = repository.getAccountByIdDirect(accountId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveAccount(bankAccount.copy(type = "صندوق"))
+            }
+        }
+        assertEquals("بانک", repository.getAccountByIdDirect(accountId)!!.type)
+        assertEquals(50L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+
+        // Classification remains editable before any balance or financial history exists.
+        val cleanPartyId = repository.saveCustomer(
+            Customer(name = "طرف حساب بدون سابقه", type = "تأمین‌کننده")
+        )
+        repository.saveCustomer(
+            db.customerDao().getCustomerByIdDirect(cleanPartyId)!!.copy(type = "هر دو")
+        )
+        assertEquals("هر دو", db.customerDao().getCustomerByIdDirect(cleanPartyId)!!.type)
+
+        val cleanAccountId = repository.saveAccount(
+            BankAccount(title = "حساب آزمایشی بدون سابقه", type = "بانک", currentBalance = 0L)
+        )
+        repository.saveAccount(
+            repository.getAccountByIdDirect(cleanAccountId)!!.copy(type = "صندوق")
+        )
+        assertEquals("صندوق", repository.getAccountByIdDirect(cleanAccountId)!!.type)
+    }
+
+    @Test
     fun test_editing_customer_or_account_from_stale_form_does_not_restore_old_balance() = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری قبل از دریافت", type = "مشتری", currentBalance = 500L)
