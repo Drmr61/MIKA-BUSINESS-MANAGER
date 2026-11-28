@@ -1527,7 +1527,8 @@ fun CreateInvoiceScreen(
                     val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: -1L
                     val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: -1L
                     val calculatedRowTotal = calculateInvoiceLineTotal(qty, prc, disc)
-                    val canAdd = qty.isFinite() && qty > 0.0 &&
+                    val isQuantityValid = qty.isFinite() && qty > 0.0
+                    val canAdd = isQuantityValid &&
                         calculatedRowTotal != null &&
                         (invoiceType != "برگشت_فروش" ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9))
@@ -1562,8 +1563,9 @@ fun CreateInvoiceScreen(
                         Text(
                             when {
                                 canAdd -> "افزودن به فاکتور"
+                                !isQuantityValid -> "تعداد معتبر وارد کنید"
                                 calculatedRowTotal == null -> "قیمت یا تخفیف ردیف نامعتبر است"
-                                else -> "تعداد معتبر وارد کنید"
+                                else -> "مقدار برگشت از حد مجاز بیشتر است"
                             }
                         )
                     }
