@@ -2318,6 +2318,9 @@ class BusinessRepository(private val database: AppDatabase) {
         require(transaction.paymentMethod in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
             "روش پرداخت تراکنش مستقل معتبر نیست؛ فقط نقدی، کارتخوان یا حواله بانکی مجاز است."
         }
+        val accountId = requireNotNull(transaction.bankAccountId) {
+            "برای ثبت تراکنش مستقل، انتخاب حساب صندوق یا بانک الزامی است."
+        }
 
         val partyForTransaction = when (transaction.type) {
             "دریافت_از_مشتری" -> {
@@ -2351,11 +2354,9 @@ class BusinessRepository(private val database: AppDatabase) {
             else -> null
         }
 
-        transaction.bankAccountId?.let { accId ->
-            val account = accountAndSettingsDao.getAccountByIdDirect(accId)
-                ?: throw IllegalArgumentException("حساب مالی انتخاب‌شده یافت نشد.")
-            require(account.isActive) { "حساب غیرفعال برای تراکنش جدید قابل استفاده نیست." }
-        }
+        val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
+            ?: throw IllegalArgumentException("حساب مالی انتخاب‌شده یافت نشد.")
+        require(account.isActive) { "حساب غیرفعال برای تراکنش جدید قابل استفاده نیست." }
 
         // Never trust a stale UI name when a customer/supplier-linked movement is posted.
         val transactionToSave = partyForTransaction?.let {
@@ -2364,12 +2365,10 @@ class BusinessRepository(private val database: AppDatabase) {
         transactionDao.insertTransaction(transactionToSave)
 
         // Adjust Account Balance
-        transactionToSave.bankAccountId?.let { accId ->
-            val isIncome = transactionToSave.type == "دریافت_از_مشتری" ||
-                transactionToSave.type == "درآمد_متفرقه"
-            val delta = if (isIncome) transactionToSave.amount else -transactionToSave.amount
-            adjustAccountBalanceChecked(accId, delta)
-        }
+        val isIncome = transactionToSave.type == "دریافت_از_مشتری" ||
+            transactionToSave.type == "درآمد_متفرقه"
+        val accountDelta = if (isIncome) transactionToSave.amount else -transactionToSave.amount
+        adjustAccountBalanceChecked(accountId, accountDelta)
 
         // Adjust Customer Balance if tied to customer
         transactionToSave.customerId?.let { custId ->
