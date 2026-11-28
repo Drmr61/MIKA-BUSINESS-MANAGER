@@ -33,6 +33,31 @@ import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import kotlinx.coroutines.launch
+import java.math.BigDecimal
+import java.math.RoundingMode
+
+/**
+ * Keeps Compose invoice line totals identical to repository validation.
+ * Currency values are integer units; quantity may be fractional. Calculate
+ * from the decimal representation of the input and truncate only once.
+ */
+internal fun calculateInvoiceLineTotal(
+    quantity: Double,
+    unitPrice: Long,
+    discount: Long
+): Long? {
+    if (!quantity.isFinite() || quantity <= 0.0 || unitPrice < 0L || discount < 0L) return null
+    return try {
+        val gross = BigDecimal.valueOf(quantity).multiply(BigDecimal.valueOf(unitPrice))
+        if (gross.signum() < 0 || gross.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) > 0) {
+            return null
+        }
+        val grossTotal = gross.setScale(0, RoundingMode.DOWN).longValueExact()
+        if (discount > grossTotal) null else Math.subtractExact(grossTotal, discount)
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1423,9 +1448,9 @@ fun CreateInvoiceScreen(
                         } ?: 0.0
                         val withinReturnableQuantity = invoiceType != "برگشت_فروش" ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
-                        val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
-                        val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                        val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+                        val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: -1L
+                        val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: -1L
+                        val rowTotal = calculateInvoiceLineTotal(qty, prc, disc)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
@@ -1480,7 +1505,7 @@ fun CreateInvoiceScreen(
                         }
 
                         Text(
-                            text = "جمع این ردیف: ${CurrencyFormatter.formatAmount(rowTotal, currency)}",
+                            text = "جمع این ردیف: ${CurrencyFormatter.formatAmount(rowTotal ?: 0L, currency)}",
                             fontWeight = FontWeight.Bold,
                             style = MaterialTheme.typography.titleMedium
                         )
@@ -1499,7 +1524,11 @@ fun CreateInvoiceScreen(
                     val sourceRemaining = selectedSourceLine?.let {
                         it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
                     } ?: 0.0
+                    val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: -1L
+                    val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: -1L
+                    val calculatedRowTotal = calculateInvoiceLineTotal(qty, prc, disc)
                     val canAdd = qty.isFinite() && qty > 0.0 &&
+                        calculatedRowTotal != null &&
                         (invoiceType != "برگشت_فروش" ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9))
 
@@ -1507,9 +1536,9 @@ fun CreateInvoiceScreen(
                         onClick = {
                             if (!canAdd) return@Button
                             val prod = selectedProduct!!
-                            val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
-                            val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                            val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+                            val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: return@Button
+                            val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: return@Button
+                            val rowTotal = calculateInvoiceLineTotal(qty, prc, disc) ?: return@Button
 
                             invoiceItems.add(
                                 InvoiceItem(
@@ -1530,7 +1559,13 @@ fun CreateInvoiceScreen(
                         },
                         enabled = canAdd
                     ) {
-                        Text(if (canAdd) "افزودن به فاکتور" else "تعداد معتبر وارد کنید")
+                        Text(
+                            when {
+                                canAdd -> "افزودن به فاکتور"
+                                calculatedRowTotal == null -> "قیمت یا تخفیف ردیف نامعتبر است"
+                                else -> "تعداد معتبر وارد کنید"
+                            }
+                        )
                     }
                 }
             },
