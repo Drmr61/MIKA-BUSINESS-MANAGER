@@ -26,6 +26,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.Customer
+import com.example.data.local.Invoice
 import com.example.data.local.Note
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
@@ -36,6 +38,10 @@ import com.example.util.PersianDateHelper
 @Composable
 fun NotesScreen(viewModel: BusinessViewModel) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val customerNames = remember(customers) { customers.associate { it.id to it.name } }
+    val invoiceNumbers = remember(invoices) { invoices.associate { it.id to it.invoiceNumber } }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("همه") } // همه, در انتظار, انجام‌شده, مهم و فوری, سنجاق‌شده
     var showAddDialog by remember { mutableStateOf(false) }
@@ -151,6 +157,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
                     items(filteredNotes, key = { it.id }) { note ->
                         NoteCard(
                             note = note,
+                            linkedCustomerName = note.customerId?.let { customerNames[it] },
+                            linkedInvoiceNumber = note.invoiceId?.let { invoiceNumbers[it] },
                             onToggleDone = { viewModel.toggleNoteStatus(note) },
                             onTogglePin = { viewModel.toggleNotePinned(note) },
                             onEdit = {
@@ -169,6 +177,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
     if (showAddDialog) {
         NoteEditDialog(
             initialNote = editingNote,
+            customers = customers,
+            invoices = invoices,
             onDismiss = {
                 showAddDialog = false
                 editingNote = null
@@ -210,6 +220,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
 @Composable
 fun NoteCard(
     note: Note,
+    linkedCustomerName: String? = null,
+    linkedInvoiceNumber: String? = null,
     onToggleDone: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
@@ -311,6 +323,25 @@ fun NoteCard(
                 )
             }
 
+            if (!linkedCustomerName.isNullOrBlank() || !linkedInvoiceNumber.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    linkedCustomerName?.let { name ->
+                        Text(
+                            text = "طرف حساب: $name",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    linkedInvoiceNumber?.let { number ->
+                        Text(
+                            text = "فاکتور مرتبط: $number",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Footer info: Dates
@@ -350,9 +381,17 @@ fun NoteCard(
 @Composable
 fun NoteEditDialog(
     initialNote: Note?,
+    customers: List<Customer>,
+    invoices: List<Invoice>,
     onDismiss: () -> Unit,
     onSave: (Note) -> Unit
 ) {
+    var selectedCustomerId by remember(initialNote) { mutableStateOf(initialNote?.customerId) }
+    var selectedInvoiceId by remember(initialNote) { mutableStateOf(initialNote?.invoiceId) }
+    var customerMenuExpanded by remember { mutableStateOf(false) }
+    var invoiceMenuExpanded by remember { mutableStateOf(false) }
+    val sortedCustomers = remember(customers) { customers.sortedBy { it.name } }
+    val sortedInvoices = remember(invoices) { invoices.sortedByDescending { it.timestamp } }
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var content by remember { mutableStateOf(initialNote?.content ?: "") }
     var noteDateShamsi by remember { mutableStateOf(PersianDateHelper.toPersianDigits(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString())) }
@@ -427,6 +466,88 @@ fun NoteEditDialog(
                         }
                     }
                 )
+
+                Text("پیوند اختیاری به طرف حساب:", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { customerMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedCustomerName = sortedCustomers.firstOrNull { it.id == selectedCustomerId }?.name
+                        Text(selectedCustomerName?.let { "طرف حساب: $it" } ?: "بدون اتصال به طرف حساب")
+                    }
+                    DropdownMenu(
+                        expanded = customerMenuExpanded,
+                        onDismissRequest = { customerMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 240.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("بدون اتصال به طرف حساب") },
+                            onClick = {
+                                selectedCustomerId = null
+                                customerMenuExpanded = false
+                            }
+                        )
+                        sortedCustomers.forEach { customer ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(customer.name)
+                                        Text(customer.type, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                },
+                                onClick = {
+                                    selectedCustomerId = customer.id
+                                    customerMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text("پیوند اختیاری به فاکتور:", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { invoiceMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedInvoice = sortedInvoices.firstOrNull { it.id == selectedInvoiceId }
+                        Text(
+                            selectedInvoice?.let { "فاکتور: ${it.invoiceNumber}" }
+                                ?: "بدون اتصال به فاکتور"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = invoiceMenuExpanded,
+                        onDismissRequest = { invoiceMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 280.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("بدون اتصال به فاکتور") },
+                            onClick = {
+                                selectedInvoiceId = null
+                                invoiceMenuExpanded = false
+                            }
+                        )
+                        sortedInvoices.forEach { invoice ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(invoice.invoiceNumber)
+                                        Text(
+                                            "${invoice.type} • ${invoice.customerName}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    selectedInvoiceId = invoice.id
+                                    invoiceMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
 
                 // Priority selector
                 Text(text = "اولویت:", style = MaterialTheme.typography.labelMedium)
@@ -507,7 +628,9 @@ fun NoteEditDialog(
                         dueDateShamsi = normalizedReminderDate,
                         priority = priority,
                         isPinned = isPinned,
-                        isPrivateReminder = isPrivateReminder
+                        isPrivateReminder = isPrivateReminder,
+                        customerId = selectedCustomerId,
+                        invoiceId = selectedInvoiceId
                     )
                     onSave(note)
                 }
