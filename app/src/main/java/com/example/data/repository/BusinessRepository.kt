@@ -703,8 +703,13 @@ class BusinessRepository(private val database: AppDatabase) {
             return
         }
         val lastLinkedMovementId = linkedMovements.maxOf { it.id }
+        val originalProductIds = originalItems.map { it.productId }.toSet()
+        val replacementOnlyProductIds = replacementItems.map { it.productId }.toSet() - originalProductIds
+        require(allMovements.none { it.productId in replacementOnlyProductIds }) {
+            "جایگزینی کالای فاکتور قطعی با کالایی که سابقه گردش انبار دارد، بدون بازسازی تاریخچه مجاز نیست."
+        }
         val affectedProductIds = (
-            originalItems.map { it.productId } +
+            originalProductIds +
                 replacementItems.map { it.productId } +
                 linkedMovements.map { it.productId }
             ).toSet()
@@ -761,6 +766,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?: throw IllegalStateException("کالای متصل به گردش انبار فاکتور یافت نشد.")
             require(product.purchasePrice == currentCost) {
                 "میانگین بهای خرید کالا با آخرین گردش ثبت‌شده فاکتور همخوانی ندارد؛ عملیات اصلاح متوقف شد."
+            }
+            require(kotlin.math.abs(product.currentStock - last.newStock) <= 1e-9) {
+                "موجودی کالا با آخرین گردش ثبت‌شده فاکتور همخوانی ندارد؛ عملیات اصلاح متوقف شد."
             }
             previousCost
         }
