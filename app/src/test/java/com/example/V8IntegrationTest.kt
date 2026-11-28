@@ -6223,6 +6223,28 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_standalone_transaction_rejects_unknown_payment_method_without_any_side_effect() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب روش پرداخت نامعتبر", currentBalance = 700L)
+        )
+        val transactionCount = db.transactionDao().getAllTransactionsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "هزینه",
+                        amount = 100L,
+                        bankAccountId = accountId,
+                        paymentMethod = "روش پرداخت ناشناخته"
+                    )
+                )
+            }
+        }
+        assertEquals(700L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
+    }
+
+    @Test
     fun test_standalone_unregistered_cheques_are_rejected_for_income_expense_and_supplier_payment_49(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب تراکنش چکی مستقل", type = "بانک", currentBalance = 100L)
