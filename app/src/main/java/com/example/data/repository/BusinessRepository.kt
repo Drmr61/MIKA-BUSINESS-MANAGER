@@ -1822,6 +1822,9 @@ class BusinessRepository(private val database: AppDatabase) {
             requireNotNull(transaction.bankAccountId) {
                 "برای ثبت دریافت از مشتری، انتخاب حساب صندوق یا بانک الزامی است."
             }
+            require(transaction.paymentMethod in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+                "دریافت با چک باید از مسیر ثبت و گردش واقعی چک انجام شود."
+            }
             val customer = customerDao.getCustomerByIdDirect(customerId)
                 ?: throw IllegalArgumentException("مشتری انتخاب‌شده یافت نشد.")
             require(customer.type == "مشتری" || customer.type == "هر دو") {
