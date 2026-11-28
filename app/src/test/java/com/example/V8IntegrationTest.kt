@@ -13,6 +13,8 @@ import com.example.util.CurrencyFormatter
 import com.example.util.InvoicePresentation
 import com.example.util.PersianDateHelper
 import com.example.util.SecurityHelper
+import com.example.ui.viewmodel.calculateDashboardFinancialMetrics
+import com.example.ui.viewmodel.calculateSafeLongSum
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateStockShortages
@@ -5075,6 +5077,125 @@ class V8IntegrationTest {
         val movement = db.stockDao().getAllMovementsDirect()
             .single { it.referenceInvoiceNumber == "LEGACY-RETURN-WITHOUT-COST-SNAPSHOT" }
         assertEquals(150L, movement.unitPrice)
+    }
+
+    @Test
+    fun test_dashboard_financial_totals_use_exact_big_integer_sums_and_flag_overflow() {
+        val accountBalancesThatTemporarilyExceedLongButResolve =
+            listOf(Long.MAX_VALUE, Long.MAX_VALUE, Long.MIN_VALUE)
+        val safeSum = calculateSafeLongSum(accountBalancesThatTemporarilyExceedLongButResolve)
+        assertEquals(Long.MAX_VALUE - 1L, safeSum.value)
+        assertFalse(safeSum.overflowed)
+
+        val sale = Invoice(
+            id = 1L,
+            invoiceNumber = "SAFE-PNL-SALE",
+            type = "فروش",
+            subtotal = 100L,
+            finalTotal = 100L,
+            status = "قطعی"
+        )
+        val saleReturn = Invoice(
+            id = 2L,
+            invoiceNumber = "SAFE-PNL-RETURN",
+            type = "برگشت_فروش",
+            subtotal = 25L,
+            finalTotal = 25L,
+            status = "قطعی"
+        )
+        val saleItems = listOf(
+            InvoiceItem(
+                invoiceId = 1L,
+                productId = 1L,
+                productName = "کالای سودآزمایی",
+                quantity = 1.0,
+                unitPrice = 100L,
+                totalPrice = 100L,
+                purchaseUnitCost = 60L
+            ),
+            InvoiceItem(
+                invoiceId = 2L,
+                productId = 1L,
+                productName = "کالای سودآزمایی",
+                quantity = 0.25,
+                unitPrice = 100L,
+                totalPrice = 25L,
+                purchaseUnitCost = 60L
+            )
+        )
+        val normalMetrics = calculateDashboardFinancialMetrics(
+            invoices = listOf(sale, saleReturn),
+            invoiceItems = saleItems,
+            products = emptyList(),
+            transactions = listOf(
+                FinancialTransaction(type = "هزینه", amount = 20L),
+                FinancialTransaction(type = "درآمد_متفرقه", amount = 10L)
+            ),
+            accounts = listOf(BankAccount(title = "حساب سالم", currentBalance = 500L)),
+            customers = listOf(
+                Customer(name = "مشتری سالم", currentBalance = 200L),
+                Customer(name = "تأمین‌کننده سالم", type = "تأمین‌کننده", currentBalance = -100L)
+            ),
+            cheques = listOf(
+                Cheque(
+                    chequeNumber = "PENDING-SAFE-01",
+                    amount = 40L,
+                    bankName = "بانک",
+                    dueDateShamsi = "1405/10/20",
+                    type = ChequeType.RECEIVABLE,
+                    status = ChequeStatus.PENDING
+                )
+            )
+        )
+        assertEquals(75L, normalMetrics.totalSales)
+        assertEquals(45L, normalMetrics.totalCostOfGoodsSold)
+        assertEquals(30L, normalMetrics.grossProfit)
+        assertEquals(20L, normalMetrics.netProfit)
+        assertEquals(500L, normalMetrics.totalCashAndBank)
+        assertEquals(200L, normalMetrics.totalReceivables)
+        assertEquals(100L, normalMetrics.totalPayables)
+        assertEquals(40L, normalMetrics.pendingChequesAmount)
+        assertFalse(normalMetrics.hasFinancialOverflow)
+
+        val overflowMetrics = calculateDashboardFinancialMetrics(
+            invoices = emptyList(),
+            invoiceItems = emptyList(),
+            products = listOf(
+                Product(name = "موجودی با ارزش سرریز", purchasePrice = Long.MAX_VALUE, currentStock = 2.0)
+            ),
+            transactions = emptyList(),
+            accounts = listOf(
+                BankAccount(title = "حساب بزرگ اول", currentBalance = Long.MAX_VALUE),
+                BankAccount(title = "حساب بزرگ دوم", currentBalance = 1L)
+            ),
+            customers = listOf(
+                Customer(name = "مشتری بزرگ اول", currentBalance = Long.MAX_VALUE),
+                Customer(name = "مشتری بزرگ دوم", currentBalance = Long.MAX_VALUE)
+            ),
+            cheques = listOf(
+                Cheque(
+                    chequeNumber = "PENDING-OVERFLOW-01",
+                    amount = Long.MAX_VALUE,
+                    bankName = "بانک",
+                    dueDateShamsi = "1405/10/20",
+                    type = ChequeType.RECEIVABLE,
+                    status = ChequeStatus.PENDING
+                ),
+                Cheque(
+                    chequeNumber = "PENDING-OVERFLOW-02",
+                    amount = 1L,
+                    bankName = "بانک",
+                    dueDateShamsi = "1405/10/20",
+                    type = ChequeType.RECEIVABLE,
+                    status = ChequeStatus.PENDING
+                )
+            )
+        )
+        assertEquals(Long.MAX_VALUE, overflowMetrics.totalCashAndBank)
+        assertEquals(Long.MAX_VALUE, overflowMetrics.totalReceivables)
+        assertEquals(Long.MAX_VALUE, overflowMetrics.inventoryValue)
+        assertEquals(Long.MAX_VALUE, overflowMetrics.pendingChequesAmount)
+        assertTrue(overflowMetrics.hasFinancialOverflow)
     }
 
     @Test
