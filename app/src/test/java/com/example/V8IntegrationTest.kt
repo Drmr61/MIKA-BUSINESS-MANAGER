@@ -10,6 +10,7 @@ import com.example.data.local.*
 import com.example.data.repository.BusinessRepository
 import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
+import com.example.util.InvoicePresentation
 import com.example.util.PersianDateHelper
 import com.example.util.SecurityHelper
 import com.example.ui.viewmodel.calculateGrossProfit
@@ -7117,6 +7118,82 @@ class V8IntegrationTest {
         assertTrue(saved.isPinLockEnabled)
         assertTrue(saved.isSecuritySetupCompleted)
         assertEquals("نسخه-هش-جدید", saved.passwordHash)
+    }
+
+    @Test
+    fun test_invoice_presentation_titles_party_roles_and_outstanding_directions(): Unit {
+        assertEquals(
+            "فاکتور فروش کالا و خدمات",
+            InvoicePresentation.documentTitle(
+                InvoiceWithItems(Invoice(invoiceNumber = "SALE-PRESENTATION", type = "فروش"), emptyList())
+            )
+        )
+        assertEquals(
+            "فاکتور خرید کالا و خدمات",
+            InvoicePresentation.documentTitle(
+                InvoiceWithItems(Invoice(invoiceNumber = "PURCHASE-PRESENTATION", type = "خرید"), emptyList())
+            )
+        )
+        assertEquals(
+            "فاکتور برگشت از فروش",
+            InvoicePresentation.documentTitle(
+                InvoiceWithItems(Invoice(invoiceNumber = "RETURN-SALE-PRESENTATION", type = "برگشت_فروش"), emptyList())
+            )
+        )
+        assertEquals(
+            "فاکتور برگشت از خرید",
+            InvoicePresentation.documentTitle(
+                InvoiceWithItems(Invoice(invoiceNumber = "RETURN-PURCHASE-PRESENTATION", type = "برگشت_خرید"), emptyList())
+            )
+        )
+
+        assertEquals("خریدار", InvoicePresentation.partyLabel("فروش"))
+        assertEquals("فروشنده", InvoicePresentation.partyLabel("خرید"))
+        assertEquals("مشتری / برگشت‌دهنده", InvoicePresentation.partyLabel("برگشت_فروش"))
+        assertEquals("تأمین‌کننده", InvoicePresentation.partyLabel("برگشت_خرید"))
+
+        assertEquals("مانده دریافت از مشتری", InvoicePresentation.outstandingLabel("فروش", 100L))
+        assertEquals("مانده پرداخت به تأمین‌کننده", InvoicePresentation.outstandingLabel("خرید", 100L))
+        assertEquals("مانده پرداخت به مشتری", InvoicePresentation.outstandingLabel("برگشت_فروش", 100L))
+        assertEquals("مانده دریافت از تأمین‌کننده", InvoicePresentation.outstandingLabel("برگشت_خرید", 100L))
+
+        assertEquals("بستانکاری مشتری", InvoicePresentation.outstandingLabel("فروش", -100L))
+        assertEquals("بستانکاری ما نزد تأمین‌کننده", InvoicePresentation.outstandingLabel("خرید", -100L))
+        assertEquals("مانده دریافت از مشتری", InvoicePresentation.outstandingLabel("برگشت_فروش", -100L))
+        assertEquals("مانده پرداخت به تأمین‌کننده", InvoicePresentation.outstandingLabel("برگشت_خرید", -100L))
+        assertEquals("", InvoicePresentation.outstandingLabel("فروش", 0L))
+    }
+
+    @Test
+    fun test_receipt_only_sale_is_presented_as_customer_receipt_not_paid_invoice(): Unit {
+        val receipt = InvoiceWithItems(
+            invoice = Invoice(
+                invoiceNumber = "RECEIPT-ONLY-PRESENTATION",
+                type = "فروش",
+                finalTotal = 0L,
+                paidAmount = 1_250L,
+                remainingBalance = 0L
+            ),
+            items = emptyList(),
+            payments = listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 1_250L
+                )
+            )
+        )
+
+        assertTrue(InvoicePresentation.isReceiptOnlySale(receipt))
+        assertEquals("رسید دریافت وجه از مشتری", InvoicePresentation.documentTitle(receipt))
+        assertEquals(1_250L, InvoicePresentation.amountForWords(receipt))
+        assertTrue(InvoicePresentation.receiptOnlyDescription(receipt)!!.contains("قلم فروش ندارد"))
+
+        val ordinarySale = receipt.copy(
+            invoice = receipt.invoice.copy(finalTotal = 1_250L),
+            items = listOf(InvoiceItem(productId = 1L, productName = "کالای آزمایشی", quantity = 1.0))
+        )
+        assertFalse(InvoicePresentation.isReceiptOnlySale(ordinarySale))
+        assertEquals(1_250L, InvoicePresentation.amountForWords(ordinarySale))
     }
 
 }
