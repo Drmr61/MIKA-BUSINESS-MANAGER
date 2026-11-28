@@ -5030,27 +5030,31 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_supplier_refund_receipt_increases_selected_bank_balance_49(): Unit = runBlocking {
+    fun test_standalone_supplier_refund_rejects_unregistered_cheque_without_posting_bank_49(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب برگشت خرید", type = "بانک", currentBalance = 100L)
         )
+        val transactionsBefore = repository.allTransactions.first().size
 
-        repository.recordTransaction(
-            FinancialTransaction(
-                type = "دریافت_از_تأمین_کننده",
-                amount = 300L,
-                bankAccountId = accountId,
-                bankAccountName = "حساب برگشت خرید",
-                paymentMethod = PaymentMethod.CHEQUE,
-                description = "وصول چک بابت برگشت خرید"
-            )
-        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_تأمین_کننده",
+                        amount = 300L,
+                        bankAccountId = accountId,
+                        bankAccountName = "حساب برگشت خرید",
+                        paymentMethod = PaymentMethod.CHEQUE,
+                        description = "چک بابت برگشت خرید که هنوز در دفتر چک ثبت نشده است"
+                    )
+                )
+            }
+        }
 
-        assertEquals(400L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
-        val ledger = repository.getTransactionsForAccountDirect(accountId)
-        assertEquals(1, ledger.size)
-        assertEquals("دریافت_از_تأمین_کننده", ledger.single().type)
-        assertEquals(300L, ledger.single().amount)
+        // A cheque without a cheque-ledger record is not cleared cash.
+        assertEquals(100L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(transactionsBefore, repository.allTransactions.first().size)
+        assertTrue(db.chequeDao().getAllChequesDirect().isEmpty())
     }
 
     @Test
