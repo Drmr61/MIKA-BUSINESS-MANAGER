@@ -19,6 +19,9 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.ui.viewmodel.DateFilter
+import com.example.ui.viewmodel.calculateSafeLongSum
+import com.example.ui.viewmodel.calculateSafeLongDifference
+import com.example.ui.viewmodel.calculateSafeProductValue
 import com.example.util.CurrencyFormatter
 
 @Composable
@@ -66,11 +69,22 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val expensesByCategory = remember(expenseTransactions) {
+    val expenseCategoryTotals = remember(expenseTransactions) {
         expenseTransactions.groupBy { it.category.ifBlank { "متفرقه" } }
-            .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+            .mapValues { (_, txs) -> calculateSafeLongSum(txs.map { it.amount }) }
             .toList()
-            .sortedByDescending { it.second }
+            .sortedByDescending { it.second.value }
+    }
+    val expensesByCategoryOverflowed = expenseCategoryTotals.any { it.second.overflowed }
+    val expensesByCategory = expenseCategoryTotals.map { it.first to it.second.value }
+
+    val netPartyPosition = remember(metrics.totalReceivables, metrics.totalPayables) {
+        calculateSafeLongDifference(metrics.totalReceivables, metrics.totalPayables)
+    }
+    val negativeStockCostOverflowed = remember(negativeStockProducts) {
+        negativeStockProducts.any { product ->
+            calculateSafeProductValue(-product.currentStock, product.purchasePrice).overflowed
+        }
     }
 
     LazyColumn(
@@ -187,13 +201,19 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     ReportLine(label = "مطالبات فعلی از طرف‌حساب‌های بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
                     ReportLine(label = "بدهی فعلی به طرف‌حساب‌های بستانکار", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    val netPosition = metrics.totalReceivables - metrics.totalPayables
                     ReportLine(
                         label = "تراز اعتباری خالص",
-                        value = CurrencyFormatter.formatAmount(netPosition, currency),
+                        value = CurrencyFormatter.formatAmount(netPartyPosition.value, currency),
                         isBold = true,
-                        color = if (netPosition >= 0) EmeraldSuccess else RoseExpense
+                        color = if (netPartyPosition.value >= 0) EmeraldSuccess else RoseExpense
                     )
+                    if (netPartyPosition.overflowed) {
+                        Text(
+                            "هشدار: تراز خالص طرف‌حساب‌ها از محدوده عددی قابل نمایش خارج شده است.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RoseExpense
+                        )
+                    }
                 }
             }
         }
@@ -249,6 +269,13 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(10.dp))
+                        if (expensesByCategoryOverflowed) {
+                            Text(
+                                "هشدار: جمع هزینه یکی از دسته‌بندی‌ها از محدوده عددی قابل نمایش خارج شده است.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoseExpense
+                            )
+                        }
                         for ((cat, total) in expensesByCategory) {
                             ReportLine(label = cat, value = CurrencyFormatter.formatAmount(total, currency))
                         }
@@ -310,12 +337,20 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        if (negativeStockCostOverflowed) {
+                            Text(
+                                "هشدار: بهای برآوردی حداقل یکی از کسری‌ها از محدوده عددی قابل نمایش خارج شده است.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoseExpense
+                            )
+                        }
                         Spacer(Modifier.height(8.dp))
                         negativeStockProducts.forEach { product ->
                             val shortageQuantity = -product.currentStock
-                            val estimatedCost = (
-                                shortageQuantity * product.purchasePrice.coerceAtLeast(0L).toDouble()
-                            ).takeIf { it.isFinite() }?.toLong() ?: 0L
+                            val estimatedCost = calculateSafeProductValue(
+                                shortageQuantity,
+                                product.purchasePrice
+                            ).value
                             ReportLine(
                                 label = "${product.name}: کسری ${CurrencyFormatter.formatQuantity(shortageQuantity, product.unit)}",
                                 value = CurrencyFormatter.formatAmount(estimatedCost, currency),
