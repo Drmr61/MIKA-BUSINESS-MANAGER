@@ -490,6 +490,9 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            require(existingInvoice.status != "قطعی" || normalizedInvoice.status == "قطعی") {
+                "فاکتور قطعی به پیش‌نویس برگردانده نمی‌شود؛ برای اصلاح آن، اطلاعات فاکتور را در همان وضعیت قطعی ویرایش کنید."
+            }
             originalInvoiceWasFinalized = existingInvoice.status == "قطعی"
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
                 val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
