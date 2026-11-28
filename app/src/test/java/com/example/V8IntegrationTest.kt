@@ -6765,6 +6765,13 @@ class V8IntegrationTest {
                 type = "دریافت_از_مشتری",
                 amount = 100L,
                 customerId = customerId
+            ),
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                customerId = customerId,
+                bankAccountId = accountId,
+                paymentMethod = PaymentMethod.CHEQUE
             )
         )
         invalidTransactions.forEach { invalid ->
