@@ -16,6 +16,8 @@ import com.example.util.SecurityHelper
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateStockShortages
+import com.example.ui.viewmodel.DateFilter
+import com.example.ui.viewmodel.calculateInventoryValuation
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -7194,6 +7196,37 @@ class V8IntegrationTest {
         )
         assertFalse(InvoicePresentation.isReceiptOnlySale(ordinarySale))
         assertEquals(1_250L, InvoicePresentation.amountForWords(ordinarySale))
+    }
+
+    @Test
+    fun test_date_filter_seven_recent_days_uses_rolling_window_and_clear_label(): Unit {
+        val now = 1_800_000_000_000L
+        val sevenDays = 7L * 24L * 60L * 60L * 1000L
+
+        assertEquals("۷ روز اخیر", DateFilter.THIS_WEEK.title)
+        assertTrue(DateFilter.THIS_WEEK.includes(now, now))
+        assertTrue(DateFilter.THIS_WEEK.includes(now - sevenDays, now))
+        assertFalse(DateFilter.THIS_WEEK.includes(now - sevenDays - 1L, now))
+        assertFalse(DateFilter.THIS_WEEK.includes(now + 1L, now))
+        assertTrue(DateFilter.ALL.includes(now - 100L * sevenDays, now))
+        assertTrue(DateFilter.TODAY.includes(now, now))
+    }
+
+    @Test
+    fun test_inventory_valuation_separates_positive_assets_from_negative_stock_shortfall(): Unit {
+        val valuation = calculateInventoryValuation(
+            listOf(
+                Product(name = "کالای موجود", purchasePrice = 100L, currentStock = 10.0),
+                Product(name = "کسری اول", purchasePrice = 100L, currentStock = -3.0),
+                Product(name = "کسری دوم", purchasePrice = 50L, currentStock = -2.0),
+                Product(name = "موجودی صفر", purchasePrice = 500L, currentStock = 0.0),
+                Product(name = "خدمت", purchasePrice = 100L, currentStock = -20.0, isService = true)
+            )
+        )
+
+        assertEquals(1_000L, valuation.positiveStockValue)
+        assertEquals(400L, valuation.shortfallCost)
+        assertEquals(2, valuation.negativeStockProductCount)
     }
 
 }
