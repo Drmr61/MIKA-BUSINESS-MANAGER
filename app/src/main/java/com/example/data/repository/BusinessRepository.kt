@@ -783,11 +783,11 @@ class BusinessRepository(private val database: AppDatabase) {
         val linkedMovements = allMovements.filter { it.referenceInvoiceNumber == invoice.invoiceNumber }
         if (linkedMovements.isEmpty()) {
             val candidateProductIds = (originalItems + replacementItems).map { it.productId }.toSet()
-            val laterMovementExists = allMovements.any {
-                it.productId in candidateProductIds && it.timestamp > invoice.timestamp
+            val hasAnyInventoryHistory = allMovements.any {
+                it.productId in candidateProductIds
             }
-            require(!laterMovementExists) {
-                "برای یکی از کالاهای جایگزین، پس از تاریخ این فاکتور گردش انبار ثبت شده است؛ ویرایش تاریخی بدون بازسازی بهای تمام‌شده مجاز نیست."
+            require(!hasAnyInventoryHistory) {
+                "برای این فاکتور قدیمی گردش انبارِ متناظر و تصویر بهای قبل/بعد وجود ندارد، اما یکی از کالاهای آن سابقه گردش دارد؛ تغییر اقلام بدون بازسازی کامل تاریخچه ایمن نیست."
             }
             return
         }
