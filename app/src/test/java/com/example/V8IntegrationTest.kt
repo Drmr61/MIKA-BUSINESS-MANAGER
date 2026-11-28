@@ -5085,7 +5085,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_converting_finalized_invoice_to_draft_reverses_prior_stock_effects() = runBlocking {
+    fun test_finalized_invoice_cannot_be_downgraded_to_draft_or_change_stock_effects() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای تبدیل قطعی به پیش‌نویس", purchasePrice = 80L, currentStock = 4.0)
         )
@@ -5110,17 +5110,22 @@ class V8IntegrationTest {
         assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
 
         val finalized = repository.getInvoiceWithItemsDirect(invoiceId)!!
-        repository.saveInvoiceWithItems(
-            finalized.invoice.copy(status = "پیش‌نویس"),
-            finalized.items,
-            finalized.payments
-        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    finalized.invoice.copy(status = "پیش‌نویس"),
+                    finalized.items,
+                    finalized.payments
+                )
+            }
+        }
 
-        assertEquals("پیش‌نویس", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
-        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(
-            0,
-            db.transactionDao().getTransactionsForInvoiceDirect("FINALIZED-TO-DRAFT-STOCK-01").size
+            1,
+            db.stockDao().getAllMovementsDirect()
+                .count { it.referenceInvoiceNumber == "FINALIZED-TO-DRAFT-STOCK-01" }
         )
     }
 
