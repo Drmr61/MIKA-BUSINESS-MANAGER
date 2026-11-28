@@ -90,8 +90,9 @@ class BusinessRepository(private val database: AppDatabase) {
         val hasInvoices = invoiceDao.getAllInvoicesDirect().any { it.customerId == current.id }
         val hasTransactions = transactionDao.getAllTransactionsDirect().any { it.customerId == current.id }
         val hasCheques = chequeDao.getAllChequesDirect().any { it.customerId == current.id }
-        require(!hasInvoices && !hasTransactions && !hasCheques) {
-            "این طرف حساب سابقه فاکتور، تراکنش یا چک دارد؛ برای حفظ سوابق مالی، حذف آن مجاز نیست."
+        val hasLinkedNotes = noteDao.getAllNotesDirect().any { it.customerId == current.id }
+        require(!hasInvoices && !hasTransactions && !hasCheques && !hasLinkedNotes) {
+            "این طرف حساب سابقه فاکتور، تراکنش، چک یا یادداشت پیوندخورده دارد؛ برای حفظ سوابق، حذف آن مجاز نیست."
         }
         insertAuditInCurrentTransaction(
             action = "حذف طرف حساب",
@@ -2764,6 +2765,16 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = note.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        validatedNote.customerId?.let { customerId ->
+            require(customerDao.getCustomerByIdDirect(customerId) != null) {
+                "طرف حساب انتخاب‌شده برای یادداشت یافت نشد."
+            }
+        }
+        validatedNote.invoiceId?.let { invoiceId ->
+            require(invoiceDao.getInvoiceByIdDirect(invoiceId) != null) {
+                "فاکتور انتخاب‌شده برای یادداشت یافت نشد."
+            }
+        }
         val isNew = validatedNote.id == 0L
         val savedId = if (isNew) {
             noteDao.insertNote(validatedNote)
