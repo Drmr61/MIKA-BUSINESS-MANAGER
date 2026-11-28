@@ -40,13 +40,13 @@ fun LockScreen(
     var confirmPin by remember { mutableStateOf("") }
     var isConfirmStep by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var lockoutSeconds by remember { mutableStateOf(SecurityHelper.getRemainingLockoutSeconds()) }
+    var lockoutSeconds by remember { mutableStateOf(SecurityHelper.getRemainingLockoutSeconds(context)) }
 
     // Lockout countdown timer
     LaunchedEffect(lockoutSeconds) {
         if (lockoutSeconds > 0) {
             delay(1000L)
-            lockoutSeconds = SecurityHelper.getRemainingLockoutSeconds()
+            lockoutSeconds = SecurityHelper.getRemainingLockoutSeconds(context)
             if (lockoutSeconds == 0L) {
                 errorMessage = null
             }
@@ -94,7 +94,7 @@ fun LockScreen(
 
     // Auto-launch biometric on start if enabled and not locked out
     LaunchedEffect(isBiometricEnabled) {
-        if (!isSetupMode && isBiometricEnabled && !SecurityHelper.isLockedOut()) {
+        if (!isSetupMode && isBiometricEnabled && !SecurityHelper.isLockedOut(context)) {
             launchBiometric()
         }
     }
@@ -280,7 +280,7 @@ fun LockScreen(
                                                     if (newPin.length >= 6 || err?.contains("مسدود") == true) {
                                                         errorMessage = err ?: "رمز عبور اشتباه است."
                                                         enteredPin = ""
-                                                        lockoutSeconds = SecurityHelper.getRemainingLockoutSeconds()
+                                                        lockoutSeconds = SecurityHelper.getRemainingLockoutSeconds(context)
                                                     }
                                                 }
                                             }
