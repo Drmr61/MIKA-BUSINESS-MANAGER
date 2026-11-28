@@ -4648,6 +4648,104 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_sales_invoice_amounts_must_match_lines_and_tax_before_stock_or_balance_changes() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری کنترل جمع فروش", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای کنترل جمع فروش", purchasePrice = 40L, currentStock = 5.0)
+        )
+        val before = db.productDao().getProductByIdDirect(productId)!!
+        val customerBefore = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val movementCount = db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "SALE-SUBTOTAL-MISMATCH-01",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 101L,
+                        finalTotal = 101L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع فروش",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("SALE-SUBTOTAL-MISMATCH-01"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "SALE-LINE-DISCOUNT-MISMATCH-02",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع فروش",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            discount = 120L,
+                            totalPrice = 0L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("SALE-LINE-DISCOUNT-MISMATCH-02"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "SALE-FINAL-TAX-MISMATCH-03",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 100L,
+                        discountAmount = 10L,
+                        taxAmount = 5L,
+                        finalTotal = 94L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع فروش",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("SALE-FINAL-TAX-MISMATCH-03"))
+
+        assertEquals(before, db.productDao().getProductByIdDirect(productId))
+        assertEquals(customerBefore, db.customerDao().getCustomerByIdDirect(customerId))
+        assertEquals(
+            movementCount,
+            db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        )
+    }
+
+    @Test
     fun test_purchase_invoice_totals_must_match_line_amounts_before_stock_changes() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای کنترل جمع خرید", purchasePrice = 100L, currentStock = 3.0)
