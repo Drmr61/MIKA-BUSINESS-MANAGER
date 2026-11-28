@@ -33,6 +33,7 @@ import com.example.util.PersianDateHelper
 @Composable
 fun ProductsScreen(viewModel: BusinessViewModel) {
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
 
@@ -210,9 +211,15 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
 
     // Add / Edit Product Dialog
     if (editingProduct != null) {
+        val product = editingProduct!!
+        val hasWeightedCostHistory = stockMovements.any {
+            it.productId == product.id &&
+                (it.previousPurchaseUnitCost != null || it.newPurchaseUnitCost != null)
+        }
         ProductEditDialog(
-            initialProduct = editingProduct!!,
+            initialProduct = product,
             currency = currency,
+            purchasePriceEditable = product.id == 0L || !hasWeightedCostHistory,
             onDismiss = { viewModel.closeProductDialog() },
             onSave = { updated -> viewModel.saveProduct(updated) }
         )
@@ -393,6 +400,7 @@ fun ProductItemCard(
 fun ProductEditDialog(
     initialProduct: Product,
     currency: String,
+    purchasePriceEditable: Boolean,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit
 ) {
@@ -481,12 +489,29 @@ fun ProductEditDialog(
                         )
                         OutlinedTextField(
                             value = purchasePrice,
-                            onValueChange = { if (initialProduct.id == 0L) purchasePrice = CurrencyFormatter.formatInput(it) },
-                            readOnly = initialProduct.id != 0L,
-                            label = { Text(if (initialProduct.id == 0L) "بهای اولیه خرید ($currency)" else "میانگین موزون بهای خرید ($currency)") },
+                            onValueChange = { if (purchasePriceEditable) purchasePrice = CurrencyFormatter.formatInput(it) },
+                            readOnly = !purchasePriceEditable,
+                            label = {
+                                Text(
+                                    when {
+                                        initialProduct.id == 0L -> "بهای اولیه خرید ($currency)"
+                                        purchasePriceEditable -> "بهای مبنای موجودی افتتاحیه ($currency)"
+                                        else -> "میانگین موزون بهای خرید ($currency)"
+                                    }
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
+                        )
+                    }
+                }
+                if (initialProduct.id > 0L && purchasePriceEditable && !initialProduct.isService) {
+                    item {
+                        Text(
+                            "این کالا هنوز گردش جدید میانگین موزون ندارد؛ بهای مبنای موجودی افتتاحیه را فقط پیش از اولین فاکتور/گردش جدید اصلاح کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
