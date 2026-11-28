@@ -705,10 +705,29 @@ class V8IntegrationTest {
 
     @Test
     fun test_backup_export_and_restore_preserves_endorsed_cheques_notes_loans_installments_and_reads_legacy_v1_backup_13(): Unit { runBlocking {
-        // 1. Seed V8 records
+        // 1. Seed V8 records, including a note linked to both a party and an invoice.
         val loanId = repository.saveLoan(Loan(loanName = "وام تجهیز", bankName = "سپه", totalAmount = 200_000_000L))
         repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = "۱۴۰۵/۱۰/۰۱", amount = 20_000_000L, isPaid = true))
-        repository.saveNote(Note(title = "پیگیری چک", content = "تماس با مشتری", dateShamsi = "۱۴۰۵/۰۹/۰۱", dueDateShamsi = "۱۴۰۵/۰۹/۰۵", isPrivateReminder = true))
+        val linkedPartyId = repository.saveCustomer(Customer(name = "طرف حساب یادداشت پشتیبان", type = "مشتری"))
+        val linkedInvoiceId = db.invoiceDao().insertInvoice(
+            Invoice(
+                invoiceNumber = "BACKUP-NOTE-LINK-13",
+                type = "فروش",
+                dateShamsi = "1405/09/01",
+                customerName = "طرف حساب فاکتور"
+            )
+        )
+        repository.saveNote(
+            Note(
+                title = "پیگیری چک",
+                content = "تماس با مشتری",
+                dateShamsi = "۱۴۰۵/۰۹/۰۱",
+                dueDateShamsi = "۱۴۰۵/۰۹/۰۵",
+                isPrivateReminder = true,
+                customerId = linkedPartyId,
+                invoiceId = linkedInvoiceId
+            )
+        )
         val chId = repository.saveCheque(Cheque(chequeNumber = "900111", amount = 10_000_000L, bankName = "صادرات", dueDateShamsi = "۱۴۰۵/۱۰/۰۱"))
         repository.transferReceivableCheque(chId, "آقای تهرانی", "۱۴۰۵/۰۹/۰۲", "خرج چک")
         repository.recordAudit("تست", "چک", chId, "گزارش تست", "۱۴۰۵/۰۹/۰۲")
@@ -724,7 +743,12 @@ class V8IntegrationTest {
         assertEquals(1, restoredDb.loanDao().getAllInstallmentsDirect().size)
         assertTrue(restoredDb.loanDao().getAllInstallmentsDirect().first().isPaid)
         assertEquals(1, restoredDb.noteDao().getAllNotesDirect().size)
-        assertTrue(restoredDb.noteDao().getAllNotesDirect().first().isPrivateReminder)
+        val restoredNote = restoredDb.noteDao().getAllNotesDirect().single()
+        assertTrue(restoredNote.isPrivateReminder)
+        assertEquals(linkedPartyId, restoredNote.customerId)
+        assertEquals(linkedInvoiceId, restoredNote.invoiceId)
+        assertNotNull(restoredDb.customerDao().getCustomerByIdDirect(linkedPartyId))
+        assertNotNull(restoredDb.invoiceDao().getInvoiceByIdDirect(linkedInvoiceId))
         val restoredCheque = restoredDb.chequeDao().getAllChequesDirect().first()
         assertEquals(ChequeStatus.TRANSFERRED, restoredCheque.status)
         assertEquals("آقای تهرانی", restoredCheque.transferredToName)
@@ -6784,6 +6808,151 @@ class V8IntegrationTest {
         assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(900L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
         assertEquals(transactionCountBefore, repository.allTransactions.first().size)
+    }
+
+    @Test
+    fun test_notes_allow_optional_customer_invoice_links_and_protect_linked_records(): Unit = runBlocking {
+        val partyId = repository.saveCustomer(
+            Customer(name = "طرف حساب فقط برای یادداشت", type = "مشتری")
+        )
+        val invoiceId = db.invoiceDao().insertInvoice(
+            Invoice(
+                invoiceNumber = "NOTE-LINK-DELETE-GUARD",
+                type = "فروش",
+                dateShamsi = "1405/09/05"
+            )
+        )
+        val noteId = repository.saveNote(
+            Note(
+                title = "یادداشت پیوندخورده",
+                content = "مراجعه و پیگیری",
+                dateShamsi = "1405/09/05",
+                customerId = partyId,
+                invoiceId = invoiceId
+            )
+        )
+
+        val saved = db.noteDao().getNoteByIdDirect(noteId)!!
+        assertEquals(partyId, saved.customerId)
+        assertEquals(invoiceId, saved.invoiceId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.deleteCustomer(db.customerDao().getCustomerByIdDirect(partyId)!!)
+            }
+        }
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            runBlocking {
+                db.invoiceDao().deleteInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
+            }
+        }
+
+        assertNotNull(db.customerDao().getCustomerByIdDirect(partyId))
+        assertNotNull(db.invoiceDao().getInvoiceByIdDirect(invoiceId))
+        assertNotNull(db.noteDao().getNoteByIdDirect(noteId))
+    }
+
+    @Test
+    fun test_notes_reject_missing_customer_or_invoice_references_atomically(): Unit = runBlocking {
+        val invalidCustomer = Note(
+            title = "یادداشت با طرف حساب ناموجود",
+            content = "",
+            dateShamsi = "1405/09/05",
+            customerId = Long.MAX_VALUE
+        )
+        val invalidInvoice = Note(
+            title = "یادداشت با فاکتور ناموجود",
+            content = "",
+            dateShamsi = "1405/09/05",
+            invoiceId = Long.MAX_VALUE
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveNote(invalidCustomer) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveNote(invalidInvoice) }
+        }
+        assertTrue(db.noteDao().getAllNotesDirect().isEmpty())
+
+        val independentId = repository.saveNote(
+            Note(title = "یادداشت مستقل", content = "", dateShamsi = "1405/09/05")
+        )
+        val independent = db.noteDao().getNoteByIdDirect(independentId)!!
+        assertNull(independent.customerId)
+        assertNull(independent.invoiceId)
+    }
+
+    @Test
+    fun test_room_migration_13_to_14_adds_note_links_without_losing_existing_notes(): Unit {
+        val dbName = "notes_migration_13_14.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE customers (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL("CREATE TABLE invoices (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)")
+                        db.execSQL(
+                            """
+                            CREATE TABLE notes (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                title TEXT NOT NULL,
+                                content TEXT NOT NULL,
+                                dateShamsi TEXT NOT NULL,
+                                dueDateShamsi TEXT NOT NULL,
+                                timestamp INTEGER NOT NULL,
+                                isDone INTEGER NOT NULL,
+                                priority TEXT NOT NULL,
+                                isPinned INTEGER NOT NULL,
+                                isPrivateReminder INTEGER NOT NULL DEFAULT 0
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            "INSERT INTO notes (id, title, content, dateShamsi, dueDateShamsi, timestamp, isDone, priority, isPinned, isPrivateReminder) VALUES (7, 'یادداشت قدیمی', 'متن حفظ‌شده', '1405/09/05', '', 1234, 0, 'مهم', 1, 1)"
+                        )
+                        db.execSQL("INSERT INTO customers (id) VALUES (10)")
+                        db.execSQL("INSERT INTO invoices (id) VALUES (20)")
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        val sqliteDb = helper.writableDatabase
+        AppDatabase.MIGRATION_13_14.migrate(sqliteDb)
+
+        val columnNames = mutableSetOf<String>()
+        sqliteDb.query("PRAGMA table_info(notes)").use { cursor ->
+            val nameIndex = cursor.getColumnIndex("name")
+            while (cursor.moveToNext()) columnNames.add(cursor.getString(nameIndex))
+        }
+        assertTrue(columnNames.containsAll(listOf("customerId", "invoiceId", "isPrivateReminder")))
+
+        sqliteDb.query("SELECT title, content, isPrivateReminder, customerId, invoiceId FROM notes WHERE id = 7").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("یادداشت قدیمی", cursor.getString(0))
+            assertEquals("متن حفظ‌شده", cursor.getString(1))
+            assertEquals(1, cursor.getInt(2))
+            assertTrue(cursor.isNull(3))
+            assertTrue(cursor.isNull(4))
+        }
+
+        sqliteDb.execSQL("PRAGMA foreign_keys = ON")
+        sqliteDb.execSQL(
+            "INSERT INTO notes (title, content, dateShamsi, dueDateShamsi, timestamp, isDone, priority, isPinned, isPrivateReminder, customerId, invoiceId) VALUES ('یادداشت جدید', '', '1405/09/05', '', 1235, 0, 'عادی', 0, 0, 10, 20)"
+        )
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            sqliteDb.execSQL("DELETE FROM customers WHERE id = 10")
+        }
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            sqliteDb.execSQL("DELETE FROM invoices WHERE id = 20")
+        }
+
+        helper.close()
+        context.deleteDatabase(dbName)
     }
 
 }
