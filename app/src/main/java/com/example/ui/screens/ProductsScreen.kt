@@ -34,6 +34,7 @@ import com.example.util.PersianDateHelper
 fun ProductsScreen(viewModel: BusinessViewModel) {
     val products by viewModel.products.collectAsStateWithLifecycle()
     val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
+    val stockMovementsLoaded by viewModel.stockMovementsLoaded.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
 
@@ -219,7 +220,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
         ProductEditDialog(
             initialProduct = product,
             currency = currency,
-            purchasePriceEditable = product.id == 0L || !hasWeightedCostHistory,
+            purchasePriceEditable = product.id == 0L || (stockMovementsLoaded && !hasWeightedCostHistory),
             onDismiss = { viewModel.closeProductDialog() },
             onSave = { updated -> viewModel.saveProduct(updated) }
         )
