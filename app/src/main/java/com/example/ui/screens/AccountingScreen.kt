@@ -2084,7 +2084,7 @@ fun RecordTransactionDialog(
                 }
                 if (type == "دریافت_از_مشتری") {
                     Text(
-                        "برای دریافت با چک، باید خود چک در بخش چک‌های دریافتی ثبت و به گردش آن متصل شود.",
+                        "ثبت دریافت با چک در این فرم هنوز فعال نیست؛ این روش پس از اتصال کامل به گردش واقعی چک اضافه می‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
