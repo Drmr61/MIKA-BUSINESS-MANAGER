@@ -356,6 +356,8 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        validateInvoiceLineTotals(normalizedInvoice, items)
+
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
         // customer-balance, cheque, or ledger effects are changed.
@@ -674,6 +676,53 @@ class BusinessRepository(private val database: AppDatabase) {
             ) return false
             true
         }.all { it }
+    }
+
+    /**
+     * All item-bearing invoices use one amount contract:
+     * each line's net total equals quantity × unit price minus line discount;
+     * subtotal is the sum of those net lines; invoice discount and tax then
+     * produce finalTotal. Empty-item documents are intentionally exempt because
+     * receipt-only/payment-only records are supported by the product.
+     */
+    private fun validateInvoiceLineTotals(invoice: Invoice, items: List<InvoiceItem>) {
+        if (items.isEmpty()) return
+        require(invoice.subtotal >= 0L && invoice.discountAmount >= 0L && invoice.taxAmount >= 0L) {
+            "جمع، تخفیف و مالیات فاکتور نمی‌توانند منفی باشند."
+        }
+        require(invoice.discountAmount <= invoice.subtotal) {
+            "تخفیف کل فاکتور نمی‌تواند از جمع ردیف‌ها بیشتر باشد."
+        }
+
+        var computedSubtotal = 0L
+        items.forEach { item ->
+            require(item.quantity.isFinite() && item.quantity > 0.0 && item.unitPrice >= 0L) {
+                "تعداد و قیمت واحد ردیف فاکتور معتبر نیست."
+            }
+            val grossLineAmount = item.quantity * item.unitPrice.toDouble()
+            require(grossLineAmount.isFinite() && grossLineAmount <= Long.MAX_VALUE.toDouble()) {
+                "مبلغ ناخالص ردیف فاکتور از محدوده عددی معتبر خارج است."
+            }
+            val grossLineTotal = grossLineAmount.toLong()
+            require(item.discount >= 0L && item.discount <= grossLineTotal) {
+                "تخفیف ردیف نمی‌تواند منفی یا بیشتر از مبلغ ناخالص همان ردیف باشد."
+            }
+            val expectedLineTotal = grossLineTotal - item.discount
+            require(item.totalPrice == expectedLineTotal) {
+                "مبلغ خالص ردیف با تعداد، قیمت واحد و تخفیف ردیف همخوانی ندارد."
+            }
+            computedSubtotal = Math.addExact(computedSubtotal, item.totalPrice)
+        }
+        require(invoice.subtotal == computedSubtotal) {
+            "جمع فاکتور با مجموع مبلغ خالص ردیف‌های آن برابر نیست."
+        }
+        val expectedFinalTotal = Math.addExact(
+            invoice.subtotal - invoice.discountAmount,
+            invoice.taxAmount
+        )
+        require(invoice.finalTotal == expectedFinalTotal) {
+            "مبلغ نهایی فاکتور با جمع پس از تخفیف و مالیات همخوانی ندارد."
+        }
     }
 
     /**
