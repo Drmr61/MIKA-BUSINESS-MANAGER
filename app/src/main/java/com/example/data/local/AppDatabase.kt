@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -527,6 +527,47 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS notes_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        dateShamsi TEXT NOT NULL,
+                        dueDateShamsi TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        isDone INTEGER NOT NULL,
+                        priority TEXT NOT NULL,
+                        isPinned INTEGER NOT NULL,
+                        isPrivateReminder INTEGER NOT NULL DEFAULT 0,
+                        customerId INTEGER,
+                        invoiceId INTEGER,
+                        FOREIGN KEY(customerId) REFERENCES customers(id) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(invoiceId) REFERENCES invoices(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO notes_new (
+                        id, title, content, dateShamsi, dueDateShamsi,
+                        timestamp, isDone, priority, isPinned, isPrivateReminder
+                    )
+                    SELECT
+                        id, title, content, dateShamsi, dueDateShamsi,
+                        timestamp, isDone, priority, isPinned, isPrivateReminder
+                    FROM notes
+                """.trimIndent())
+                db.execSQL("DROP TABLE notes")
+                db.execSQL("ALTER TABLE notes_new RENAME TO notes")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isPinned ON notes (isPinned)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isDone ON notes (isDone)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_dueDateShamsi ON notes (dueDateShamsi)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_customerId ON notes (customerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_invoiceId ON notes (invoiceId)")
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -605,7 +646,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .addCallback(DatabaseCallback())
                     .build()
