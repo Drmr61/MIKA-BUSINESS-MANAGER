@@ -541,22 +541,35 @@ fun ProductEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    val parsedPurchasePrice = CurrencyFormatter.parseLongInput(purchasePrice) ?: 0L
-                    val parsedSalePrice = CurrencyFormatter.parseLongInput(salePrice) ?: 0L
+                    val parsedPurchasePrice = if (purchasePrice.isBlank()) {
+                        0L
+                    } else {
+                        CurrencyFormatter.parseLongInput(purchasePrice)
+                    }
+                    val parsedSalePrice = if (salePrice.isBlank()) {
+                        0L
+                    } else {
+                        CurrencyFormatter.parseLongInput(salePrice)
+                    }
                     val parsedMinStock = if (isService) {
                         initialProduct.minStockAlert.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    } else if (minStock.isBlank()) {
+                        5.0
                     } else {
                         CurrencyFormatter.parseDoubleInput(minStock) ?: Double.NaN
                     }
                     val parsedInitialStock = if (initialProduct.id == 0L && !isService) {
-                        CurrencyFormatter.parseDoubleInput(currentStock) ?: Double.NaN
+                        if (currentStock.isBlank()) 0.0
+                        else CurrencyFormatter.parseDoubleInput(currentStock) ?: Double.NaN
                     } else {
                         initialProduct.currentStock
                     }
                     validationError = when {
                         name.isBlank() -> "نام کالا یا خدمت الزامی است."
-                        parsedPurchasePrice < 0L -> "قیمت خرید نمی‌تواند منفی باشد."
-                        parsedSalePrice < 0L -> "قیمت فروش نمی‌تواند منفی باشد."
+                        parsedPurchasePrice == null || parsedPurchasePrice < 0L ->
+                            "قیمت خرید باید عددی معتبر و صفر یا بیشتر باشد."
+                        parsedSalePrice == null || parsedSalePrice < 0L ->
+                            "قیمت فروش باید عددی معتبر و صفر یا بیشتر باشد."
                         !parsedMinStock.isFinite() || parsedMinStock < 0.0 ->
                             "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
                         !parsedInitialStock.isFinite() ->
