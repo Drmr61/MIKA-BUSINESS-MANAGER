@@ -186,6 +186,8 @@ object BackupHelper {
             obj.put("previousStock", sm.previousStock)
             obj.put("newStock", sm.newStock)
             obj.put("unitPrice", sm.unitPrice)
+            sm.previousPurchaseUnitCost?.let { obj.put("previousPurchaseUnitCost", it) }
+            sm.newPurchaseUnitCost?.let { obj.put("newPurchaseUnitCost", it) }
             obj.put("referenceInvoiceNumber", sm.referenceInvoiceNumber)
             obj.put("reason", sm.reason)
             obj.put("timestamp", sm.timestamp)
@@ -1042,6 +1044,12 @@ object BackupHelper {
                                 previousStock = obj.optDouble("previousStock", 0.0),
                                 newStock = obj.optDouble("newStock", 0.0),
                                 unitPrice = obj.optLong("unitPrice", 0L),
+                                previousPurchaseUnitCost = if (
+                                    obj.has("previousPurchaseUnitCost") && !obj.isNull("previousPurchaseUnitCost")
+                                ) obj.optLong("previousPurchaseUnitCost") else null,
+                                newPurchaseUnitCost = if (
+                                    obj.has("newPurchaseUnitCost") && !obj.isNull("newPurchaseUnitCost")
+                                ) obj.optLong("newPurchaseUnitCost") else null,
                                 referenceInvoiceNumber = obj.optString("referenceInvoiceNumber"),
                                 reason = obj.optString("reason"),
                                 timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
