@@ -4763,6 +4763,72 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_finalized_sale_metadata_edit_after_later_stock_movements_does_not_replay_inventory() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای ویرایش غیرانباری", purchasePrice = 100L, currentStock = 5.0)
+        )
+        val firstSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SAFE-METADATA-EDIT-SALE-01",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای ویرایش غیرانباری",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SAFE-METADATA-EDIT-SALE-02",
+                type = "فروش",
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای ویرایش غیرانباری",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val stockBeforeEdit = db.productDao().getProductByIdDirect(productId)!!
+        val movementCountBeforeEdit = db.stockDao().getAllMovementsDirect()
+            .count { it.productId == productId }
+        val originalSale = repository.getInvoiceWithItemsDirect(firstSaleId)!!
+
+        repository.saveInvoiceWithItems(
+            originalSale.invoice.copy(notes = "توضیحات تکمیل‌شده پس از ثبت"),
+            originalSale.items,
+            originalSale.payments
+        )
+
+        val stockAfterEdit = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(2.0, stockBeforeEdit.currentStock, 0.001)
+        assertEquals(stockBeforeEdit.currentStock, stockAfterEdit.currentStock, 0.001)
+        assertEquals(stockBeforeEdit.purchasePrice, stockAfterEdit.purchasePrice)
+        assertEquals(
+            movementCountBeforeEdit,
+            db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        )
+        assertEquals(
+            "توضیحات تکمیل‌شده پس از ثبت",
+            repository.getInvoiceWithItemsDirect(firstSaleId)!!.invoice.notes
+        )
+    }
+
+    @Test
     fun test_editing_purchase_after_a_later_stock_movement_is_rejected_atomically() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای وابسته به گردش بعدی", purchasePrice = 100L, currentStock = 10.0)
