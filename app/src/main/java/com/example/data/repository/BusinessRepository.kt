@@ -1816,13 +1816,13 @@ class BusinessRepository(private val database: AppDatabase) {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
 
         val customerForReceipt = if (transaction.type == "دریافت_از_مشتری") {
-            requireNotNull(transaction.customerId) {
+            val customerId = requireNotNull(transaction.customerId) {
                 "برای ثبت دریافت از مشتری، انتخاب مشتری الزامی است."
             }
             requireNotNull(transaction.bankAccountId) {
                 "برای ثبت دریافت از مشتری، انتخاب حساب صندوق یا بانک الزامی است."
             }
-            val customer = customerDao.getCustomerByIdDirect(transaction.customerId)
+            val customer = customerDao.getCustomerByIdDirect(customerId)
                 ?: throw IllegalArgumentException("مشتری انتخاب‌شده یافت نشد.")
             require(customer.type == "مشتری" || customer.type == "هر دو") {
                 "طرف حساب انتخاب‌شده، مشتری نیست."
