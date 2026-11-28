@@ -294,7 +294,11 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val accounts = repository.allAccounts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val activeAccounts = repository.activeAccounts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val settings = repository.businessSettings.stateIn(viewModelScope, SharingStarted.Lazily, BusinessSettings())
-    val stockMovements = repository.allStockMovements.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    private val _stockMovementsLoaded = MutableStateFlow(false)
+    val stockMovementsLoaded = _stockMovementsLoaded.asStateFlow()
+    val stockMovements = repository.allStockMovements
+        .onEach { _stockMovementsLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val cheques = repository.allCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val receivableCheques = repository.receivableCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val payableCheques = repository.payableCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
