@@ -2984,12 +2984,16 @@ class V8IntegrationTest {
         assertEquals(productId, adjustmentLog.entityId)
         assertTrue(adjustmentLog.description.contains("مصرف آزمایشی"))
 
-        repository.recordManualStockAdjustment(
-            productId = Long.MAX_VALUE,
-            quantityDelta = 5.0,
-            type = "ورود_دستی",
-            reason = "کالای ناموجود"
-        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = Long.MAX_VALUE,
+                    quantityDelta = 5.0,
+                    type = "ورود_دستی",
+                    reason = "کالای ناموجود"
+                )
+            }
+        }
         assertEquals(
             "عملیات نامعتبر نباید سابقه ایجاد کند",
             auditCountAfterProductCreation + 1,
@@ -6580,6 +6584,120 @@ class V8IntegrationTest {
         assertEquals(listOf(11L, 12L), history.map { it.id })
         assertEquals(listOf("دریافت_از_مشتری", "برگشت_وصول_چک"), history.map { it.type })
         assertEquals(2, history.size)
+    }
+ 
+    @Test
+    fun test_product_validation_rejects_negative_prices_and_alert_threshold_but_allows_negative_stock(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای دارای کسری مجاز",
+                purchasePrice = 0L,
+                salePrice = 0L,
+                currentStock = -2.5,
+                minStockAlert = 0.0
+            )
+        )
+        val saved = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(-2.5, saved.currentStock, 0.001)
+
+        val movementCount = db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        val invalidProducts = listOf(
+            saved.copy(purchasePrice = -1L),
+            saved.copy(salePrice = -1L),
+            saved.copy(minStockAlert = -1.0),
+            saved.copy(minStockAlert = Double.NaN),
+            saved.copy(minStockAlert = Double.POSITIVE_INFINITY)
+        )
+        invalidProducts.forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { repository.saveProduct(invalid) }
+            }
+        }
+
+        assertEquals(saved, db.productDao().getProductByIdDirect(productId))
+        assertEquals(
+            movementCount,
+            db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        )
+    }
+
+    @Test
+    fun test_manual_stock_adjustment_enforces_direction_product_and_service_rules(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای عملیات دستی", currentStock = 4.0)
+        )
+        val serviceId = repository.saveProduct(
+            Product(name = "خدمت بدون انبار", isService = true)
+        )
+        val initialMovementCount = db.stockDao().getAllMovementsDirect().size
+        val initialAuditCount = db.auditLogDao().getAllDirect().size
+
+        val invalidOperations = listOf(
+            "ورود_دستی" to -1.0,
+            "خروج_دستی" to 1.0,
+            "ضایعات" to 1.0
+        )
+        invalidOperations.forEach { (type, delta) ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordManualStockAdjustment(
+                        productId = productId,
+                        quantityDelta = delta,
+                        type = type,
+                        reason = "جهت نامعتبر"
+                    )
+                }
+            }
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = Long.MAX_VALUE,
+                    quantityDelta = 1.0,
+                    type = "ورود_دستی",
+                    reason = "کالای ناموجود"
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = serviceId,
+                    quantityDelta = 1.0,
+                    type = "ورود_دستی",
+                    reason = "خدمت"
+                )
+            }
+        }
+
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0.0, db.productDao().getProductByIdDirect(serviceId)!!.currentStock, 0.001)
+        assertEquals(initialMovementCount, db.stockDao().getAllMovementsDirect().size)
+        assertEquals(initialAuditCount, db.auditLogDao().getAllDirect().size)
+
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = 2.0,
+            type = "ورود_دستی",
+            reason = "ورود معتبر"
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = -1.0,
+            type = "ضایعات",
+            reason = "ضایعات معتبر"
+        )
+
+        val updated = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(5.0, updated.currentStock, 0.001)
+        val newMovements = db.stockDao().getAllMovementsDirect()
+            .filter { it.productId == productId }
+            .takeLast(2)
+        assertEquals("ورود_دستی", newMovements[0].type)
+        assertEquals(2.0, newMovements[0].quantity, 0.001)
+        assertEquals("ضایعات", newMovements[1].type)
+        assertEquals(-1.0, newMovements[1].quantity, 0.001)
     }
 
 }
