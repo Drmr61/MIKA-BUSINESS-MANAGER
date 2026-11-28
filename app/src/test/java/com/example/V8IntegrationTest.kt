@@ -6700,4 +6700,83 @@ class V8IntegrationTest {
         assertEquals(-1.0, newMovements[1].quantity, 0.001)
     }
 
+    @Test
+    fun test_direct_customer_receipt_updates_customer_and_bank_once_with_authoritative_name(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری دریافت مستقیم", type = "مشتری", currentBalance = 800L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "صندوق دریافت مستقیم", type = "صندوق", currentBalance = 1_000L)
+        )
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 250L,
+                customerId = customerId,
+                customerName = "نام اشتباه ارسالی از رابط",
+                bankAccountId = accountId,
+                bankAccountName = "صندوق دریافت مستقیم",
+                paymentMethod = PaymentMethod.CASH,
+                description = "دریافت مستقیم بابت بدهی مشتری"
+            )
+        )
+
+        assertEquals(550L, repository.getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_250L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        val customerTransactions = repository.getTransactionsForCustomer(customerId).first()
+        assertEquals(1, customerTransactions.size)
+        assertEquals("مشتری دریافت مستقیم", customerTransactions.single().customerName)
+        assertEquals(250L, customerTransactions.single().amount)
+    }
+
+    @Test
+    fun test_direct_customer_receipt_rejects_missing_invalid_or_noncustomer_party_and_missing_account(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری معتبر", type = "مشتری", currentBalance = 500L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده نامعتبر برای دریافت مشتری", type = "تأمین‌کننده", currentBalance = -700L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب دریافت", type = "بانک", currentBalance = 900L)
+        )
+        val transactionCountBefore = repository.allTransactions.first().size
+
+        val invalidTransactions = listOf(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                bankAccountId = accountId
+            ),
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                customerId = Long.MAX_VALUE,
+                bankAccountId = accountId
+            ),
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                customerId = supplierId,
+                bankAccountId = accountId
+            ),
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100L,
+                customerId = customerId
+            )
+        )
+        invalidTransactions.forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { repository.recordTransaction(invalid) }
+            }
+        }
+
+        assertEquals(500L, repository.getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(-700L, repository.getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(900L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(transactionCountBefore, repository.allTransactions.first().size)
+    }
+
 }
