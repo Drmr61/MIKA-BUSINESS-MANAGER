@@ -424,9 +424,8 @@ object BackupHelper {
             }
         }
 
-        // Validate child-to-parent links before opening the restore transaction.
-        // This turns malformed/incomplete backups into a clear refusal instead of a
-        // late SQLite foreign-key failure after several tables have been processed.
+        // Validate child-to-parent links before any restore writes. These checks
+        // run inside the same transaction that reads the device snapshot and applies inserts.
         fun validateParentReferences(
             childKey: String,
             parentKey: String,
@@ -744,12 +743,16 @@ object BackupHelper {
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
-            val currentData = repository.getAllDataForBackup()
-            rejectIdentityConflicts(root, currentData)
 
             // Restore is append-only for existing records: an older backup must never
             // replace current balances, stock, cheque status, invoice settlements or history.
             repository.runInTransaction {
+                // Read the latest device state and validate identities/relationships
+                // inside this write transaction, so concurrent writes cannot invalidate
+                // the preflight checks before restore inserts are applied.
+                val currentData = repository.getAllDataForBackupSnapshot()
+                rejectIdentityConflicts(root, currentData)
+
                 fun <T> onlyNewRecords(items: List<T>, existing: List<T>, idOf: (T) -> Long): List<T> {
                     val existingIds = existing.mapTo(HashSet(), idOf)
                     return items.filter { idOf(it) <= 0L || idOf(it) !in existingIds }
