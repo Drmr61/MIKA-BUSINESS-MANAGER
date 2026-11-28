@@ -249,6 +249,33 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    suspend fun updateBusinessProfileSettings(settings: BusinessSettings) = database.withTransaction {
+        // Only ordinary business preferences are editable through the general Save button.
+        // Lock state, biometric state, password hashes and legacy PIN data always come
+        // from the latest persisted row and must use their dedicated authenticated paths.
+        val current = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
+        val updated = current.copy(
+            businessName = settings.businessName,
+            ownerName = settings.ownerName,
+            phoneNumber = settings.phoneNumber,
+            mobileNumber = settings.mobileNumber,
+            address = settings.address,
+            nationalId = settings.nationalId,
+            taxPercent = settings.taxPercent,
+            currency = settings.currency,
+            preventNegativeStock = settings.preventNegativeStock,
+            lockTimeoutMinutes = settings.lockTimeoutMinutes,
+            invoiceFooterNote = settings.invoiceFooterNote
+        )
+        accountAndSettingsDao.insertOrUpdateSettings(updated)
+        insertAuditInCurrentTransaction(
+            action = "ویرایش تنظیمات",
+            entityType = "تنظیمات",
+            entityId = updated.id.toLong(),
+            description = "تنظیمات عمومی کسب‌وکار تغییر کرد"
+        )
+    }
+
     suspend fun getSettingsDirect(): BusinessSettings {
         return accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
     }
