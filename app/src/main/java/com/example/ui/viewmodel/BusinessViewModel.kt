@@ -639,6 +639,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
                 _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
                 closeStockAdjustDialog()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 _statusMessage.value = error.message ?: "ثبت عملیات انبار انجام نشد."
             } finally {
