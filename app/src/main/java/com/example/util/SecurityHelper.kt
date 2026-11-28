@@ -20,11 +20,17 @@ object SecurityHelper {
     private const val SALT_LENGTH = 16
     private const val VERSION = "v1"
 
-    // In-memory lockout protection
-    private var failedAttempts = 0
-    private var lockoutUntilTimestamp = 0L
+    // Only non-secret attempt counters and timestamps are persisted here.
+    private const val STATE_PREFERENCES = "mika_security_state"
+    private const val KEY_FAILED_ATTEMPTS = "failed_attempts"
+    private const val KEY_LOCKOUT_UNTIL = "lockout_until"
+    private const val KEY_BACKGROUND_AT = "background_at"
+    private const val KEY_BACKGROUND_TIMEOUT_MINUTES = "background_timeout_minutes"
     private const val MAX_FAILED_ATTEMPTS = 5
     private const val LOCKOUT_DURATION_MS = 30_000L // 30 seconds
+
+    private fun statePreferences(context: Context) =
+        context.applicationContext.getSharedPreferences(STATE_PREFERENCES, Context.MODE_PRIVATE)
 
     /**
      * Hashes a password using PBKDF2-HMAC-SHA256 with a cryptographically secure random salt.
@@ -78,49 +84,94 @@ object SecurityHelper {
      * Checks if user is currently locked out due to multiple failed attempts.
      */
     @Synchronized
-    fun isLockedOut(): Boolean {
+    fun isLockedOut(context: Context): Boolean {
+        val prefs = statePreferences(context)
         val now = System.currentTimeMillis()
-        if (now < lockoutUntilTimestamp) {
-            return true
-        }
-        if (lockoutUntilTimestamp > 0L && now >= lockoutUntilTimestamp) {
-            // Lockout period expired
-            failedAttempts = 0
-            lockoutUntilTimestamp = 0L
+        val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
+        if (now < lockoutUntil) return true
+        if (lockoutUntil > 0L) {
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, 0)
+                .putLong(KEY_LOCKOUT_UNTIL, 0L)
+                .apply()
         }
         return false
     }
 
     @Synchronized
-    fun getRemainingLockoutSeconds(): Long {
-        val now = System.currentTimeMillis()
-        val remainingMs = lockoutUntilTimestamp - now
-        return if (remainingMs > 0) (remainingMs / 1000) + 1 else 0L
+    fun getRemainingLockoutSeconds(context: Context): Long {
+        val lockoutUntil = statePreferences(context).getLong(KEY_LOCKOUT_UNTIL, 0L)
+        val remainingMs = lockoutUntil - System.currentTimeMillis()
+        return if (remainingMs > 0L) (remainingMs / 1000L) + 1L else 0L
     }
 
     @Synchronized
-    fun recordFailedAttempt(): Long {
-        failedAttempts++
-        if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
-            lockoutUntilTimestamp = System.currentTimeMillis() + LOCKOUT_DURATION_MS
-            return LOCKOUT_DURATION_MS / 1000
+    fun recordFailedAttempt(context: Context): Long {
+        if (isLockedOut(context)) return getRemainingLockoutSeconds(context)
+        val prefs = statePreferences(context)
+        val failedAttempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
+        return if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
+            prefs.edit()
+                .putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
+                .putLong(KEY_LOCKOUT_UNTIL, System.currentTimeMillis() + LOCKOUT_DURATION_MS)
+                .apply()
+            LOCKOUT_DURATION_MS / 1000L
+        } else {
+            prefs.edit().putInt(KEY_FAILED_ATTEMPTS, failedAttempts).apply()
+            0L
         }
-        return 0L
     }
 
     @Synchronized
-    fun recordSuccessfulAttempt() {
-        failedAttempts = 0
-        lockoutUntilTimestamp = 0L
+    fun recordSuccessfulAttempt(context: Context) {
+        statePreferences(context).edit()
+            .putInt(KEY_FAILED_ATTEMPTS, 0)
+            .putLong(KEY_LOCKOUT_UNTIL, 0L)
+            .apply()
     }
 
     @Synchronized
-    fun resetLockout() {
-        recordSuccessfulAttempt()
+    fun resetLockout(context: Context) {
+        recordSuccessfulAttempt(context)
     }
 
     @Synchronized
-    fun getFailedAttempts(): Int = failedAttempts
+    fun getFailedAttempts(context: Context): Int =
+        statePreferences(context).getInt(KEY_FAILED_ATTEMPTS, 0)
+
+    @Synchronized
+    fun recordAppBackgrounded(
+        context: Context,
+        timeoutMinutes: Int,
+        backgroundAtMillis: Long = System.currentTimeMillis()
+    ) {
+        statePreferences(context).edit()
+            .putLong(KEY_BACKGROUND_AT, backgroundAtMillis)
+            .putInt(KEY_BACKGROUND_TIMEOUT_MINUTES, timeoutMinutes.coerceAtLeast(0))
+            .apply()
+    }
+
+    @Synchronized
+    fun shouldLockAfterBackground(context: Context, nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val prefs = statePreferences(context)
+        val backgroundAt = prefs.getLong(KEY_BACKGROUND_AT, 0L)
+        if (backgroundAt <= 0L) return false
+        val timeoutMinutes = prefs.getInt(KEY_BACKGROUND_TIMEOUT_MINUTES, 0).coerceAtLeast(0)
+        val elapsed = nowMillis - backgroundAt
+        prefs.edit()
+            .remove(KEY_BACKGROUND_AT)
+            .remove(KEY_BACKGROUND_TIMEOUT_MINUTES)
+            .apply()
+        return timeoutMinutes == 0 || elapsed < 0L || elapsed >= timeoutMinutes * 60_000L
+    }
+
+    @Synchronized
+    fun clearBackgroundState(context: Context) {
+        statePreferences(context).edit()
+            .remove(KEY_BACKGROUND_AT)
+            .remove(KEY_BACKGROUND_TIMEOUT_MINUTES)
+            .apply()
+    }
 
     /**
      * Checks biometric availability on the device using AndroidX BiometricManager.
