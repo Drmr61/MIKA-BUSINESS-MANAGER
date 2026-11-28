@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -528,6 +528,13 @@ abstract class AppDatabase : RoomDatabase() {
         }
 
 
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `previousPurchaseUnitCost` INTEGER")
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `newPurchaseUnitCost` INTEGER")
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -647,7 +654,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_10_11,
                         MIGRATION_11_12,
                         MIGRATION_12_13,
-                        MIGRATION_13_14
+                        MIGRATION_13_14,
+                        MIGRATION_14_15
                     )
                     .addCallback(DatabaseCallback())
                     .build()
