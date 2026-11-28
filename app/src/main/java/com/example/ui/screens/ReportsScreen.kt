@@ -140,8 +140,8 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    ReportLine(label = "مطالبات فعلی از مشتریان بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
-                    ReportLine(label = "بدهی فعلی به تأمین‌کنندگان", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
+                    ReportLine(label = "مطالبات فعلی از طرف‌حساب‌های بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                    ReportLine(label = "بدهی فعلی به طرف‌حساب‌های بستانکار", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     val netPosition = metrics.totalReceivables - metrics.totalPayables
                     ReportLine(
