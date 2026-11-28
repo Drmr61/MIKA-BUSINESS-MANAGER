@@ -805,11 +805,17 @@ class BusinessRepository(private val database: AppDatabase) {
             require(item.quantity.isFinite() && item.quantity > 0.0 && item.unitPrice >= 0L) {
                 "تعداد و قیمت واحد ردیف فاکتور معتبر نیست."
             }
-            val grossLineAmount = item.quantity * item.unitPrice.toDouble()
-            require(grossLineAmount.isFinite() && grossLineAmount <= Long.MAX_VALUE.toDouble()) {
+            val grossLineAmount = BigDecimal.valueOf(item.quantity)
+                .multiply(BigDecimal.valueOf(item.unitPrice))
+            require(
+                grossLineAmount.signum() >= 0 &&
+                    grossLineAmount.compareTo(BigDecimal.valueOf(Long.MAX_VALUE)) <= 0
+            ) {
                 "مبلغ ناخالص ردیف فاکتور از محدوده عددی معتبر خارج است."
             }
-            val grossLineTotal = grossLineAmount.toLong()
+            val grossLineTotal = grossLineAmount
+                .setScale(0, RoundingMode.DOWN)
+                .longValueExact()
             require(item.discount >= 0L && item.discount <= grossLineTotal) {
                 "تخفیف ردیف نمی‌تواند منفی یا بیشتر از مبلغ ناخالص همان ردیف باشد."
             }
