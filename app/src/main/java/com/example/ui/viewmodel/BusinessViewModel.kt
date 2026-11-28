@@ -46,31 +46,64 @@ enum class DateFilter(val title: String) {
         }
 }
 
-internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
+internal data class SafeLongAmount(
+    val value: Long,
+    val overflowed: Boolean
+)
+
+private val BIG_LONG_MIN: java.math.BigInteger = java.math.BigInteger.valueOf(Long.MIN_VALUE)
+private val BIG_LONG_MAX: java.math.BigInteger = java.math.BigInteger.valueOf(Long.MAX_VALUE)
+private val BIG_ZERO: java.math.BigInteger = java.math.BigInteger.ZERO
+
+private fun java.math.BigInteger.toSafeLongAmount(): SafeLongAmount = when {
+    this > BIG_LONG_MAX -> SafeLongAmount(Long.MAX_VALUE, true)
+    this < BIG_LONG_MIN -> SafeLongAmount(Long.MIN_VALUE, true)
+    else -> SafeLongAmount(longValueExact(), false)
+}
+
+internal fun calculateSafeLongSum(values: Iterable<Long>): SafeLongAmount {
+    val total = values.fold(BIG_ZERO) { acc, value ->
+        acc.add(java.math.BigInteger.valueOf(value))
+    }
+    return total.toSafeLongAmount()
+}
+
+private fun invoiceNetAmountBeforeTaxExact(invoice: Invoice): java.math.BigInteger {
     val hasBreakdown = invoice.subtotal != 0L ||
         invoice.discountAmount != 0L ||
         invoice.taxAmount != 0L
     return if (hasBreakdown) {
-        (invoice.subtotal - invoice.discountAmount).coerceAtLeast(0L)
+        java.math.BigInteger.valueOf(invoice.subtotal)
+            .subtract(java.math.BigInteger.valueOf(invoice.discountAmount))
+            .max(BIG_ZERO)
     } else {
-        // Older/manual records may not contain the subtotal breakdown.
-        invoice.finalTotal
+        java.math.BigInteger.valueOf(invoice.finalTotal)
     }
 }
 
-internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
-    var netSales = 0L
-    var netPurchases = 0L
+internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long =
+    invoiceNetAmountBeforeTaxExact(invoice).toSafeLongAmount().value
+
+private fun calculateNetSalesAndPurchasesExact(
+    invoices: List<Invoice>
+): Pair<java.math.BigInteger, java.math.BigInteger> {
+    var netSales = BIG_ZERO
+    var netPurchases = BIG_ZERO
     invoices.filter { it.status == "قطعی" }.forEach { invoice ->
-        val netAmount = invoiceNetAmountBeforeTax(invoice)
+        val netAmount = invoiceNetAmountBeforeTaxExact(invoice)
         when (invoice.type) {
-            "فروش" -> netSales += netAmount
-            "برگشت_فروش" -> netSales -= netAmount
-            "خرید" -> netPurchases += netAmount
-            "برگشت_خرید" -> netPurchases -= netAmount
+            "فروش" -> netSales = netSales.add(netAmount)
+            "برگشت_فروش" -> netSales = netSales.subtract(netAmount)
+            "خرید" -> netPurchases = netPurchases.add(netAmount)
+            "برگشت_خرید" -> netPurchases = netPurchases.subtract(netAmount)
         }
     }
     return netSales to netPurchases
+}
+
+internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
+    val (sales, purchases) = calculateNetSalesAndPurchasesExact(invoices)
+    return sales.toSafeLongAmount().value to purchases.toSafeLongAmount().value
 }
 
 internal data class ProductStockShortage(
@@ -102,85 +135,248 @@ internal fun calculateStockShortages(
 
 internal data class PartyBalanceTotals(
     val receivables: Long,
-    val payables: Long
+    val payables: Long,
+    val overflowed: Boolean = false
 )
 
-internal fun calculatePartyBalanceTotals(customers: List<Customer>): PartyBalanceTotals {
-    var receivables = 0L
-    var payables = 0L
+private fun calculatePartyBalanceTotalsExact(
+    customers: List<Customer>
+): Pair<java.math.BigInteger, java.math.BigInteger> {
+    var receivables = BIG_ZERO
+    var payables = BIG_ZERO
     customers.forEach { customer ->
-        if (customer.currentBalance > 0L) {
-            receivables = if (Long.MAX_VALUE - receivables < customer.currentBalance) {
-                Long.MAX_VALUE
-            } else {
-                receivables + customer.currentBalance
-            }
-        } else if (customer.currentBalance < 0L) {
-            val amount = if (customer.currentBalance == Long.MIN_VALUE) {
-                Long.MAX_VALUE
-            } else {
-                -customer.currentBalance
-            }
-            payables = if (Long.MAX_VALUE - payables < amount) Long.MAX_VALUE else payables + amount
+        val balance = java.math.BigInteger.valueOf(customer.currentBalance)
+        when {
+            customer.currentBalance > 0L -> receivables = receivables.add(balance)
+            customer.currentBalance < 0L -> payables = payables.add(balance.negate())
         }
     }
-    return PartyBalanceTotals(receivables = receivables, payables = payables)
+    return receivables to payables
+}
+
+internal fun calculatePartyBalanceTotals(customers: List<Customer>): PartyBalanceTotals {
+    val (receivables, payables) = calculatePartyBalanceTotalsExact(customers)
+    val safeReceivables = receivables.toSafeLongAmount()
+    val safePayables = payables.toSafeLongAmount()
+    return PartyBalanceTotals(
+        receivables = safeReceivables.value,
+        payables = safePayables.value,
+        overflowed = safeReceivables.overflowed || safePayables.overflowed
+    )
 }
 
 internal data class InventoryValuation(
     val positiveStockValue: Long,
     val shortfallCost: Long,
-    val negativeStockProductCount: Int
+    val negativeStockProductCount: Int,
+    val overflowed: Boolean = false
 )
 
-internal fun calculateInventoryValuation(products: List<Product>): InventoryValuation {
+private fun inventoryProductValueExact(quantity: Double, purchasePrice: Long): java.math.BigInteger {
+    if (!quantity.isFinite() || quantity <= 0.0 || purchasePrice <= 0L) return BIG_ZERO
+    return java.math.BigDecimal.valueOf(quantity)
+        .multiply(java.math.BigDecimal.valueOf(purchasePrice))
+        .setScale(0, java.math.RoundingMode.DOWN)
+        .toBigInteger()
+}
+
+private fun calculateInventoryValuationExact(
+    products: List<Product>
+): Triple<java.math.BigInteger, java.math.BigInteger, Int> {
     val stockProducts = products.filter { !it.isService }
-    val positiveStockValue = stockProducts.sumOf { product ->
-        (product.currentStock.coerceAtLeast(0.0) * product.purchasePrice.coerceAtLeast(0L))
-            .takeIf { it.isFinite() }?.toLong() ?: 0L
+    var positiveStockValue = BIG_ZERO
+    var shortfallCost = BIG_ZERO
+    var negativeStockProductCount = 0
+    stockProducts.forEach { product ->
+        when {
+            product.currentStock > 0.0 && product.currentStock.isFinite() -> {
+                positiveStockValue = positiveStockValue.add(
+                    inventoryProductValueExact(product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+                )
+            }
+            product.currentStock < 0.0 && product.currentStock.isFinite() -> {
+                negativeStockProductCount++
+                shortfallCost = shortfallCost.add(
+                    inventoryProductValueExact(-product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+                )
+            }
+        }
     }
-    val shortfallCost = stockProducts.sumOf { product ->
-        ((-product.currentStock).coerceAtLeast(0.0) * product.purchasePrice.coerceAtLeast(0L))
-            .takeIf { it.isFinite() }?.toLong() ?: 0L
-    }
-    val negativeStockProductCount = stockProducts.count { it.currentStock < 0.0 }
+    return Triple(positiveStockValue, shortfallCost, negativeStockProductCount)
+}
+
+internal fun calculateInventoryValuation(products: List<Product>): InventoryValuation {
+    val (positive, shortfall, count) = calculateInventoryValuationExact(products)
+    val safePositive = positive.toSafeLongAmount()
+    val safeShortfall = shortfall.toSafeLongAmount()
     return InventoryValuation(
-        positiveStockValue = positiveStockValue,
-        shortfallCost = shortfallCost,
-        negativeStockProductCount = negativeStockProductCount
+        positiveStockValue = safePositive.value,
+        shortfallCost = safeShortfall.value,
+        negativeStockProductCount = count,
+        overflowed = safePositive.overflowed || safeShortfall.overflowed
     )
 }
 
-internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
-    grossProfit + otherIncome - totalExpenses
+internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long {
+    val exact = java.math.BigInteger.valueOf(grossProfit)
+        .add(java.math.BigInteger.valueOf(otherIncome))
+        .subtract(java.math.BigInteger.valueOf(totalExpenses))
+    return exact.toSafeLongAmount().value
+}
+
+private fun invoiceItemCostExact(
+    item: InvoiceItem,
+    productsById: Map<Long, Product>
+): java.math.BigInteger {
+    if (!item.quantity.isFinite() || item.quantity <= 0.0) return BIG_ZERO
+    val unitCost = (
+        item.purchaseUnitCost ?: productsById[item.productId]?.purchasePrice ?: 0L
+    ).coerceAtLeast(0L)
+    if (unitCost == 0L) return BIG_ZERO
+    return java.math.BigDecimal.valueOf(item.quantity)
+        .multiply(java.math.BigDecimal.valueOf(unitCost))
+        .setScale(0, java.math.RoundingMode.DOWN)
+        .toBigInteger()
+}
+
+private fun calculateCostOfGoodsSoldExact(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>
+): java.math.BigInteger {
+    val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
+    val productsById = products.associateBy { it.id }
+    var netCost = BIG_ZERO
+    invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .forEach { invoice ->
+            val invoiceCost = (itemsByInvoice[invoice.id] ?: emptyList()).fold(BIG_ZERO) { acc, item ->
+                acc.add(invoiceItemCostExact(item, productsById))
+            }
+            netCost = if (invoice.type == "برگشت_فروش") {
+                netCost.subtract(invoiceCost)
+            } else {
+                netCost.add(invoiceCost)
+            }
+        }
+    return netCost
+}
+
+private fun calculateGrossProfitExact(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>
+): java.math.BigInteger {
+    val (netSales, _) = calculateNetSalesAndPurchasesExact(invoices)
+    val netCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products)
+    return netSales.subtract(netCostOfGoodsSold)
+}
 
 internal fun calculateGrossProfit(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>,
     products: List<Product>
-): Long {
-    val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
-    val productsById = products.associateBy { it.id }
-    return invoices.asSequence()
-        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
-        .sumOf { invoice ->
-            val costOfGoods = (itemsByInvoice[invoice.id] ?: emptyList()).sumOf { item ->
-                val unitCost = item.purchaseUnitCost
-                    ?: productsById[item.productId]?.purchasePrice
-                    ?: 0L
-                val extendedCost = item.quantity * unitCost.coerceAtLeast(0L).toDouble()
-                if (item.quantity.isFinite() && item.quantity > 0.0 && extendedCost.isFinite()) {
-                    extendedCost.toLong().coerceAtLeast(0L)
-                } else 0L
-            }
-            val invoiceGrossProfit = invoiceNetAmountBeforeTax(invoice) - costOfGoods
-            if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
+): Long = calculateGrossProfitExact(invoices, invoiceItems, products).toSafeLongAmount().value
+
+private fun sumTransactionAmountsExact(
+    transactions: List<FinancialTransaction>,
+    type: String
+): java.math.BigInteger = transactions.asSequence()
+    .filter { it.type == type }
+    .fold(BIG_ZERO) { total, tx -> total.add(java.math.BigInteger.valueOf(tx.amount)) }
+
+private data class ExactDashboardMoney(
+    val totalSales: java.math.BigInteger,
+    val totalPurchases: java.math.BigInteger,
+    val totalCostOfGoodsSold: java.math.BigInteger,
+    val grossProfit: java.math.BigInteger,
+    val totalExpenses: java.math.BigInteger,
+    val totalOtherIncome: java.math.BigInteger,
+    val netProfit: java.math.BigInteger,
+    val totalCashAndBank: java.math.BigInteger,
+    val totalReceivables: java.math.BigInteger,
+    val totalPayables: java.math.BigInteger,
+    val inventoryValue: java.math.BigInteger,
+    val inventoryShortfallCost: java.math.BigInteger,
+    val pendingChequesAmount: java.math.BigInteger,
+    val negativeStockProductCount: Int
+)
+
+private fun calculateExactDashboardMoney(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    transactions: List<FinancialTransaction>,
+    accounts: List<BankAccount>,
+    customers: List<Customer>,
+    cheques: List<Cheque>
+): ExactDashboardMoney {
+    val (totalSales, totalPurchases) = calculateNetSalesAndPurchasesExact(invoices)
+    val totalCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products)
+    val grossProfit = totalSales.subtract(totalCostOfGoodsSold)
+    val totalExpenses = sumTransactionAmountsExact(transactions, "هزینه")
+    val totalOtherIncome = sumTransactionAmountsExact(transactions, "درآمد_متفرقه")
+    val netProfit = grossProfit.add(totalOtherIncome).subtract(totalExpenses)
+    val totalCashAndBank = accounts.fold(BIG_ZERO) { total, account ->
+        total.add(java.math.BigInteger.valueOf(account.currentBalance))
+    }
+    val (totalReceivables, totalPayables) = calculatePartyBalanceTotalsExact(customers)
+    val (inventoryValue, inventoryShortfallCost, negativeStockProductCount) =
+        calculateInventoryValuationExact(products)
+    val pendingChequesAmount = cheques.asSequence()
+        .filter { it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING }
+        .fold(BIG_ZERO) { total, cheque ->
+            total.add(java.math.BigInteger.valueOf(cheque.amount))
         }
+
+    return ExactDashboardMoney(
+        totalSales = totalSales,
+        totalPurchases = totalPurchases,
+        totalCostOfGoodsSold = totalCostOfGoodsSold,
+        grossProfit = grossProfit,
+        totalExpenses = totalExpenses,
+        totalOtherIncome = totalOtherIncome,
+        netProfit = netProfit,
+        totalCashAndBank = totalCashAndBank,
+        totalReceivables = totalReceivables,
+        totalPayables = totalPayables,
+        inventoryValue = inventoryValue,
+        inventoryShortfallCost = inventoryShortfallCost,
+        pendingChequesAmount = pendingChequesAmount,
+        negativeStockProductCount = negativeStockProductCount
+    )
+}
+
+private fun ExactDashboardMoney.toDashboardMetrics(): DashboardMetrics {
+    val amounts = listOf(
+        totalSales, totalPurchases, totalCostOfGoodsSold, grossProfit,
+        totalExpenses, totalOtherIncome, netProfit, totalCashAndBank,
+        totalReceivables, totalPayables, inventoryValue, inventoryShortfallCost,
+        pendingChequesAmount
+    ).map { it.toSafeLongAmount() }
+    return DashboardMetrics(
+        totalSales = totalSales.toSafeLongAmount().value,
+        totalPurchases = totalPurchases.toSafeLongAmount().value,
+        totalCostOfGoodsSold = totalCostOfGoodsSold.toSafeLongAmount().value,
+        totalExpenses = totalExpenses.toSafeLongAmount().value,
+        totalOtherIncome = totalOtherIncome.toSafeLongAmount().value,
+        grossProfit = grossProfit.toSafeLongAmount().value,
+        netProfit = netProfit.toSafeLongAmount().value,
+        totalCashAndBank = totalCashAndBank.toSafeLongAmount().value,
+        totalReceivables = totalReceivables.toSafeLongAmount().value,
+        totalPayables = totalPayables.toSafeLongAmount().value,
+        inventoryValue = inventoryValue.toSafeLongAmount().value,
+        inventoryShortfallCost = inventoryShortfallCost.toSafeLongAmount().value,
+        negativeStockProductCount = negativeStockProductCount,
+        pendingChequesAmount = pendingChequesAmount.toSafeLongAmount().value,
+        hasFinancialOverflow = amounts.any { it.overflowed }
+    )
 }
 
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
+    val totalCostOfGoodsSold: Long = 0L,
     val totalExpenses: Long = 0L,
     val totalOtherIncome: Long = 0L,
     val grossProfit: Long = 0L,
@@ -194,7 +390,8 @@ data class DashboardMetrics(
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
-    val pendingChequesAmount: Long = 0L
+    val pendingChequesAmount: Long = 0L,
+    val hasFinancialOverflow: Boolean = false
 )
 
 class BusinessViewModel(application: Application) : AndroidViewModel(application) {
@@ -508,61 +705,28 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { filter.includes(it.timestamp, now) }
         val filteredTransactions = txList.filter { filter.includes(it.timestamp, now) }
-
-        val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
         val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
-        val totalGrossProfit = calculateGrossProfit(filteredInvoices, filteredItems, prodList)
 
-        var totalExpenses = 0L
-        var totalOtherIncome = 0L
-        for (tx in filteredTransactions) {
-            when (tx.type) {
-                "هزینه" -> totalExpenses += tx.amount
-                "درآمد_متفرقه" -> totalOtherIncome += tx.amount
-            }
-        }
-
-        val netProfit = calculateNetProfit(totalGrossProfit, totalExpenses, totalOtherIncome)
-        val totalCashAndBank = accList.sumOf { it.currentBalance }
-
-        // Net receivables/payables across all counterparties.
-        // Customer/Supplier/"Both" parties share one net balance field, so the
-        // aggregate labels must remain neutral rather than attributing every balance
-        // to only customers or only suppliers.
-        val partyBalances = calculatePartyBalanceTotals(custList)
-        val totalReceivables = partyBalances.receivables
-        val totalPayables = partyBalances.payables
-
-        val inventoryValuation = calculateInventoryValuation(prodList)
-        val inventoryValue = inventoryValuation.positiveStockValue
-
+        val exactMoney = calculateExactDashboardMoney(
+            invoices = filteredInvoices,
+            invoiceItems = filteredItems,
+            products = prodList,
+            transactions = filteredTransactions,
+            accounts = accList,
+            customers = custList,
+            cheques = chList
+        )
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
-
-        val pendingCh = chList.filter {
+        val pendingChequeCount = chList.count {
             it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
         }
-        val pendingChequeCount = pendingCh.size
-        val pendingChequesAmount = pendingCh.sumOf { it.amount }
 
-        DashboardMetrics(
-            totalSales = totalSales,
-            totalPurchases = totalPurchases,
-            totalExpenses = totalExpenses,
-            totalOtherIncome = totalOtherIncome,
-            grossProfit = totalGrossProfit,
-            netProfit = netProfit,
-            totalCashAndBank = totalCashAndBank,
-            totalReceivables = totalReceivables,
-            totalPayables = totalPayables,
-            inventoryValue = inventoryValue,
-            inventoryShortfallCost = inventoryValuation.shortfallCost,
-            negativeStockProductCount = inventoryValuation.negativeStockProductCount,
+        exactMoney.toDashboardMetrics().copy(
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
-            pendingChequeCount = pendingChequeCount,
-            pendingChequesAmount = pendingChequesAmount
+            pendingChequeCount = pendingChequeCount
         )
     }.stateIn(viewModelScope, SharingStarted.Lazily, DashboardMetrics())
 
