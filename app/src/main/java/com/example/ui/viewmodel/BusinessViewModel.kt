@@ -326,7 +326,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             if (s.passwordHash.isBlank() && s.pinCode.isNotBlank()) {
                 val newHash = SecurityHelper.hashPassword(password)
                 viewModelScope.launch {
-                    repository.updateSettings(s.copy(passwordHash = newHash, pinCode = "", isSecuritySetupCompleted = true))
+                    repository.updateSecuritySettings(passwordHash = newHash, pinCode = "", isSecuritySetupCompleted = true)
                 }
             }
             _isUnlocked.value = true
@@ -358,12 +358,12 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val hash = SecurityHelper.hashPassword(password)
         val s = settings.value ?: BusinessSettings()
         viewModelScope.launch {
-            repository.updateSettings(s.copy(
+            repository.updateSecuritySettings(
                 isSecuritySetupCompleted = true,
                 isPinLockEnabled = true,
                 passwordHash = hash,
                 pinCode = ""
-            ))
+            )
             _isSetupRequired.value = false
             _isUnlocked.value = true
         }
@@ -384,7 +384,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
         val hash = SecurityHelper.hashPassword(newPass)
         viewModelScope.launch {
-            repository.updateSettings(s.copy(passwordHash = hash, pinCode = ""))
+            repository.updateSecuritySettings(passwordHash = hash, pinCode = "")
             _statusMessage.value = "رمز عبور با موفقیت تغییر یافت."
         }
         return true to "رمز عبور با موفقیت تغییر یافت."
@@ -403,7 +403,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
-            repository.updateSettings(s.copy(isBiometricEnabled = enabled))
+            repository.updateSecuritySettings(isBiometricEnabled = enabled)
             _statusMessage.value = if (enabled) "ورود با اثر انگشت فعال شد." else "ورود با اثر انگشت غیرفعال شد."
         }
         return true to (if (enabled) "ورود با اثر انگشت فعال شد." else "ورود با اثر انگشت غیرفعال شد.")
@@ -416,7 +416,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             return false to "رمز عبور فعلی نادرست است."
         }
         viewModelScope.launch {
-            repository.updateSettings(s.copy(isPinLockEnabled = enabled))
+            repository.updateSecuritySettings(isPinLockEnabled = enabled)
             _statusMessage.value = if (enabled) "قفل برنامه فعال شد." else "قفل برنامه غیرفعال شد."
         }
         return true to (if (enabled) "قفل برنامه فعال شد." else "قفل برنامه غیرفعال شد.")
@@ -908,10 +908,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateSettings(newSettings: BusinessSettings) {
-        viewModelScope.launch {
-            repository.updateSettings(newSettings)
-            _statusMessage.value = "تنظیمات کسب‌وکار ذخیره شد."
-        }
+        // The general settings path must never update authentication credentials.
+        updateBusinessProfileSettings(newSettings)
     }
 
     // Backup & Restore
