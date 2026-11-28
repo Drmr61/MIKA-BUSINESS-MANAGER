@@ -84,9 +84,12 @@ object SecurityHelper {
      * Checks if user is currently locked out due to multiple failed attempts.
      */
     @Synchronized
-    fun isLockedOut(context: Context): Boolean {
+    fun isLockedOut(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
         val prefs = statePreferences(context)
-        val now = System.currentTimeMillis()
+        val now = nowMillis
         val lockoutUntil = prefs.getLong(KEY_LOCKOUT_UNTIL, 0L)
         if (now < lockoutUntil) return true
         if (lockoutUntil > 0L) {
@@ -99,21 +102,27 @@ object SecurityHelper {
     }
 
     @Synchronized
-    fun getRemainingLockoutSeconds(context: Context): Long {
+    fun getRemainingLockoutSeconds(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
         val lockoutUntil = statePreferences(context).getLong(KEY_LOCKOUT_UNTIL, 0L)
-        val remainingMs = lockoutUntil - System.currentTimeMillis()
-        return if (remainingMs > 0L) (remainingMs / 1000L) + 1L else 0L
+        val remainingMs = lockoutUntil - nowMillis
+        return if (remainingMs > 0L) (remainingMs + 999L) / 1000L else 0L
     }
 
     @Synchronized
-    fun recordFailedAttempt(context: Context): Long {
-        if (isLockedOut(context)) return getRemainingLockoutSeconds(context)
+    fun recordFailedAttempt(
+        context: Context,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Long {
+        if (isLockedOut(context, nowMillis)) return getRemainingLockoutSeconds(context, nowMillis)
         val prefs = statePreferences(context)
         val failedAttempts = prefs.getInt(KEY_FAILED_ATTEMPTS, 0) + 1
         return if (failedAttempts >= MAX_FAILED_ATTEMPTS) {
             prefs.edit()
                 .putInt(KEY_FAILED_ATTEMPTS, failedAttempts)
-                .putLong(KEY_LOCKOUT_UNTIL, System.currentTimeMillis() + LOCKOUT_DURATION_MS)
+                .putLong(KEY_LOCKOUT_UNTIL, nowMillis + LOCKOUT_DURATION_MS)
                 .commit()
             LOCKOUT_DURATION_MS / 1000L
         } else {
