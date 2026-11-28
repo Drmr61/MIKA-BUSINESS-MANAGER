@@ -688,7 +688,16 @@ class BusinessRepository(private val database: AppDatabase) {
     ) {
         val allMovements = stockDao.getAllMovementsDirect()
         val linkedMovements = allMovements.filter { it.referenceInvoiceNumber == invoice.invoiceNumber }
-        if (linkedMovements.isEmpty()) return
+        if (linkedMovements.isEmpty()) {
+            val candidateProductIds = (originalItems + replacementItems).map { it.productId }.toSet()
+            val laterMovementExists = allMovements.any {
+                it.productId in candidateProductIds && it.timestamp > invoice.timestamp
+            }
+            require(!laterMovementExists) {
+                "برای یکی از کالاهای جایگزین، پس از تاریخ این فاکتور گردش انبار ثبت شده است؛ ویرایش تاریخی بدون بازسازی بهای تمام‌شده مجاز نیست."
+            }
+            return
+        }
         val lastLinkedMovementId = linkedMovements.maxOf { it.id }
         val affectedProductIds = (
             originalItems.map { it.productId } +
