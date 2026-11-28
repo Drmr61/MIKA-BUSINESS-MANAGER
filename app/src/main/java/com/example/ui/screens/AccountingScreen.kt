@@ -163,6 +163,17 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 }
             }
 
+            Button(
+                onClick = { viewModel.openTransactionDialog("پرداخت_به_تأمین_کننده") },
+                colors = ButtonDefaults.buttonColors(containerColor = RoseExpense),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.fillMaxWidth().testTag("record_supplier_payment_button")
+            ) {
+                Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("پرداخت مستقیم به تأمین‌کننده", fontSize = 12.sp)
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
