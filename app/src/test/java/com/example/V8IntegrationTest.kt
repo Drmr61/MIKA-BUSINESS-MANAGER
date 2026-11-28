@@ -3270,8 +3270,17 @@ class V8IntegrationTest {
         }
         assertEquals("شکست عملیات نباید رویداد تاریخچه نیمه‌کاره بسازد", 2, db.auditLogDao().getAllDirect().size)
 
+        val auditExpenseAccountId = repository.saveAccount(
+            BankAccount(title = "حساب هزینه آزمون تاریخچه", currentBalance = 5_000L)
+        )
         repository.recordTransaction(
-            FinancialTransaction(type = "هزینه", amount = 1_250L, category = "آزمایش")
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 1_250L,
+                bankAccountId = auditExpenseAccountId,
+                paymentMethod = PaymentMethod.CASH,
+                category = "آزمایش"
+            )
         )
         val afterTransaction = db.auditLogDao().getAllDirect()
         assertEquals(3, afterTransaction.size)
@@ -6559,6 +6568,59 @@ class V8IntegrationTest {
         }
         assertEquals(-500L, db.customerDao().getCustomerByIdDirect(partyId)!!.currentBalance)
         assertEquals(800L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(beforeCount, db.transactionDao().getAllTransactionsDirect().size)
+    }
+
+    @Test
+    fun test_standalone_transactions_reject_missing_or_inactive_bank_account_without_ledger_effects() = runBlocking {
+        val partyId = repository.saveCustomer(
+            Customer(name = "مشتری برای تراکنش بدون حساب", type = "مشتری", currentBalance = 400L)
+        )
+        val beforeCount = db.transactionDao().getAllTransactionsDirect().size
+        val missingAccountTypes = listOf("هزینه", "درآمد_متفرقه")
+        missingAccountTypes.forEachIndexed { index, type ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordTransaction(
+                        FinancialTransaction(
+                            type = type,
+                            amount = 50L,
+                            paymentMethod = PaymentMethod.CASH
+                        )
+                    )
+                }
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 50L,
+                        customerId = partyId,
+                        paymentMethod = PaymentMethod.CASH
+                    )
+                )
+            }
+        }
+
+        val inactiveAccountId = repository.saveAccount(
+            BankAccount(title = "حساب غیرفعال تراکنش", currentBalance = 200L, isActive = false)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "هزینه",
+                        amount = 50L,
+                        bankAccountId = inactiveAccountId,
+                        paymentMethod = PaymentMethod.CASH
+                    )
+                )
+            }
+        }
+        assertEquals(400L, db.customerDao().getCustomerByIdDirect(partyId)!!.currentBalance)
+        assertEquals(200L, repository.getAccountByIdDirect(inactiveAccountId)!!.currentBalance)
         assertEquals(beforeCount, db.transactionDao().getAllTransactionsDirect().size)
     }
 
