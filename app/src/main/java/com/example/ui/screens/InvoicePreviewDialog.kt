@@ -24,6 +24,7 @@ import com.example.data.local.InvoiceWithItems
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.util.CurrencyFormatter
+import com.example.util.InvoicePresentation
 import com.example.util.PdfInvoiceGenerator
 import com.example.util.PersianDateHelper
 
@@ -119,7 +120,7 @@ fun InvoicePreviewDialog(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "نوع: فاکتور ${invoice.type}",
+                                            text = InvoicePresentation.documentTitle(data),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -147,7 +148,7 @@ fun InvoicePreviewDialog(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("طرف حساب: ${invoice.customerName}", fontWeight = FontWeight.Bold)
+                                    Text("${InvoicePresentation.partyLabel(invoice.type)}: ${invoice.customerName}", fontWeight = FontWeight.Bold)
                                     if (invoice.dueDateShamsi.isNotBlank()) {
                                         Text("سررسید: ${PersianDateHelper.toPersianDigits(invoice.dueDateShamsi)}", style = MaterialTheme.typography.bodySmall)
                                     }
@@ -158,7 +159,22 @@ fun InvoicePreviewDialog(
 
                     // Items list
                     item {
-                        Text("اقلام فاکتور:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            if (InvoicePresentation.isReceiptOnlySale(data)) {
+                                "رسید دریافت وجه از مشتری"
+                            } else {
+                                "اقلام فاکتور:"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        InvoicePresentation.receiptOnlyDescription(data)?.let { description ->
+                            Text(
+                                description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
 
                     itemsIndexed(items) { idx, item ->
@@ -218,13 +234,24 @@ fun InvoicePreviewDialog(
                                     }
                                 }
                                 Divider(modifier = Modifier.padding(vertical = 4.dp))
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("مبلغ قابل پرداخت:", fontWeight = FontWeight.Bold)
-                                    Text(CurrencyFormatter.formatAmount(invoice.finalTotal, currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
-                                }
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("مبلغ پرداخت شده:")
-                                    Text(CurrencyFormatter.formatAmount(invoice.paidAmount, currency), color = EmeraldSuccess)
+                                if (InvoicePresentation.isReceiptOnlySale(data)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("مبلغ دریافتی ثبت‌شده:", fontWeight = FontWeight.Bold)
+                                        Text(
+                                            CurrencyFormatter.formatAmount(invoice.paidAmount, currency),
+                                            fontWeight = FontWeight.Bold,
+                                            color = EmeraldSuccess
+                                        )
+                                    }
+                                } else {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("مبلغ قابل پرداخت:", fontWeight = FontWeight.Bold)
+                                        Text(CurrencyFormatter.formatAmount(invoice.finalTotal, currency), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("مبلغ پرداخت شده:")
+                                        Text(CurrencyFormatter.formatAmount(invoice.paidAmount, currency), color = EmeraldSuccess)
+                                    }
                                 }
                                 if (data.payments.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(4.dp))
@@ -247,10 +274,19 @@ fun InvoicePreviewDialog(
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                 }
-                                if (invoice.remainingBalance > 0) {
+                                if (invoice.remainingBalance != 0L) {
+                                    val balanceColor = if (invoice.remainingBalance > 0L) RoseExpense else EmeraldSuccess
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("مانده حساب:", fontWeight = FontWeight.Bold, color = RoseExpense)
-                                        Text(CurrencyFormatter.formatAmount(invoice.remainingBalance, currency), fontWeight = FontWeight.Bold, color = RoseExpense)
+                                        Text(
+                                            InvoicePresentation.outstandingLabel(invoice.type, invoice.remainingBalance) + ":",
+                                            fontWeight = FontWeight.Bold,
+                                            color = balanceColor
+                                        )
+                                        Text(
+                                            CurrencyFormatter.formatAmount(kotlin.math.abs(invoice.remainingBalance), currency),
+                                            fontWeight = FontWeight.Bold,
+                                            color = balanceColor
+                                        )
                                     }
                                 }
                             }
