@@ -680,13 +680,45 @@ class BusinessRepository(private val database: AppDatabase) {
      */
     private fun calculatePurchaseUnitCosts(invoice: Invoice, items: List<InvoiceItem>): List<Long> {
         if (items.isEmpty()) return emptyList()
+
+        require(invoice.subtotal >= 0L && invoice.discountAmount >= 0L && invoice.taxAmount >= 0L) {
+            "جمع، تخفیف و مالیات فاکتور خرید نمی‌توانند منفی باشند."
+        }
+        require(invoice.discountAmount <= invoice.subtotal) {
+            "تخفیف کل فاکتور خرید نمی‌تواند از جمع ردیف‌ها بیشتر باشد."
+        }
+
         var remainingSubtotal = 0L
         items.forEach { item ->
-            require(item.totalPrice >= 0L) { "مبلغ خالص ردیف خرید نمی‌تواند منفی باشد." }
+            require(item.quantity.isFinite() && item.quantity > 0.0 && item.unitPrice >= 0L) {
+                "تعداد و قیمت واحد ردیف خرید معتبر نیست."
+            }
+            val grossLineAmount = item.quantity * item.unitPrice.toDouble()
+            require(grossLineAmount.isFinite() && grossLineAmount <= Long.MAX_VALUE.toDouble()) {
+                "مبلغ ناخالص ردیف خرید از محدوده عددی معتبر خارج است."
+            }
+            val grossLineTotal = grossLineAmount.toLong()
+            require(item.discount >= 0L && item.discount <= grossLineTotal) {
+                "تخفیف ردیف خرید نمی‌تواند منفی یا بیشتر از مبلغ ناخالص همان ردیف باشد."
+            }
+            val expectedLineTotal = grossLineTotal - item.discount
+            require(item.totalPrice == expectedLineTotal) {
+                "مبلغ خالص ردیف خرید با تعداد، قیمت واحد و تخفیف ردیف همخوانی ندارد."
+            }
             remainingSubtotal = Math.addExact(remainingSubtotal, item.totalPrice)
         }
-        var remainingDiscount = invoice.discountAmount.coerceAtLeast(0L)
-            .coerceAtMost(remainingSubtotal)
+        require(invoice.subtotal == remainingSubtotal) {
+            "جمع فاکتور خرید با مجموع مبلغ خالص ردیف‌های آن برابر نیست."
+        }
+        val expectedFinalTotal = Math.addExact(
+            invoice.subtotal - invoice.discountAmount,
+            invoice.taxAmount
+        )
+        require(invoice.finalTotal == expectedFinalTotal) {
+            "مبلغ نهایی فاکتور خرید با جمع پس از تخفیف و مالیات همخوانی ندارد."
+        }
+
+        var remainingDiscount = invoice.discountAmount
         return items.mapIndexed { index, item ->
             val lineBase = item.totalPrice
             val allocatedDiscount = when {
