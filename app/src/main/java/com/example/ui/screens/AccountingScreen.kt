@@ -27,6 +27,7 @@ import com.example.data.local.Cheque
 import com.example.data.local.ChequeBook
 import com.example.data.local.ChequeStatus
 import com.example.data.local.ChequeType
+import com.example.data.local.Customer
 import com.example.data.local.FinancialTransaction
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
@@ -38,6 +39,7 @@ import com.example.util.PersianDateHelper
 @Composable
 fun AccountingScreen(viewModel: BusinessViewModel) {
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val cheques by viewModel.cheques.collectAsStateWithLifecycle()
     val receivableCheques by viewModel.receivableCheques.collectAsStateWithLifecycle()
@@ -1125,6 +1127,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         RecordTransactionDialog(
             type = transactionDialogType,
             accounts = accounts,
+            customers = customers,
             currency = currency,
             onDismiss = { viewModel.closeTransactionDialog() },
             onSave = { tx -> viewModel.saveTransaction(tx) }
@@ -1951,6 +1954,7 @@ fun TransactionItemCard(
 fun RecordTransactionDialog(
     type: String,
     accounts: List<BankAccount>,
+    customers: List<Customer>,
     currency: String,
     onDismiss: () -> Unit,
     onSave: (FinancialTransaction) -> Unit
@@ -1961,6 +1965,17 @@ fun RecordTransactionDialog(
     var paymentMethod by remember { mutableStateOf("نقدی") }
     var description by remember { mutableStateOf("") }
     var pendingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
+    var selectedCustomerId by remember(type) { mutableStateOf<Long?>(null) }
+    var customerMenuExpanded by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+    val eligibleCustomers = remember(customers) {
+        customers.filter { it.type == "مشتری" || it.type == "هر دو" }.sortedBy { it.name }
+    }
+    LaunchedEffect(eligibleCustomers, type) {
+        if (type == "دریافت_از_مشتری" && eligibleCustomers.none { it.id == selectedCustomerId }) {
+            selectedCustomerId = eligibleCustomers.firstOrNull()?.id
+        }
+    }
 
     val expenseCategories = listOf("اجاره", "حقوق و دستمزد", "قبوض آب/برق/گاز", "تبلیغات و بازاریابی", "حمل و نقل", "تعمیرات", "متفرقه")
 
@@ -1979,12 +1994,67 @@ fun RecordTransactionDialog(
             ) {
                 OutlinedTextField(
                     value = amountInput,
-                    onValueChange = { amountInput = CurrencyFormatter.formatInput(it) },
+                    onValueChange = {
+                        amountInput = CurrencyFormatter.formatInput(it)
+                        validationError = null
+                    },
                     label = { Text("مبلغ ($currency) *") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
+
+                if (type == "دریافت_از_مشتری") {
+                    val selectedCustomer = eligibleCustomers.firstOrNull { it.id == selectedCustomerId }
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("مشتری بابت دریافت:", style = MaterialTheme.typography.labelMedium)
+                        Box {
+                            OutlinedButton(
+                                onClick = { customerMenuExpanded = true },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(selectedCustomer?.let { "مشتری: ${it.name}" } ?: "انتخاب مشتری")
+                            }
+                            DropdownMenu(
+                                expanded = customerMenuExpanded,
+                                onDismissRequest = { customerMenuExpanded = false },
+                                modifier = Modifier.heightIn(max = 280.dp)
+                            ) {
+                                eligibleCustomers.forEach { customer ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Column {
+                                                Text(customer.name)
+                                                if (customer.phone.isNotBlank()) {
+                                                    Text(customer.phone, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedCustomerId = customer.id
+                                            customerMenuExpanded = false
+                                            validationError = null
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                        if (eligibleCustomers.isEmpty()) {
+                            Text(
+                                "ابتدا یک طرف حساب با نوع «مشتری» یا «هر دو» تعریف کنید.",
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                }
+                if (validationError != null) {
+                    Text(
+                        validationError.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
 
                 if (type == "هزینه") {
                     Text("دسته‌بندی هزینه:", style = MaterialTheme.typography.labelMedium)
@@ -2042,11 +2112,22 @@ fun RecordTransactionDialog(
         confirmButton = {
             Button(onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
-                if (amt > 0) {
+                val selectedCustomer = eligibleCustomers.firstOrNull { it.id == selectedCustomerId }
+                validationError = when {
+                    amt <= 0L -> "مبلغ باید بزرگ‌تر از صفر باشد."
+                    type == "دریافت_از_مشتری" && selectedCustomer == null ->
+                        "برای ثبت دریافت، انتخاب یک مشتری معتبر الزامی است."
+                    type == "دریافت_از_مشتری" && selectedAccountId == null ->
+                        "برای ثبت دریافت، انتخاب حساب صندوق یا بانک الزامی است."
+                    else -> null
+                }
+                if (validationError == null) {
                     val acc = accounts.find { it.id == selectedAccountId }
                     val transaction = FinancialTransaction(
                         type = type,
                         amount = amt,
+                        customerId = if (type == "دریافت_از_مشتری") selectedCustomer?.id else null,
+                        customerName = if (type == "دریافت_از_مشتری") selectedCustomer?.name.orEmpty() else "",
                         bankAccountId = selectedAccountId,
                         bankAccountName = acc?.title ?: "صندوق",
                         category = if (type == "هزینه") selectedCategory else "",
