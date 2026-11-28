@@ -2249,6 +2249,9 @@ class BusinessRepository(private val database: AppDatabase) {
         require(transaction.paymentMethod !in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
             "ثبت تراکنش مستقل با چک از این مسیر مجاز نیست؛ چک باید با مشخصات کامل در گردش چک یا پرداخت فاکتور ثبت شود."
         }
+        require(transaction.paymentMethod in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+            "روش پرداخت تراکنش مستقل معتبر نیست؛ فقط نقدی، کارتخوان یا حواله بانکی مجاز است."
+        }
 
         val customerForReceipt = if (transaction.type == "دریافت_از_مشتری") {
             val customerId = requireNotNull(transaction.customerId) {
