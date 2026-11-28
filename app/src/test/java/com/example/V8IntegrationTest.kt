@@ -6957,4 +6957,52 @@ class V8IntegrationTest {
         context.deleteDatabase(dbName)
     }
 
+    @Test
+    fun test_general_business_settings_update_cannot_overwrite_security_state_or_credentials(): Unit = runBlocking {
+        repository.updateSettings(
+            BusinessSettings(
+                id = 1,
+                businessName = "نام پیشین",
+                isPinLockEnabled = true,
+                pinCode = "legacy-pin",
+                passwordHash = "PBKDF2-SHA256$test-hash",
+                isBiometricEnabled = true,
+                isSecuritySetupCompleted = true,
+                lockTimeoutMinutes = 5
+            )
+        )
+
+        repository.updateBusinessProfileSettings(
+            BusinessSettings(
+                id = 1,
+                businessName = "نام جدید",
+                ownerName = "مدیریت جدید",
+                phoneNumber = "02112345678",
+                currency = "ریال",
+                preventNegativeStock = false,
+                isPinLockEnabled = false,
+                pinCode = "",
+                passwordHash = "",
+                isBiometricEnabled = false,
+                isSecuritySetupCompleted = false,
+                lockTimeoutMinutes = 15,
+                invoiceFooterNote = "پاورقی جدید"
+            )
+        )
+
+        val saved = repository.getSettingsDirect()
+        assertEquals("نام جدید", saved.businessName)
+        assertEquals("مدیریت جدید", saved.ownerName)
+        assertEquals("ریال", saved.currency)
+        assertFalse(saved.preventNegativeStock)
+        assertEquals(15, saved.lockTimeoutMinutes)
+        assertEquals("پاورقی جدید", saved.invoiceFooterNote)
+
+        assertTrue(saved.isPinLockEnabled)
+        assertEquals("legacy-pin", saved.pinCode)
+        assertEquals("PBKDF2-SHA256$test-hash", saved.passwordHash)
+        assertTrue(saved.isBiometricEnabled)
+        assertTrue(saved.isSecuritySetupCompleted)
+    }
+
 }
