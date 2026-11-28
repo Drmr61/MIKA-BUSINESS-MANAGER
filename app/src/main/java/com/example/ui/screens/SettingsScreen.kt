@@ -47,6 +47,8 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
 
     var showRestoreDialog by remember { mutableStateOf(false) }
     var showChangePasswordDialog by remember { mutableStateOf(false) }
+    var showPinLockAuthDialog by remember { mutableStateOf(false) }
+    var targetPinLockState by remember { mutableStateOf(false) }
     var showBiometricAuthDialog by remember { mutableStateOf(false) }
     var targetBiometricState by remember { mutableStateOf(false) }
 
@@ -73,15 +75,10 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
                         currency = currency,
                         taxPercent = CurrencyFormatter.parseDoubleInput(taxPercent) ?: 10.0,
                         preventNegativeStock = preventNegativeStock,
-                        isPinLockEnabled = isPinLockEnabled,
-                        pinCode = s?.pinCode ?: "",
-                        passwordHash = s?.passwordHash ?: "",
-                        isBiometricEnabled = isBiometricEnabled,
-                        isSecuritySetupCompleted = s?.isSecuritySetupCompleted ?: true,
                         lockTimeoutMinutes = lockTimeoutMinutes,
                         invoiceFooterNote = invoiceFooterNote.trim()
                     )
-                    viewModel.updateSettings(updated)
+                    viewModel.updateBusinessProfileSettings(updated)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
@@ -234,7 +231,10 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
                         }
                         Switch(
                             checked = isPinLockEnabled,
-                            onCheckedChange = { isPinLockEnabled = it }
+                            onCheckedChange = {
+                                targetPinLockState = it
+                                showPinLockAuthDialog = true
+                            }
                         )
                     }
 
@@ -419,6 +419,59 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
             },
             dismissButton = {
                 TextButton(onClick = { showRestoreDialog = false }) {
+                    Text("انصراف")
+                }
+            }
+        )
+    }
+
+    // Confirm PIN lock changes with the current password.
+    if (showPinLockAuthDialog) {
+        var authPassword by remember { mutableStateOf("") }
+        var authError by remember { mutableStateOf<String?>(null) }
+
+        AlertDialog(
+            onDismissRequest = { showPinLockAuthDialog = false },
+            title = { Text(if (targetPinLockState) "فعال‌سازی قفل برنامه" else "غیرفعال‌سازی قفل برنامه") },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("برای تغییر وضعیت قفل، رمز عبور فعلی برنامه را وارد کنید:")
+                    if (authError != null) {
+                        Text(
+                            authError.orEmpty(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = RoseExpense
+                        )
+                    }
+                    OutlinedTextField(
+                        value = authPassword,
+                        onValueChange = { authPassword = it; authError = null },
+                        label = { Text("رمز عبور فعلی") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val result = viewModel.togglePinLockEnabled(targetPinLockState, authPassword)
+                        if (result.first) {
+                            isPinLockEnabled = targetPinLockState
+                            showPinLockAuthDialog = false
+                        } else {
+                            authError = result.second
+                        }
+                    }
+                ) { Text("تأیید") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showPinLockAuthDialog = false }) {
                     Text("انصراف")
                 }
             }
