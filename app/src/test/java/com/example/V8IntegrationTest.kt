@@ -5035,6 +5035,86 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_customer_and_bank_balance_overflow_is_rejected_with_full_transaction_rollback() = runBlocking {
+        val maxCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری مرز مثبت", type = "مشتری", currentBalance = Long.MAX_VALUE)
+        )
+        val minCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری مرز منفی", type = "مشتری", currentBalance = Long.MIN_VALUE)
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون سرریز حساب", purchasePrice = 10L, currentStock = 2.0)
+        )
+        val accountForReceipt = repository.saveAccount(
+            BankAccount(title = "حساب دریافت سرریز مشتری", currentBalance = 500L)
+        )
+
+        val beforeProduct = db.productDao().getProductByIdDirect(productId)!!
+        val beforeMovements = db.stockDao().getAllMovementsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "CUSTOMER-BALANCE-OVERFLOW-SALE",
+                        type = "فروش",
+                        customerId = maxCustomerId,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون سرریز حساب",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-BALANCE-OVERFLOW-SALE"))
+        assertEquals(Long.MAX_VALUE, db.customerDao().getCustomerByIdDirect(maxCustomerId)!!.currentBalance)
+        assertEquals(beforeProduct, db.productDao().getProductByIdDirect(productId))
+        assertEquals(beforeMovements, db.stockDao().getAllMovementsDirect().size)
+
+        val transactionCount = db.transactionDao().getAllTransactionsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 1L,
+                        customerId = minCustomerId,
+                        bankAccountId = accountForReceipt,
+                        paymentMethod = PaymentMethod.CASH
+                    )
+                )
+            }
+        }
+        assertEquals(Long.MIN_VALUE, db.customerDao().getCustomerByIdDirect(minCustomerId)!!.currentBalance)
+        assertEquals(500L, repository.getAccountByIdDirect(accountForReceipt)!!.currentBalance)
+        assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
+
+        val maxAccountId = repository.saveAccount(
+            BankAccount(title = "حساب مرز مثبت", currentBalance = Long.MAX_VALUE)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.recordAccountDeposit(maxAccountId, 1L) }
+        }
+        assertEquals(Long.MAX_VALUE, repository.getAccountByIdDirect(maxAccountId)!!.currentBalance)
+
+        val minAccountId = repository.saveAccount(
+            BankAccount(title = "حساب مرز منفی", currentBalance = Long.MIN_VALUE)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.recordAccountWithdrawal(minAccountId, 1L) }
+        }
+        assertEquals(Long.MIN_VALUE, repository.getAccountByIdDirect(minAccountId)!!.currentBalance)
+    }
+
+    @Test
     fun test_purchase_after_negative_stock_resets_live_average_without_rewriting_past_sale_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای کسری موجودی", purchasePrice = 80L, salePrice = 150L)
