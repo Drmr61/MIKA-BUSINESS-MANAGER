@@ -38,15 +38,14 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     }
 
     val expenseTransactions = remember(transactions, dateFilter) {
+        val now = System.currentTimeMillis()
         transactions.filter { tx ->
-            tx.type == "هزینه" && when (dateFilter) {
-                DateFilter.TODAY -> com.example.util.PersianDateHelper.isToday(tx.timestamp)
-                DateFilter.THIS_WEEK -> System.currentTimeMillis() >= tx.timestamp && System.currentTimeMillis() - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> com.example.util.PersianDateHelper.isThisMonth(tx.timestamp)
-                DateFilter.THIS_YEAR -> com.example.util.PersianDateHelper.isThisYear(tx.timestamp)
-                DateFilter.ALL -> true
-            }
+            tx.type == "هزینه" && dateFilter.includes(tx.timestamp, now)
         }
+    }
+    val negativeStockProducts = remember(products) {
+        products.filter { !it.isService && it.currentStock < 0.0 }
+            .sortedBy { it.currentStock }
     }
 
     val expensesByCategory = remember(expenseTransactions) {
@@ -218,7 +217,12 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(16.dp)) {
-                    Text("خلاصه وضعیت کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("وضعیت فعلی کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "این اعداد وضعیت لحظه‌ای هستند و به بازه زمانی انتخاب‌شده محدود نمی‌شوند.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(Modifier.height(8.dp))
                     ReportLine(
                         label = "موجودی نقد و بانک",
@@ -226,9 +230,56 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         isBold = metrics.totalCashAndBank < 0L,
                         color = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.onSurface
                     )
-                    ReportLine(label = "ارزش تقریبی موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
-                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
-                    ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
+                    ReportLine(
+                        label = "ارزش تقریبی موجودی مثبت انبار",
+                        value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency)
+                    )
+                    ReportLine(
+                        label = "بهای تمام‌شده برآوردی کسری موجودی",
+                        value = CurrencyFormatter.formatAmount(metrics.inventoryShortfallCost, currency),
+                        color = if (metrics.inventoryShortfallCost > 0L) RoseExpense else MaterialTheme.colorScheme.onSurface
+                    )
+                    ReportLine(
+                        label = "کالاهای دارای موجودی منفی",
+                        value = CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString())
+                    )
+                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده فعلی", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
+                    ReportLine(label = "چک‌های دریافتی فعلی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
+                }
+            }
+        }
+
+        if (negativeStockProducts.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(16.dp)) {
+                        Text(
+                            "فهرست کسری‌های موجودی",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "این کالاها با موجودی منفی ثبت شده‌اند؛ بهای کسری برآوردی بر اساس قیمت خرید فعلی است و بدهی قطعی محسوب نمی‌شود.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        negativeStockProducts.forEach { product ->
+                            val shortageQuantity = -product.currentStock
+                            val estimatedCost = (
+                                shortageQuantity * product.purchasePrice.coerceAtLeast(0L).toDouble()
+                            ).takeIf { it.isFinite() }?.toLong() ?: 0L
+                            ReportLine(
+                                label = "${product.name}: کسری ${CurrencyFormatter.formatQuantity(shortageQuantity, product.unit)}",
+                                value = CurrencyFormatter.formatAmount(estimatedCost, currency),
+                                color = RoseExpense
+                            )
+                        }
+                    }
                 }
             }
         }
