@@ -35,6 +35,18 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
+    private fun sumLongExact(values: Iterable<Long>, label: String): Long {
+        var total = 0L
+        for (value in values) {
+            total = try {
+                Math.addExact(total, value)
+            } catch (_: ArithmeticException) {
+                throw IllegalArgumentException("مجموع $label از محدوده عددی مجاز خارج می‌شود؛ عملیات مالی ثبت نشد.")
+            }
+        }
+        return total
+    }
+
     private suspend fun adjustCustomerBalanceChecked(customerId: Long, delta: Long) {
         if (delta == 0L) return
         val customer = customerDao.getCustomerByIdDirect(customerId)
@@ -474,7 +486,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     "مقدار برگشتی از مقدار فروخته‌شده در فاکتور اصلی بیشتر است."
                 }
             }
-            val returnSubtotal = items.sumOf { it.totalPrice }
+            val returnSubtotal = sumLongExact(items.map { it.totalPrice }, "اقلام برگشت")
             require(normalizedInvoice.subtotal == returnSubtotal) {
                 "جمع اقلام برگشت با مبلغ ردیف‌ها برابر نیست."
             }
@@ -949,7 +961,7 @@ class BusinessRepository(private val database: AppDatabase) {
             require(payments.all { it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) }) {
                 "یکی از روش‌های پرداخت فاکتور معتبر نیست."
             }
-            val paymentsTotal = payments.sumOf { it.amount }
+            val paymentsTotal = sumLongExact(payments.map { it.amount }, "پرداخت‌های فاکتور")
             require(paymentsTotal == invoice.paidAmount) {
                 "مجموع روش‌های پرداخت ($paymentsTotal) با مبلغ پرداخت‌شده فاکتور (${invoice.paidAmount}) برابر نیست."
             }
@@ -1867,7 +1879,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 adjustCustomerBalanceChecked(invoice.customerId, reverseCustomerDelta)
             }
             val remainingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
-            val totalPaid = remainingPayments.sumOf { it.amount }
+            val totalPaid = sumLongExact(remainingPayments.map { it.amount }, "پرداخت‌های باقی‌مانده فاکتور")
             invoiceDao.updateInvoiceFinancials(
                 invoice.id,
                 totalPaid,
@@ -2432,7 +2444,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     fun calculatePaymentBreakdown(finalTotal: Long, payments: List<InvoicePayment>): Triple<Long, Long, Long> {
-        val totalPaid = payments.sumOf { it.amount }
+        val totalPaid = sumLongExact(payments.map { it.amount }, "پرداخت‌های فاکتور")
         val remaining = maxOf(0L, finalTotal - totalPaid)
         return Triple(finalTotal, totalPaid, remaining)
     }
@@ -2475,7 +2487,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // جلوگیری از ثبت دوباره دریافت تکراری (Duplicate payment prevention)
         val existingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
-        val alreadyPaid = existingPayments.sumOf { it.amount }
+        val alreadyPaid = sumLongExact(existingPayments.map { it.amount }, "پرداخت‌های قبلی فاکتور")
         val remainingBeforePayment = (invoice.finalTotal - alreadyPaid).coerceAtLeast(0L)
         require(payment.amount <= remainingBeforePayment) {
             "مبلغ دریافت از مانده فاکتور بیشتر است. مانده قابل دریافت: $remainingBeforePayment"
@@ -2625,7 +2637,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // محاسبه و بازنگری مجدد مانده فاکتور به صورت صحیح
         val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
-        val totalPaid = allCurrentPayments.sumOf { it.amount }
+        val totalPaid = sumLongExact(allCurrentPayments.map { it.amount }, "پرداخت‌های فعلی فاکتور")
         val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
         invoiceDao.updateInvoiceFinancials(invoiceId, totalPaid, remaining)
 
@@ -2767,7 +2779,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
             // بازنگری مبالغ
             val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(paymentToDelete.invoiceId)
-            val totalPaid = allCurrentPayments.sumOf { it.amount }
+            val totalPaid = sumLongExact(allCurrentPayments.map { it.amount }, "پرداخت‌های فعلی فاکتور")
             val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
             invoiceDao.updateInvoiceFinancials(paymentToDelete.invoiceId, totalPaid, remaining)
         }
