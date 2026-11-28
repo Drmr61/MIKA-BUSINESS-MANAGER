@@ -475,6 +475,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val effectiveInvoiceNumber: String
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
         var originalInvoiceWasFinalized = false
+        var preserveInventoryEffectsOnEdit = false
         val invoiceId = if (invoice.id == 0L) {
             require(invoice.invoiceNumber.isNotBlank()) { "شماره فاکتور الزامی است." }
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
@@ -511,11 +512,19 @@ class BusinessRepository(private val database: AppDatabase) {
             originalItemsById = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id).associateBy { it.id }
 
             if (existingInvoice.status == "قطعی") {
-                ensureNoLaterInventoryMovementsForInvoice(
-                    invoice = existingInvoice,
-                    originalItems = originalItemsById.values.toList(),
+                preserveInventoryEffectsOnEdit = hasSameInventoryEffect(
+                    originalInvoice = existingInvoice,
+                    replacementInvoice = normalizedInvoice,
+                    originalItemsById = originalItemsById,
                     replacementItems = items
                 )
+                if (!preserveInventoryEffectsOnEdit) {
+                    ensureNoLaterInventoryMovementsForInvoice(
+                        invoice = existingInvoice,
+                        originalItems = originalItemsById.values.toList(),
+                        replacementItems = items
+                    )
+                }
                 val existingCheques = getChequesOwnedByInvoice(existingInvoice)
                 val existingClearedById = existingCheques
                     .filter { it.status == ChequeStatus.CLEARED }
@@ -545,7 +554,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 reverseFinalizedInvoiceEffects(
                     invoice = existingInvoice,
                     isCancel = false,
-                    preservedChequeIds = preservedClearedChequeIds
+                    preservedChequeIds = preservedClearedChequeIds,
+                    preserveInventoryEffects = preserveInventoryEffectsOnEdit
                 )
             } else {
                 invoiceDao.deleteItemsForInvoice(existingInvoice.id)
@@ -611,7 +621,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 invoice = finalInvoice,
                 items = mappedItems,
                 payments = persistedPayments,
-                preservedClearedChequeIds = preservedClearedChequeIds
+                preservedClearedChequeIds = preservedClearedChequeIds,
+                preserveInventoryEffects = preserveInventoryEffectsOnEdit
             )
         }
 
@@ -622,6 +633,42 @@ class BusinessRepository(private val database: AppDatabase) {
             description = "${finalInvoice.type} شماره ${finalInvoice.invoiceNumber} ثبت شد"
         )
         invoiceId
+    }
+
+    /**
+     * A finalized invoice may be edited without replaying inventory history only when
+     * every stock-affecting line remains identical. This permits edits to notes,
+     * invoice amounts, and settlement data without changing stock twice.
+     */
+    private fun hasSameInventoryEffect(
+        originalInvoice: Invoice,
+        replacementInvoice: Invoice,
+        originalItemsById: Map<Long, InvoiceItem>,
+        replacementItems: List<InvoiceItem>
+    ): Boolean {
+        if (originalInvoice.type != replacementInvoice.type ||
+            originalInvoice.dateShamsi != replacementInvoice.dateShamsi ||
+            originalInvoice.timestamp != replacementInvoice.timestamp ||
+            originalItemsById.size != replacementItems.size
+        ) return false
+
+        val replacementPurchaseCosts = if (replacementInvoice.type == "خرید") {
+            calculatePurchaseUnitCosts(replacementInvoice, replacementItems)
+        } else emptyList()
+
+        return replacementItems.mapIndexed { index, item ->
+            val previous = originalItemsById[item.id] ?: return false
+            if (previous.productId != item.productId || previous.quantity != item.quantity) {
+                return false
+            }
+            if (replacementInvoice.type == "خرید" &&
+                previous.purchaseUnitCost != replacementPurchaseCosts[index]
+            ) return false
+            if (replacementInvoice.type == "برگشت_فروش" &&
+                previous.sourceInvoiceItemId != item.sourceInvoiceItemId
+            ) return false
+            true
+        }.all { it }
     }
 
     /**
@@ -783,7 +830,8 @@ class BusinessRepository(private val database: AppDatabase) {
         invoice: Invoice,
         items: List<InvoiceItem>,
         payments: List<InvoicePayment>,
-        preservedClearedChequeIds: Set<Long> = emptySet()
+        preservedClearedChequeIds: Set<Long> = emptySet(),
+        preserveInventoryEffects: Boolean = false
     ) {
         val isSale = invoice.type == "فروش"
         val isPurchase = invoice.type == "خرید"
@@ -815,8 +863,9 @@ class BusinessRepository(private val database: AppDatabase) {
             }
         }
 
-        // 1. Update Inventory for each product
-        for (item in items) {
+        // 1. Update Inventory only when the stock-affecting fields changed.
+        if (!preserveInventoryEffects) {
+            for (item in items) {
             val product = productDao.getProductByIdDirect(item.productId)
             if (product != null && !product.isService) {
                 val stockDelta = when {
@@ -865,6 +914,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     )
                 )
             }
+        }
         }
 
         // 2. Update Customer / Supplier Account Balance
@@ -1159,7 +1209,8 @@ class BusinessRepository(private val database: AppDatabase) {
     private suspend fun reverseFinalizedInvoiceEffects(
         invoice: Invoice,
         isCancel: Boolean = false,
-        preservedChequeIds: Set<Long> = emptySet()
+        preservedChequeIds: Set<Long> = emptySet(),
+        preserveInventoryEffects: Boolean = false
     ) {
         val linkedPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
         if (linkedPayments.any { it.method == PaymentMethod.RECEIVED_CHEQUE }) {
@@ -1194,20 +1245,21 @@ class BusinessRepository(private val database: AppDatabase) {
         val isReturnPurchase = invoice.type == "برگشت_خرید"
         val isIncomingSettlement = isSale || isReturnPurchase
 
-        // Reverse/cancel must have the same dependency safeguards as direct editing.
-        ensureNoLaterInventoryMovementsForInvoice(invoice, items)
-        val previousAverageCosts = getPreviousAverageCostsForInvoice(invoice)
-        val goodsProductIds = items.mapNotNull { item ->
-            productDao.getProductByIdDirect(item.productId)
-                ?.takeIf { !it.isService }
-                ?.id
-        }.toSet()
-        require(previousAverageCosts.keys.containsAll(goodsProductIds)) {
-            "تصویر بهای تمام‌شده یکی از کالاهای این فاکتور موجود نیست؛ اصلاح امن انجام نشد."
-        }
+        // Reverse inventory history only if stock-affecting fields changed.
+        if (!preserveInventoryEffects) {
+            ensureNoLaterInventoryMovementsForInvoice(invoice, items)
+            val previousAverageCosts = getPreviousAverageCostsForInvoice(invoice)
+            val goodsProductIds = items.mapNotNull { item ->
+                productDao.getProductByIdDirect(item.productId)
+                    ?.takeIf { !it.isService }
+                    ?.id
+            }.toSet()
+            require(previousAverageCosts.keys.containsAll(goodsProductIds)) {
+                "تصویر بهای تمام‌شده یکی از کالاهای این فاکتور موجود نیست؛ اصلاح امن انجام نشد."
+            }
 
-        // 1. Reverse Inventory Changes
-        for (item in items) {
+            // 1. Reverse Inventory Changes
+            for (item in items) {
             val product = productDao.getProductByIdDirect(item.productId)
             if (product != null && !product.isService) {
                 val reverseDelta = when {
@@ -1243,6 +1295,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     )
                 )
             }
+        }
         }
 
         // 2. Reverse Customer Balance
