@@ -652,6 +652,7 @@ class BusinessRepository(private val database: AppDatabase) {
         replacementItems: List<InvoiceItem>
     ): Boolean {
         if (originalInvoice.type != replacementInvoice.type ||
+            originalInvoice.status != replacementInvoice.status ||
             originalInvoice.dateShamsi != replacementInvoice.dateShamsi ||
             originalInvoice.timestamp != replacementInvoice.timestamp ||
             originalItemsById.size != replacementItems.size ||
