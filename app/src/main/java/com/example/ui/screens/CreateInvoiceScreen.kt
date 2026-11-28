@@ -278,6 +278,7 @@ fun CreateInvoiceScreen(
                     id = editingInvoice?.invoice?.id ?: 0L,
                     invoiceNumber = editingInvoice?.invoice?.invoiceNumber ?: invoiceNumber,
                     type = invoiceType,
+                    timestamp = editingInvoice?.invoice?.timestamp ?: System.currentTimeMillis(),
                     customerId = selectedCustomer?.id ?: 0L,
                     customerName = selectedCustomer?.name ?: "مشتری متفرقه",
                     dateShamsi = dateShamsi,
