@@ -7012,16 +7012,24 @@ class V8IntegrationTest {
     fun test_login_lockout_attempts_persist_and_reset_after_success(): Unit {
         context.getSharedPreferences("mika_security_state", Context.MODE_PRIVATE)
             .edit().clear().commit()
-        repeat(4) {
-            assertEquals(0L, SecurityHelper.recordFailedAttempt(context))
+        val now = System.currentTimeMillis()
+        repeat(4) { attempt ->
+            assertEquals(0L, SecurityHelper.recordFailedAttempt(context, nowMillis = now + attempt))
         }
         assertEquals(4, SecurityHelper.getFailedAttempts(context))
-        assertEquals(30L, SecurityHelper.recordFailedAttempt(context))
-        assertTrue(SecurityHelper.isLockedOut(context))
-        assertTrue(SecurityHelper.getRemainingLockoutSeconds(context) in 1L..30L)
+        assertEquals(30L, SecurityHelper.recordFailedAttempt(context, nowMillis = now + 4L))
+        assertTrue(SecurityHelper.isLockedOut(context, nowMillis = now + 5L))
+        assertEquals(
+            29L,
+            SecurityHelper.getRemainingLockoutSeconds(context, nowMillis = now + 1_004L)
+        )
 
+        // Expiration clears the persisted lockout counter.
+        assertFalse(SecurityHelper.isLockedOut(context, nowMillis = now + 30_005L))
+        assertEquals(0, SecurityHelper.getFailedAttempts(context))
+        SecurityHelper.recordFailedAttempt(context, nowMillis = now + 31_000L)
+        assertEquals(1, SecurityHelper.getFailedAttempts(context))
         SecurityHelper.recordSuccessfulAttempt(context)
-        assertFalse(SecurityHelper.isLockedOut(context))
         assertEquals(0, SecurityHelper.getFailedAttempts(context))
     }
 
@@ -7049,6 +7057,20 @@ class V8IntegrationTest {
             )
         )
 
+        SecurityHelper.recordAppBackgrounded(context, timeoutMinutes = 15, backgroundAtMillis = now)
+        assertFalse(
+            SecurityHelper.shouldLockAfterBackground(
+                context,
+                nowMillis = now + 14L * 60_000L
+            )
+        )
+        SecurityHelper.recordAppBackgrounded(context, timeoutMinutes = 15, backgroundAtMillis = now)
+        assertTrue(
+            SecurityHelper.shouldLockAfterBackground(
+                context,
+                nowMillis = now + 15L * 60_000L
+            )
+        )
         SecurityHelper.recordAppBackgrounded(context, timeoutMinutes = 15, backgroundAtMillis = now)
         assertTrue(SecurityHelper.shouldLockAfterBackground(context, nowMillis = now - 1L))
         SecurityHelper.clearBackgroundState(context)
