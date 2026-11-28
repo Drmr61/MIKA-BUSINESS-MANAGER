@@ -1814,33 +1814,56 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
+
+        val customerForReceipt = if (transaction.type == "دریافت_از_مشتری") {
+            requireNotNull(transaction.customerId) {
+                "برای ثبت دریافت از مشتری، انتخاب مشتری الزامی است."
+            }
+            requireNotNull(transaction.bankAccountId) {
+                "برای ثبت دریافت از مشتری، انتخاب حساب صندوق یا بانک الزامی است."
+            }
+            val customer = customerDao.getCustomerByIdDirect(transaction.customerId)
+                ?: throw IllegalArgumentException("مشتری انتخاب‌شده یافت نشد.")
+            require(customer.type == "مشتری" || customer.type == "هر دو") {
+                "طرف حساب انتخاب‌شده، مشتری نیست."
+            }
+            customer
+        } else {
+            null
+        }
+
         transaction.bankAccountId?.let { accId ->
             val account = accountAndSettingsDao.getAccountByIdDirect(accId)
                 ?: throw IllegalArgumentException("حساب مالی انتخاب‌شده یافت نشد.")
             require(account.isActive) { "حساب غیرفعال برای تراکنش جدید قابل استفاده نیست." }
         }
-        transactionDao.insertTransaction(transaction)
+
+        // Never trust a stale UI name when a customer-linked receipt is posted.
+        val transactionToSave = customerForReceipt?.let {
+            transaction.copy(customerName = it.name)
+        } ?: transaction
+        transactionDao.insertTransaction(transactionToSave)
 
         // Adjust Account Balance
-        transaction.bankAccountId?.let { accId ->
-            val isIncome = transaction.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
-            val delta = if (isIncome) transaction.amount else -transaction.amount
+        transactionToSave.bankAccountId?.let { accId ->
+            val isIncome = transactionToSave.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
+            val delta = if (isIncome) transactionToSave.amount else -transactionToSave.amount
             accountAndSettingsDao.adjustAccountBalance(accId, delta)
         }
 
         // Adjust Customer Balance if tied to customer
-        transaction.customerId?.let { custId ->
-            if (transaction.type == "دریافت_از_مشتری") {
-                customerDao.adjustCustomerBalance(custId, -transaction.amount) // کاهش طلب
-            } else if (transaction.type == "پرداخت_به_تأمین_کننده") {
-                customerDao.adjustCustomerBalance(custId, transaction.amount) // کاهش بدهی
+        transactionToSave.customerId?.let { custId ->
+            if (transactionToSave.type == "دریافت_از_مشتری") {
+                customerDao.adjustCustomerBalance(custId, -transactionToSave.amount) // کاهش طلب
+            } else if (transactionToSave.type == "پرداخت_به_تأمین_کننده") {
+                customerDao.adjustCustomerBalance(custId, transactionToSave.amount) // کاهش بدهی
             }
         }
         insertAuditInCurrentTransaction(
             action = "ثبت تراکنش",
             entityType = "تراکنش مالی",
             entityId = null,
-            description = "${transaction.type} به مبلغ ${transaction.amount} ثبت شد"
+            description = "${transactionToSave.type} به مبلغ ${transactionToSave.amount} ثبت شد"
         )
     }
 
