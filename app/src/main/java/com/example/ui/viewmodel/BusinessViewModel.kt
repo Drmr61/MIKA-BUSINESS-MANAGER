@@ -187,6 +187,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     private val _showTransactionDialog = MutableStateFlow(false)
     val showTransactionDialog: StateFlow<Boolean> = _showTransactionDialog.asStateFlow()
+    private var isTransactionSaveInProgress = false
 
     private val _transactionDialogType = MutableStateFlow("هزینه")
     val transactionDialogType: StateFlow<String> = _transactionDialogType.asStateFlow()
@@ -660,13 +661,19 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveTransaction(tx: FinancialTransaction) {
+        if (isTransactionSaveInProgress) return
+        isTransactionSaveInProgress = true
         viewModelScope.launch {
             try {
                 repository.recordTransaction(tx)
                 _statusMessage.value = "تراکنش مالی ثبت گردید."
                 closeTransactionDialog()
-            } catch (e: Exception) {
-                _statusMessage.value = e.message ?: "خطا در ثبت تراکنش مالی."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "خطا در ثبت تراکنش مالی."
+            } finally {
+                isTransactionSaveInProgress = false
             }
         }
     }
