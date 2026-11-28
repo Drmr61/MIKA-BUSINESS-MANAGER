@@ -249,6 +249,32 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    suspend fun updateSecuritySettings(
+        isPinLockEnabled: Boolean? = null,
+        isBiometricEnabled: Boolean? = null,
+        isSecuritySetupCompleted: Boolean? = null,
+        passwordHash: String? = null,
+        pinCode: String? = null
+    ) = database.withTransaction {
+        // Read the latest row so a concurrent business-profile save cannot be
+        // overwritten by an older in-memory settings snapshot.
+        val current = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
+        val updated = current.copy(
+            isPinLockEnabled = isPinLockEnabled ?: current.isPinLockEnabled,
+            isBiometricEnabled = isBiometricEnabled ?: current.isBiometricEnabled,
+            isSecuritySetupCompleted = isSecuritySetupCompleted ?: current.isSecuritySetupCompleted,
+            passwordHash = passwordHash ?: current.passwordHash,
+            pinCode = pinCode ?: current.pinCode
+        )
+        accountAndSettingsDao.insertOrUpdateSettings(updated)
+        insertAuditInCurrentTransaction(
+            action = "تغییر تنظیمات امنیتی",
+            entityType = "امنیت برنامه",
+            entityId = updated.id.toLong(),
+            description = "تنظیمات امنیتی برنامه به‌روزرسانی شد"
+        )
+    }
+
     suspend fun updateBusinessProfileSettings(settings: BusinessSettings) = database.withTransaction {
         // Only ordinary business preferences are editable through the general Save button.
         // Lock state, biometric state, password hashes and legacy PIN data always come
