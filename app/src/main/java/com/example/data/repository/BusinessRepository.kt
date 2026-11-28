@@ -903,6 +903,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
             }
         } else if (invoice.paidAmount > 0) {
+            // Legacy single-payment invoices do not carry a cheque identity or cheque
+            // lifecycle metadata. Never post CHEQUE/RECEIVED_CHEQUE through this cash fallback.
+            require(invoice.paymentMethod !in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
+                "برای ثبت پرداخت چکی، ردیف پرداخت با مشخصات کامل چک الزامی است؛ ثبت تک‌پرداختی بدون شناسه چک مجاز نیست."
+            }
             // Fallback for single payment mode (backward compatibility)
             val txType = settlementTransactionType
             val accountTitle = invoice.bankAccountId?.let { accId ->
