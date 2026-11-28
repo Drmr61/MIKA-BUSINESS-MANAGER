@@ -2311,24 +2311,36 @@ class BusinessRepository(private val database: AppDatabase) {
             "روش پرداخت تراکنش مستقل معتبر نیست؛ فقط نقدی، کارتخوان یا حواله بانکی مجاز است."
         }
 
-        val customerForReceipt = if (transaction.type == "دریافت_از_مشتری") {
-            val customerId = requireNotNull(transaction.customerId) {
-                "برای ثبت دریافت از مشتری، انتخاب مشتری الزامی است."
+        val partyForTransaction = when (transaction.type) {
+            "دریافت_از_مشتری" -> {
+                val customerId = requireNotNull(transaction.customerId) {
+                    "برای ثبت دریافت از مشتری، انتخاب مشتری الزامی است."
+                }
+                requireNotNull(transaction.bankAccountId) {
+                    "برای ثبت دریافت از مشتری، انتخاب حساب صندوق یا بانک الزامی است."
+                }
+                val customer = customerDao.getCustomerByIdDirect(customerId)
+                    ?: throw IllegalArgumentException("مشتری انتخاب‌شده یافت نشد.")
+                require(customer.type == "مشتری" || customer.type == "هر دو") {
+                    "طرف حساب انتخاب‌شده، مشتری نیست."
+                }
+                customer
             }
-            requireNotNull(transaction.bankAccountId) {
-                "برای ثبت دریافت از مشتری، انتخاب حساب صندوق یا بانک الزامی است."
+            "پرداخت_به_تأمین_کننده" -> {
+                val supplierId = requireNotNull(transaction.customerId) {
+                    "برای ثبت پرداخت مستقیم به تأمین‌کننده، انتخاب تأمین‌کننده الزامی است."
+                }
+                requireNotNull(transaction.bankAccountId) {
+                    "برای ثبت پرداخت به تأمین‌کننده، انتخاب حساب صندوق یا بانک الزامی است."
+                }
+                val supplier = customerDao.getCustomerByIdDirect(supplierId)
+                    ?: throw IllegalArgumentException("تأمین‌کننده انتخاب‌شده یافت نشد.")
+                require(supplier.type == "تأمین‌کننده" || supplier.type == "هر دو") {
+                    "طرف حساب انتخاب‌شده، تأمین‌کننده نیست."
+                }
+                supplier
             }
-            require(transaction.paymentMethod in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
-                "دریافت با چک باید از مسیر ثبت و گردش واقعی چک انجام شود."
-            }
-            val customer = customerDao.getCustomerByIdDirect(customerId)
-                ?: throw IllegalArgumentException("مشتری انتخاب‌شده یافت نشد.")
-            require(customer.type == "مشتری" || customer.type == "هر دو") {
-                "طرف حساب انتخاب‌شده، مشتری نیست."
-            }
-            customer
-        } else {
-            null
+            else -> null
         }
 
         transaction.bankAccountId?.let { accId ->
@@ -2337,8 +2349,8 @@ class BusinessRepository(private val database: AppDatabase) {
             require(account.isActive) { "حساب غیرفعال برای تراکنش جدید قابل استفاده نیست." }
         }
 
-        // Never trust a stale UI name when a customer-linked receipt is posted.
-        val transactionToSave = customerForReceipt?.let {
+        // Never trust a stale UI name when a customer/supplier-linked movement is posted.
+        val transactionToSave = partyForTransaction?.let {
             transaction.copy(customerName = it.name)
         } ?: transaction
         transactionDao.insertTransaction(transactionToSave)
