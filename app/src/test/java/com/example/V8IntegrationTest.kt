@@ -80,6 +80,33 @@ class V8IntegrationTest {
             }
         }
         assertFalse(db.productDao().getProductByIdDirect(productWithZeroButHistoricalStock)!!.isService)
+
+        val serviceId = repository.saveProduct(
+            Product(name = "خدمت دارای سابقه", isService = true, purchasePrice = 0L, salePrice = 25L)
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SERVICE-HISTORY-CLASSIFICATION",
+                type = "فروش",
+                subtotal = 25L,
+                finalTotal = 25L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = serviceId,
+                    productName = "خدمت دارای سابقه",
+                    quantity = 1.0,
+                    unitPrice = 25L,
+                    totalPrice = 25L
+                )
+            )
+        )
+        val historicalService = db.productDao().getProductByIdDirect(serviceId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveProduct(historicalService.copy(isService = false)) }
+        }
+        assertTrue(db.productDao().getProductByIdDirect(serviceId)!!.isService)
     }
 
 
