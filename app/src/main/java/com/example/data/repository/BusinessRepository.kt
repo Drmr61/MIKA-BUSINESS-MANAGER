@@ -1125,16 +1125,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 "فاکتور برگشت از فروش قابل ابطال نیست؛ در صورت نیاز آن را ویرایش کنید."
             }
         }
-        if (current.type == "فروش") {
-            val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
-                it.type == "برگشت_فروش" &&
-                    it.sourceInvoiceId == current.id &&
-                    it.status == "قطعی"
-            }
-            require(!hasFinalizedReturns) {
-                "این فاکتور فروش دارای برگشت قطعی است؛ ابتدا باید برگشت‌های مرتبط تعیین تکلیف شوند. ابطال فاکتور اصلی انجام نشد."
-            }
-        }
         if (current.status == "قطعی") {
             reverseFinalizedInvoiceEffects(current, isCancel = true)
         } else {
