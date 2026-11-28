@@ -21,6 +21,10 @@ data class StockMovement(
     val previousStock: Double,
     val newStock: Double,
     val unitPrice: Long = 0L,
+    // Exact weighted-average cost snapshots used to reverse invoice stock effects safely.
+    // Null means the movement predates this costing model and cannot be reversed automatically.
+    val previousPurchaseUnitCost: Long? = null,
+    val newPurchaseUnitCost: Long? = null,
     val referenceInvoiceNumber: String = "",
     val reason: String = "",
     val timestamp: Long = System.currentTimeMillis(),
