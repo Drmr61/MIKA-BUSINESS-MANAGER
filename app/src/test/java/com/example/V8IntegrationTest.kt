@@ -4640,6 +4640,73 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_editing_purchase_after_a_later_stock_movement_is_rejected_atomically() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای وابسته به گردش بعدی", purchasePrice = 100L, currentStock = 10.0)
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-DEPENDENCY-PURCHASE",
+                type = "خرید",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای وابسته به گردش بعدی",
+                    quantity = 5.0,
+                    unitPrice = 200L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-DEPENDENCY-SALE",
+                type = "فروش",
+                subtotal = 600L,
+                finalTotal = 600L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای وابسته به گردش بعدی",
+                    quantity = 3.0,
+                    unitPrice = 200L,
+                    totalPrice = 600L
+                )
+            )
+        )
+        val productBeforeEdit = db.productDao().getProductByIdDirect(productId)!!
+        val purchaseBeforeEdit = repository.getInvoiceWithItemsDirect(purchaseId)!!
+        assertEquals(12.0, productBeforeEdit.currentStock, 0.001)
+        assertEquals(133L, productBeforeEdit.purchasePrice)
+        assertEquals(133L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    purchaseBeforeEdit.invoice.copy(subtotal = 1_250L, finalTotal = 1_250L),
+                    listOf(
+                        purchaseBeforeEdit.items.single().copy(
+                            unitPrice = 250L,
+                            totalPrice = 1_250L
+                        )
+                    )
+                )
+            }
+        }
+        assertEquals(productBeforeEdit, db.productDao().getProductByIdDirect(productId))
+        assertEquals(
+            200L,
+            repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single().unitPrice
+        )
+    }
+
+    @Test
     fun test_existing_product_weighted_average_cannot_be_overwritten_from_product_form() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای بهای خودکار", purchasePrice = 100L, currentStock = 2.0)
