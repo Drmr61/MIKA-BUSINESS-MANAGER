@@ -118,8 +118,17 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
 
                     Spacer(modifier = Modifier.height(14.dp))
 
+                    if (metrics.hasFinancialOverflow) {
+                        Text(
+                            "هشدار: یکی از جمع‌های مالی این گزارش از محدوده عددی قابل نمایش خارج شده است. ارقام اشباع‌شده‌اند و برای تصمیم‌گیری مالی کافی نیستند؛ جزئیات را با اسناد منبع تطبیق دهید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RoseExpense
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
                     ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
-                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount(metrics.totalSales - metrics.grossProfit, currency))
+                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount(metrics.totalCostOfGoodsSold, currency))
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     ReportLine(label = "سود ناخالص بر اساس بهای خرید اقلام", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
                     Text("برای فاکتورهای جدید، بهای خرید هر کالا در زمان ثبت فاکتور نگهداری می‌شود؛ برای فاکتورهای قدیمی فاقد این سابقه، قیمت خرید فعلی کالا مبنای برآورد است.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
