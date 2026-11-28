@@ -373,6 +373,24 @@ private fun ExactDashboardMoney.toDashboardMetrics(): DashboardMetrics {
     )
 }
 
+internal fun calculateDashboardFinancialMetrics(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    transactions: List<FinancialTransaction>,
+    accounts: List<BankAccount>,
+    customers: List<Customer>,
+    cheques: List<Cheque>
+): DashboardMetrics = calculateExactDashboardMoney(
+    invoices = invoices,
+    invoiceItems = invoiceItems,
+    products = products,
+    transactions = transactions,
+    accounts = accounts,
+    customers = customers,
+    cheques = cheques
+).toDashboardMetrics()
+
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
@@ -708,7 +726,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
         val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
 
-        val exactMoney = calculateExactDashboardMoney(
+        val moneyMetrics = calculateDashboardFinancialMetrics(
             invoices = filteredInvoices,
             invoiceItems = filteredItems,
             products = prodList,
@@ -723,7 +741,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
         }
 
-        exactMoney.toDashboardMetrics().copy(
+        moneyMetrics.copy(
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
             pendingChequeCount = pendingChequeCount
