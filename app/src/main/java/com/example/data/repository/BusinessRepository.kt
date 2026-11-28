@@ -649,7 +649,9 @@ class BusinessRepository(private val database: AppDatabase) {
         if (originalInvoice.type != replacementInvoice.type ||
             originalInvoice.dateShamsi != replacementInvoice.dateShamsi ||
             originalInvoice.timestamp != replacementInvoice.timestamp ||
-            originalItemsById.size != replacementItems.size
+            originalItemsById.size != replacementItems.size ||
+            replacementItems.map { it.id }.toSet().size != replacementItems.size ||
+            replacementItems.map { it.id }.toSet() != originalItemsById.keys
         ) return false
 
         val replacementPurchaseCosts = if (replacementInvoice.type == "خرید") {
