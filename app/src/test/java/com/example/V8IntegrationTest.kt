@@ -4485,7 +4485,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_invoice_edit_preserves_cost_for_same_product_but_refreshes_when_product_is_replaced() = runBlocking {
+    fun test_draft_invoice_refreshes_live_cost_and_replacing_product_uses_replacement_average() = runBlocking {
         val originalProductId = repository.saveProduct(
             Product(name = "کالای اصلی بهای تاریخی", purchasePrice = 40L, salePrice = 100L)
         )
@@ -4539,7 +4539,7 @@ class V8IntegrationTest {
             listOf(original.items.single().copy(quantity = 2.0, totalPrice = 200L))
         )
         val sameProductEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
-        assertEquals(40L, sameProductEdit.items.single().purchaseUnitCost)
+        assertEquals(55L, sameProductEdit.items.single().purchaseUnitCost)
 
         // Replacing the product must use the replacement product's cost, not the old line's cost.
         repository.saveInvoiceWithItems(
