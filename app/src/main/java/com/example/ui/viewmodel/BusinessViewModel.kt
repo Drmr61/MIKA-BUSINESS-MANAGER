@@ -100,6 +100,33 @@ internal fun calculateStockShortages(
     }
 }
 
+internal data class PartyBalanceTotals(
+    val receivables: Long,
+    val payables: Long
+)
+
+internal fun calculatePartyBalanceTotals(customers: List<Customer>): PartyBalanceTotals {
+    var receivables = 0L
+    var payables = 0L
+    customers.forEach { customer ->
+        if (customer.currentBalance > 0L) {
+            receivables = if (Long.MAX_VALUE - receivables < customer.currentBalance) {
+                Long.MAX_VALUE
+            } else {
+                receivables + customer.currentBalance
+            }
+        } else if (customer.currentBalance < 0L) {
+            val amount = if (customer.currentBalance == Long.MIN_VALUE) {
+                Long.MAX_VALUE
+            } else {
+                -customer.currentBalance
+            }
+            payables = if (Long.MAX_VALUE - payables < amount) Long.MAX_VALUE else payables + amount
+        }
+    }
+    return PartyBalanceTotals(receivables = receivables, payables = payables)
+}
+
 internal data class InventoryValuation(
     val positiveStockValue: Long,
     val shortfallCost: Long,
@@ -494,10 +521,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val netProfit = calculateNetProfit(totalGrossProfit, totalExpenses, totalOtherIncome)
         val totalCashAndBank = accList.sumOf { it.currentBalance }
 
-        // Receivables: sum of positive customer balance
-        val totalReceivables = custList.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
-        // Payables: sum of negative customer balance
-        val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
+        // Net receivables/payables across all counterparties.
+        // Customer/Supplier/"Both" parties share one net balance field, so the
+        // aggregate labels must remain neutral rather than attributing every balance
+        // to only customers or only suppliers.
+        val partyBalances = calculatePartyBalanceTotals(custList)
+        val totalReceivables = partyBalances.receivables
+        val totalPayables = partyBalances.payables
 
         val inventoryValuation = calculateInventoryValuation(prodList)
         val inventoryValue = inventoryValuation.positiveStockValue
