@@ -26,6 +26,7 @@ import com.example.data.repository.BusinessRepository
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculatePartyBalanceTotals
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
@@ -62,12 +63,11 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val totalReceivables = remember(customers) {
-        customers.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
+    val partyBalances = remember(customers) {
+        calculatePartyBalanceTotals(customers)
     }
-    val totalPayables = remember(customers) {
-        customers.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
-    }
+    val totalReceivables = partyBalances.receivables
+    val totalPayables = partyBalances.payables
 
     Scaffold(
         floatingActionButton = {
@@ -101,7 +101,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("مجموع مطالبات (طلب ما)", style = MaterialTheme.typography.labelMedium)
+                        Text("مجموع مطالبات ما از طرف‌حساب‌ها", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = CurrencyFormatter.formatAmount(totalReceivables, currency),
                             style = MaterialTheme.typography.titleMedium,
@@ -110,7 +110,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("مجموع بدهی ما به تأمین‌کننده", style = MaterialTheme.typography.labelMedium)
+                        Text("مجموع بدهی ما به طرف‌حساب‌ها", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = CurrencyFormatter.formatAmount(totalPayables, currency),
                             style = MaterialTheme.typography.titleMedium,
