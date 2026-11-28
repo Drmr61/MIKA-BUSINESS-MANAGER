@@ -4195,8 +4195,29 @@ class V8IntegrationTest {
             )
         )
         val sourceItem = db.invoiceDao().getItemsForInvoiceDirect(sourceInvoiceId).single()
-        val productAfterSale = db.productDao().getProductByIdDirect(productId)!!
-        repository.saveProduct(productAfterSale.copy(purchasePrice = 120L))
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده بهای جدید", type = "تأمین‌کننده")
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-HISTORICAL-COST-UPDATE-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده بهای جدید",
+                subtotal = 120L,
+                finalTotal = 120L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 120L,
+                    totalPrice = 120L
+                )
+            )
+        )
 
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
@@ -4429,9 +4450,26 @@ class V8IntegrationTest {
         val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
         assertEquals(40L, original.items.single().purchaseUnitCost)
 
-        // A price change on the same product must not rewrite the historical cost snapshot.
-        val originalProduct = db.productDao().getProductByIdDirect(originalProductId)!!
-        repository.saveProduct(originalProduct.copy(purchasePrice = 55L))
+        // A later finalized purchase changes the live weighted average, but the
+        // draft sale keeps the cost snapshot that was captured when its line was created.
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INVOICE-EDIT-COST-BASIS-PURCHASE-01",
+                type = "خرید",
+                subtotal = 55L,
+                finalTotal = 55L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = originalProductId,
+                    productName = "کالای اصلی بهای تاریخی",
+                    quantity = 1.0,
+                    unitPrice = 55L,
+                    totalPrice = 55L
+                )
+            )
+        )
         repository.saveInvoiceWithItems(
             original.invoice.copy(subtotal = 200L, finalTotal = 200L),
             listOf(original.items.single().copy(quantity = 2.0, totalPrice = 200L))
@@ -4455,6 +4493,162 @@ class V8IntegrationTest {
         val replacedProductEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
         assertEquals(replacementProductId, replacedProductEdit.items.single().productId)
         assertEquals(70L, replacedProductEdit.items.single().purchaseUnitCost)
+    }
+
+    @Test
+    fun test_moving_weighted_average_cost_uses_purchase_discounts_and_freezes_sale_cost_snapshot() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای میانگین موزون", purchasePrice = 0L, salePrice = 200L)
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "MOVING-AVG-PURCHASE-01",
+                type = "خرید",
+                subtotal = 1_000L,
+                discountAmount = 100L,
+                finalTotal = 900L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای میانگین موزون",
+                    quantity = 10.0,
+                    unitPrice = 100L,
+                    discount = 0L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        assertEquals(90L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "MOVING-AVG-PURCHASE-02",
+                type = "خرید",
+                subtotal = 1_500L,
+                finalTotal = 1_500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای میانگین موزون",
+                    quantity = 10.0,
+                    unitPrice = 150L,
+                    totalPrice = 1_500L
+                )
+            )
+        )
+        assertEquals(120L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "MOVING-AVG-SALE-01",
+                type = "فروش",
+                subtotal = 800L,
+                finalTotal = 800L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای میانگین موزون",
+                    quantity = 4.0,
+                    unitPrice = 200L,
+                    totalPrice = 800L,
+                    // A client-supplied value must not override repository cost calculation.
+                    purchaseUnitCost = 999L
+                )
+            )
+        )
+        assertEquals(120L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+        assertEquals(16.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "MOVING-AVG-PURCHASE-03",
+                type = "خرید",
+                subtotal = 2_000L,
+                finalTotal = 2_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای میانگین موزون",
+                    quantity = 10.0,
+                    unitPrice = 200L,
+                    totalPrice = 2_000L
+                )
+            )
+        )
+        assertEquals(154L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        // A later purchase may change the live average, never the past sale snapshot.
+        assertEquals(120L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+    }
+
+    @Test
+    fun test_purchase_after_negative_stock_resets_live_average_without_rewriting_past_sale_cost() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای کسری موجودی", purchasePrice = 80L, salePrice = 150L)
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "NEGATIVE-STOCK-COST-SALE",
+                type = "فروش",
+                subtotal = 450L,
+                finalTotal = 450L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای کسری موجودی",
+                    quantity = 3.0,
+                    unitPrice = 150L,
+                    totalPrice = 450L
+                )
+            )
+        )
+        assertEquals(-3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(80L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "NEGATIVE-STOCK-COST-PURCHASE",
+                type = "خرید",
+                subtotal = 600L,
+                finalTotal = 600L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای کسری موجودی",
+                    quantity = 5.0,
+                    unitPrice = 120L,
+                    totalPrice = 600L
+                )
+            )
+        )
+        val updated = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(2.0, updated.currentStock, 0.001)
+        assertEquals(120L, updated.purchasePrice)
+        assertEquals(80L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+    }
+
+    @Test
+    fun test_existing_product_weighted_average_cannot_be_overwritten_from_product_form() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای بهای خودکار", purchasePrice = 100L, currentStock = 2.0)
+        )
+        val current = db.productDao().getProductByIdDirect(productId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveProduct(current.copy(purchasePrice = 125L)) }
+        }
+        assertEquals(100L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
     }
 
     @Test
@@ -4484,14 +4678,29 @@ class V8IntegrationTest {
             )
         )
 
-        // Updating the product's current purchase price must not rewrite the cost
-        // snapshot already stored on the historical invoice line.
-        val currentProduct = db.productDao().getProductByIdDirect(productId)!!
-        repository.saveProduct(currentProduct.copy(purchasePrice = 120L))
+        // A later purchase updates the live weighted average without rewriting
+        // the historical sale's unit-cost snapshot.
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "BACKUP-HISTORICAL-COST-PURCHASE-01",
+                type = "خرید",
+                subtotal = 240L,
+                finalTotal = 240L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای تاریخی",
+                    quantity = 2.0,
+                    unitPrice = 120L,
+                    totalPrice = 240L
+                )
+            )
+        )
         val loadedInvoice = repository.getInvoiceWithItemsDirect(
             db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber)!!.id
         )!!
-        repository.saveInvoiceWithItems(loadedInvoice.invoice, loadedInvoice.items, loadedInvoice.payments)
         assertEquals(
             90L,
             db.invoiceDao().getItemsForInvoiceDirect(loadedInvoice.invoice.id).single().purchaseUnitCost
