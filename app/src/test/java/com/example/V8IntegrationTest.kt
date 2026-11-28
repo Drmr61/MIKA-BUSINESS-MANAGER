@@ -6324,6 +6324,67 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_direct_supplier_payment_reduces_the_selected_supplier_payable_once() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده پرداخت مستقیم", type = "تأمین‌کننده", currentBalance = -700L)
+        )
+        val wrongPartyId = repository.saveCustomer(
+            Customer(name = "مشتری نباید تأمین‌کننده باشد", type = "مشتری", currentBalance = 300L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب پرداخت مستقیم تأمین‌کننده", currentBalance = 1_000L)
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        customerId = wrongPartyId,
+                        bankAccountId = accountId,
+                        paymentMethod = PaymentMethod.CASH
+                    )
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        bankAccountId = accountId,
+                        paymentMethod = PaymentMethod.CASH
+                    )
+                )
+            }
+        }
+        assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "پرداخت_به_تأمین_کننده",
+                amount = 250L,
+                customerId = supplierId,
+                customerName = "نام قدیمی/نامعتبر ارسالی از رابط",
+                bankAccountId = accountId,
+                paymentMethod = PaymentMethod.CASH,
+                description = "پرداخت مستقیم به تأمین‌کننده"
+            )
+        )
+
+        assertEquals(-450L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(750L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        val saved = db.transactionDao().getAllTransactionsDirect().single()
+        assertEquals(supplierId, saved.customerId)
+        assertEquals("تأمین‌کننده پرداخت مستقیم", saved.customerName)
+        assertEquals(PaymentMethod.CASH, saved.paymentMethod)
+    }
+
+    @Test
     fun test_standalone_transaction_rejects_unknown_payment_method_without_any_side_effect() = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب روش پرداخت نامعتبر", currentBalance = 700L)
