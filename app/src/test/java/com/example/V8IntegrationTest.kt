@@ -5088,6 +5088,44 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_legacy_single_payment_invoice_cannot_post_cheque_without_cheque_record_48(): Unit = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب جلوگیری از چک بدون شناسه", type = "بانک", currentBalance = 5_000L)
+        )
+        val invoiceCountBefore = db.invoiceDao().getAllInvoicesDirect().size
+        val transactionCountBefore = db.transactionDao().getAllTransactionsDirect().size
+
+        listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE).forEachIndexed { index, method ->
+            val invoiceNumber = "LEGACY-CHEQUE-FALLBACK-$index"
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.saveInvoiceWithItems(
+                        Invoice(
+                            invoiceNumber = invoiceNumber,
+                            type = "فروش",
+                            dateShamsi = "1405/09/08",
+                            finalTotal = 300L,
+                            paidAmount = 300L,
+                            remainingBalance = 0L,
+                            paymentMethod = method,
+                            bankAccountId = accountId,
+                            status = "قطعی"
+                        ),
+                        emptyList()
+                    )
+                }
+            }
+            assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber))
+        }
+
+        // Failed legacy cheque postings must roll back the invoice and every financial effect.
+        assertEquals(invoiceCountBefore, db.invoiceDao().getAllInvoicesDirect().size)
+        assertEquals(transactionCountBefore, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(5_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertTrue(db.chequeDao().getAllChequesDirect().isEmpty())
+    }
+
+    @Test
     fun test_standalone_unregistered_cheques_are_rejected_for_income_expense_and_supplier_payment_49(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب تراکنش چکی مستقل", type = "بانک", currentBalance = 100L)
