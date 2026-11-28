@@ -3662,6 +3662,8 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "تأمین‌کننده پیش‌نویس",
                 dateShamsi = "1405/09/10",
+                subtotal = 500L,
+                finalTotal = 500L,
                 status = "پیش‌نویس"
             ),
             listOf(
@@ -4643,6 +4645,95 @@ class V8IntegrationTest {
         val replacedProductEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
         assertEquals(replacementProductId, replacedProductEdit.items.single().productId)
         assertEquals(70L, replacedProductEdit.items.single().purchaseUnitCost)
+    }
+
+    @Test
+    fun test_purchase_invoice_totals_must_match_line_amounts_before_stock_changes() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای کنترل جمع خرید", purchasePrice = 100L, currentStock = 3.0)
+        )
+        val before = db.productDao().getProductByIdDirect(productId)!!
+        val movementCount = db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-TOTAL-MISMATCH-01",
+                        type = "خرید",
+                        subtotal = 101L,
+                        finalTotal = 101L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع خرید",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-TOTAL-MISMATCH-01"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-LINE-MISMATCH-02",
+                        type = "خرید",
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع خرید",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 99L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-LINE-MISMATCH-02"))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-FINAL-MISMATCH-03",
+                        type = "خرید",
+                        subtotal = 100L,
+                        discountAmount = 10L,
+                        finalTotal = 95L,
+                        taxAmount = 0L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای کنترل جمع خرید",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-FINAL-MISMATCH-03"))
+
+        assertEquals(before, db.productDao().getProductByIdDirect(productId))
+        assertEquals(
+            movementCount,
+            db.stockDao().getAllMovementsDirect().count { it.productId == productId }
+        )
     }
 
     @Test
