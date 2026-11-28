@@ -6960,17 +6960,19 @@ class V8IntegrationTest {
 
     @Test
     fun test_general_business_settings_update_cannot_overwrite_security_state_or_credentials(): Unit = runBlocking {
-        repository.updateSettings(
+        repository.updateBusinessProfileSettings(
             BusinessSettings(
                 id = 1,
                 businessName = "نام پیشین",
-                isPinLockEnabled = true,
-                pinCode = "legacy-pin",
-                passwordHash = "PBKDF2-SHA256\$test-hash",
-                isBiometricEnabled = true,
-                isSecuritySetupCompleted = true,
                 lockTimeoutMinutes = 5
             )
+        )
+        repository.updateSecuritySettings(
+            isPinLockEnabled = true,
+            isBiometricEnabled = true,
+            isSecuritySetupCompleted = true,
+            pinCode = "legacy-pin",
+            passwordHash = "PBKDF2-SHA256\$test-hash"
         )
 
         repository.updateBusinessProfileSettings(
@@ -7050,6 +7052,36 @@ class V8IntegrationTest {
         SecurityHelper.recordAppBackgrounded(context, timeoutMinutes = 15, backgroundAtMillis = now)
         assertTrue(SecurityHelper.shouldLockAfterBackground(context, nowMillis = now - 1L))
         SecurityHelper.clearBackgroundState(context)
+    }
+
+    @Test
+    fun test_security_setting_update_preserves_latest_business_profile_values(): Unit = runBlocking {
+        repository.updateBusinessProfileSettings(
+            BusinessSettings(
+                businessName = "پروفایل به‌روز",
+                ownerName = "مدیریت جدید",
+                phoneNumber = "02155555555",
+                currency = "ریال",
+                invoiceFooterNote = "شرایط جدید"
+            )
+        )
+
+        repository.updateSecuritySettings(
+            isPinLockEnabled = true,
+            isSecuritySetupCompleted = true,
+            passwordHash = "نسخه-هش-جدید",
+            pinCode = ""
+        )
+
+        val saved = repository.getSettingsDirect()
+        assertEquals("پروفایل به‌روز", saved.businessName)
+        assertEquals("مدیریت جدید", saved.ownerName)
+        assertEquals("02155555555", saved.phoneNumber)
+        assertEquals("ریال", saved.currency)
+        assertEquals("شرایط جدید", saved.invoiceFooterNote)
+        assertTrue(saved.isPinLockEnabled)
+        assertTrue(saved.isSecuritySetupCompleted)
+        assertEquals("نسخه-هش-جدید", saved.passwordHash)
     }
 
 }
