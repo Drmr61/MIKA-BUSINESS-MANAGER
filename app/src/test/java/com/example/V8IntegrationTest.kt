@@ -5112,6 +5112,27 @@ class V8IntegrationTest {
             runBlocking { repository.recordAccountWithdrawal(minAccountId, 1L) }
         }
         assertEquals(Long.MIN_VALUE, repository.getAccountByIdDirect(minAccountId)!!.currentBalance)
+
+        val transferSourceId = repository.saveAccount(
+            BankAccount(title = "حساب مبدأ انتقال سرریز", currentBalance = 100L)
+        )
+        val transferDestinationId = repository.saveAccount(
+            BankAccount(title = "حساب مقصد انتقال سرریز", currentBalance = Long.MAX_VALUE)
+        )
+        val transferTransactionCount = db.transactionDao().getAllTransactionsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.transferBetweenAccounts(
+                    fromAccountId = transferSourceId,
+                    toAccountId = transferDestinationId,
+                    amount = 1L,
+                    description = "انتقال نباید مقصد را سرریز کند"
+                )
+            }
+        }
+        assertEquals(100L, repository.getAccountByIdDirect(transferSourceId)!!.currentBalance)
+        assertEquals(Long.MAX_VALUE, repository.getAccountByIdDirect(transferDestinationId)!!.currentBalance)
+        assertEquals(transferTransactionCount, db.transactionDao().getAllTransactionsDirect().size)
     }
 
     @Test
