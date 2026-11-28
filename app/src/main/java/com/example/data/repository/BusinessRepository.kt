@@ -239,15 +239,11 @@ class BusinessRepository(private val database: AppDatabase) {
         accountAndSettingsDao.deleteAccount(current)
     }
 
-    suspend fun updateSettings(settings: BusinessSettings) = database.withTransaction {
-        accountAndSettingsDao.insertOrUpdateSettings(settings)
-        insertAuditInCurrentTransaction(
-            action = "ویرایش تنظیمات",
-            entityType = "تنظیمات",
-            entityId = settings.id.toLong(),
-            description = "تنظیمات کسب‌وکار تغییر کرد"
-        )
-    }
+    // Backward-compatible general settings entry point. Authentication fields
+    // are intentionally ignored here and can only be changed through
+    // updateSecuritySettings after the dedicated password-verification flow.
+    suspend fun updateSettings(settings: BusinessSettings) =
+        updateBusinessProfileSettings(settings)
 
     suspend fun updateSecuritySettings(
         isPinLockEnabled: Boolean? = null,
