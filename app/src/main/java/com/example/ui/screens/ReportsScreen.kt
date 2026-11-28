@@ -26,6 +26,8 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val invoiceItems by viewModel.invoiceItems.collectAsStateWithLifecycle()
+    val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
@@ -45,6 +47,23 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     val negativeStockProducts = remember(products) {
         products.filter { !it.isService && it.currentStock < 0.0 }
             .sortedBy { it.currentStock }
+    }
+    val legacyCostSnapshotCount = remember(invoices, invoiceItems, dateFilter) {
+        val reportInvoiceIds = invoices.asSequence()
+            .filter {
+                it.status == "قطعی" &&
+                    it.type in listOf("فروش", "برگشت_فروش") &&
+                    dateFilter.includes(it.timestamp, System.currentTimeMillis())
+            }
+            .map { it.id }
+            .toSet()
+        invoiceItems.count { it.invoiceId in reportInvoiceIds && it.purchaseUnitCost == null }
+    }
+    val negativeStockSaleMovementCount = remember(stockMovements, dateFilter) {
+        val now = System.currentTimeMillis()
+        stockMovements.count {
+            it.type == "خروج_فروش" && it.newStock < 0.0 && dateFilter.includes(it.timestamp, now)
+        }
     }
 
     val expensesByCategory = remember(expenseTransactions) {
@@ -104,6 +123,22 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     ReportLine(label = "سود ناخالص بر اساس بهای خرید اقلام", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
                     Text("برای فاکتورهای جدید، بهای خرید هر کالا در زمان ثبت فاکتور نگهداری می‌شود؛ برای فاکتورهای قدیمی فاقد این سابقه، قیمت خرید فعلی کالا مبنای برآورد است.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (legacyCostSnapshotCount > 0 || negativeStockSaleMovementCount > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val warnings = buildList {
+                            if (legacyCostSnapshotCount > 0) {
+                                add("$legacyCostSnapshotCount ردیف فروش قدیمی snapshot بهای خرید ندارد و با قیمت فعلی برآورد شده است")
+                            }
+                            if (negativeStockSaleMovementCount > 0) {
+                                add("$negativeStockSaleMovementCount گردش فروش در این بازه به موجودی منفی رسیده؛ بهای این بخش ممکن است نیازمند تعدیل خریدهای بعدی باشد")
+                            }
+                        }
+                        Text(
+                            text = "هشدار کیفیت بهای تمام‌شده: " + warnings.joinToString("؛ ") + ". سود این بازه را تخمینی در نظر بگیرید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = RoseExpense
+                        )
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     ReportLine(label = "درآمدهای متفرقه", value = "+ " + CurrencyFormatter.formatAmount(metrics.totalOtherIncome, currency), color = EmeraldSuccess)
                     ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
