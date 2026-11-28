@@ -27,6 +27,7 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculateProductValueTotals
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
@@ -64,16 +65,11 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val totalPurchaseValue = remember(products) {
-        products.filter { !it.isService }.sumOf {
-            (it.currentStock.coerceAtLeast(0.0) * it.purchasePrice.coerceAtLeast(0L)).toLong()
-        }
+    val productValueTotals = remember(products) {
+        calculateProductValueTotals(products)
     }
-    val totalSaleValue = remember(products) {
-        products.filter { !it.isService }.sumOf {
-            (it.currentStock.coerceAtLeast(0.0) * it.salePrice.coerceAtLeast(0L)).toLong()
-        }
-    }
+    val totalPurchaseValue = productValueTotals.purchaseValue.value
+    val totalSaleValue = productValueTotals.saleValue.value
 
     Scaffold(
         floatingActionButton = {
@@ -125,6 +121,13 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )
+                        if (productValueTotals.overflowed) {
+                            Text(
+                                "هشدار: جمع ارزش موجودی از محدوده عددی قابل نمایش خارج شده است.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     Box(
