@@ -5030,24 +5030,31 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_standalone_supplier_refund_rejects_unregistered_cheque_without_posting_bank_49(): Unit = runBlocking {
+    fun test_standalone_unregistered_cheques_are_rejected_for_income_expense_and_supplier_payment_49(): Unit = runBlocking {
         val accountId = repository.saveAccount(
-            BankAccount(title = "حساب برگشت خرید", type = "بانک", currentBalance = 100L)
+            BankAccount(title = "حساب تراکنش چکی مستقل", type = "بانک", currentBalance = 100L)
         )
         val transactionsBefore = repository.allTransactions.first().size
+        val chequeTransactions = listOf(
+            "دریافت_از_تأمین_کننده",
+            "پرداخت_به_تأمین_کننده",
+            "هزینه"
+        )
 
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking {
-                repository.recordTransaction(
-                    FinancialTransaction(
-                        type = "دریافت_از_تأمین_کننده",
-                        amount = 300L,
-                        bankAccountId = accountId,
-                        bankAccountName = "حساب برگشت خرید",
-                        paymentMethod = PaymentMethod.CHEQUE,
-                        description = "چک بابت برگشت خرید که هنوز در دفتر چک ثبت نشده است"
+        chequeTransactions.forEach { transactionType ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordTransaction(
+                        FinancialTransaction(
+                            type = transactionType,
+                            amount = 300L,
+                            bankAccountId = accountId,
+                            bankAccountName = "حساب تراکنش چکی مستقل",
+                            paymentMethod = PaymentMethod.CHEQUE,
+                            description = "چک ثبت‌نشده برای آزمون نوع $transactionType"
+                        )
                     )
-                )
+                }
             }
         }
 
