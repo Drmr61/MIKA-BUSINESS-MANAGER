@@ -2191,8 +2191,8 @@ fun RecordTransactionDialog(
                     amt <= 0L -> "مبلغ باید بزرگ‌تر از صفر باشد."
                     requiresParty && selectedParty == null ->
                         "برای این عملیات، انتخاب یک $partyRole معتبر الزامی است."
-                    requiresParty && accounts.none { it.id == selectedAccountId && it.isActive } ->
-                        "برای این عملیات، انتخاب یک حساب فعال صندوق یا بانک الزامی است."
+                    accounts.none { it.id == selectedAccountId && it.isActive } ->
+                        "برای ثبت تراکنش، انتخاب یک حساب فعال صندوق یا بانک الزامی است."
                     else -> null
                 }
                 if (validationError == null) {
