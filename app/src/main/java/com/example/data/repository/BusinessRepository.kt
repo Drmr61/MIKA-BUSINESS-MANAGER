@@ -469,6 +469,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val preservedClearedChequeIds = mutableSetOf<Long>()
         val effectiveInvoiceNumber: String
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
+        var originalInvoiceWasFinalized = false
         val invoiceId = if (invoice.id == 0L) {
             require(invoice.invoiceNumber.isNotBlank()) { "شماره فاکتور الزامی است." }
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
@@ -481,6 +482,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            originalInvoiceWasFinalized = existingInvoice.status == "قطعی"
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
                 val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
                 require(originalPayments.isNotEmpty()) {
@@ -564,8 +566,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 item.sourceInvoiceItemId?.let(sourceItemsById::get)
                     ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
             } else null
+            // Only finalized documents own an immutable historical cost snapshot.
+            // A draft must use the live moving average when it is finalized/edited.
             val sameProductPreviousCost = previousItem
-                ?.takeIf { it.productId == item.productId }
+                ?.takeIf { originalInvoiceWasFinalized && it.productId == item.productId }
                 ?.purchaseUnitCost
             val purchaseUnitCost = when {
                 sourceItem != null -> sourceItem.purchaseUnitCost ?: product?.purchasePrice
