@@ -34,6 +34,7 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculateSafeLongSum
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
@@ -88,9 +89,10 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     val bouncingCheque by viewModel.bouncingCheque.collectAsStateWithLifecycle()
     val editingChequeBook by viewModel.editingChequeBook.collectAsStateWithLifecycle()
 
-    val totalCashAndBank = remember(accounts) {
-        accounts.sumOf { it.currentBalance }
+    val totalCashAndBankResult = remember(accounts) {
+        calculateSafeLongSum(accounts.map { it.currentBalance })
     }
+    val totalCashAndBank = totalCashAndBankResult.value
 
     Column(
         modifier = Modifier
@@ -117,6 +119,13 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer
                 )
+                if (totalCashAndBankResult.overflowed) {
+                    Text(
+                        "هشدار: جمع مانده حساب‌ها از محدوده عددی قابل نمایش خارج شده است.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
 
