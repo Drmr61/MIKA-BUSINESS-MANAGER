@@ -129,6 +129,8 @@ class BusinessRepository(private val database: AppDatabase) {
                         previousStock = 0.0,
                         newStock = initialStock,
                         unitPrice = normalizedProduct.purchasePrice,
+                        previousPurchaseUnitCost = normalizedProduct.purchasePrice,
+                        newPurchaseUnitCost = normalizedProduct.purchasePrice,
                         reason = "ثبت موجودی اولیه هنگام تعریف کالا",
                         timestamp = System.currentTimeMillis(),
                         dateShamsi = PersianDateHelper.getTodayPersianString()
@@ -504,7 +506,8 @@ class BusinessRepository(private val database: AppDatabase) {
             if (existingInvoice.status == "قطعی") {
                 ensureNoLaterInventoryMovementsForInvoice(
                     invoice = existingInvoice,
-                    originalItems = originalItemsById.values.toList()
+                    originalItems = originalItemsById.values.toList(),
+                    replacementItems = items
                 )
                 val existingCheques = getChequesOwnedByInvoice(existingInvoice)
                 val existingClearedById = existingCheques
@@ -672,35 +675,6 @@ class BusinessRepository(private val database: AppDatabase) {
             .longValueExact()
     }
 
-    /**
-     * Reverse a prior positive-cost receipt. This is used only when there are no
-     * later inventory movements for the affected products; otherwise direct edits
-     * would require repricing downstream sales and are rejected before this point.
-     */
-    private fun calculateAverageAfterRemovingReceipt(
-        currentStock: Double,
-        currentAverageCost: Long,
-        removedQuantity: Double,
-        removedUnitCost: Long
-    ): Long {
-        require(currentStock.isFinite() && removedQuantity.isFinite() && removedQuantity > 0.0)
-        val remainingStock = currentStock - removedQuantity
-        require(remainingStock >= -1e-9) {
-            "این کالا پس از ثبت فاکتور موردنظر مصرف شده است؛ ویرایش مستقیم آن برای جلوگیری از برهم‌خوردن بهای تمام‌شده مجاز نیست."
-        }
-        if (remainingStock <= 1e-9) return currentAverageCost
-        val remainingValue = BigDecimal.valueOf(currentStock)
-            .multiply(BigDecimal.valueOf(currentAverageCost))
-            .subtract(
-                BigDecimal.valueOf(removedQuantity)
-                    .multiply(BigDecimal.valueOf(removedUnitCost))
-            )
-        require(remainingValue.signum() >= 0) {
-            "ارزش باقیمانده موجودی برای معکوس‌سازی میانگین موزون معتبر نیست."
-        }
-        return remainingValue.divide(BigDecimal.valueOf(remainingStock), 0, RoundingMode.HALF_UP)
-            .longValueExact()
-    }
 
     /**
      * Historical weighted-average cost cannot be safely recomputed after later
@@ -709,13 +683,18 @@ class BusinessRepository(private val database: AppDatabase) {
      */
     private suspend fun ensureNoLaterInventoryMovementsForInvoice(
         invoice: Invoice,
-        originalItems: List<InvoiceItem>
+        originalItems: List<InvoiceItem>,
+        replacementItems: List<InvoiceItem> = emptyList()
     ) {
         val allMovements = stockDao.getAllMovementsDirect()
         val linkedMovements = allMovements.filter { it.referenceInvoiceNumber == invoice.invoiceNumber }
         if (linkedMovements.isEmpty()) return
         val lastLinkedMovementId = linkedMovements.maxOf { it.id }
-        val affectedProductIds = (originalItems.map { it.productId } + linkedMovements.map { it.productId }).toSet()
+        val affectedProductIds = (
+            originalItems.map { it.productId } +
+                replacementItems.map { it.productId } +
+                linkedMovements.map { it.productId }
+            ).toSet()
         if (affectedProductIds.isEmpty()) return
         val hasLaterMovement = allMovements.any { movement ->
             movement.id > lastLinkedMovementId &&
@@ -733,6 +712,44 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         require(currentAppliedMovements.all { it.previousStock >= 0.0 }) {
             "این فاکتور زمانی ثبت شده که موجودی کالا منفی بوده است؛ برای حفظ بهای تمام‌شده تاریخی، ویرایش مستقیم آن مجاز نیست."
+        }
+        require(currentAppliedMovements.all {
+            it.previousPurchaseUnitCost != null && it.newPurchaseUnitCost != null
+        }) {
+            "برای این فاکتور قدیمی، تصویر دقیق میانگین بهای خرید در گردش انبار ذخیره نشده است؛ ویرایش خودکار آن ایمن نیست."
+        }
+    }
+
+    /**
+     * Return the exact average cost immediately before this invoice was posted.
+     * The earliest active movement for each product stores that prior snapshot;
+     * the latest movement must still match the Product table's live average.
+     */
+    private suspend fun getPreviousAverageCostsForInvoice(invoice: Invoice): Map<Long, Long> {
+        val linkedMovements = stockDao.getAllMovementsDirect()
+            .filter { it.referenceInvoiceNumber == invoice.invoiceNumber }
+        if (linkedMovements.isEmpty()) return emptyMap()
+        val lastCorrectionId = linkedMovements
+            .filter { it.type == "اصلاح_فاکتور" }
+            .maxOfOrNull { it.id } ?: 0L
+        val activeMovements = linkedMovements.filter {
+            it.id > lastCorrectionId &&
+                it.type != "اصلاح_فاکتور" &&
+                it.type != "ابطال_فاکتور"
+        }
+        return activeMovements.groupBy { it.productId }.mapValues { (productId, movements) ->
+            val first = movements.minBy { it.id }
+            val last = movements.maxBy { it.id }
+            val previousCost = first.previousPurchaseUnitCost
+                ?: throw IllegalStateException("تصویر قبلی میانگین بهای خرید برای فاکتور " + invoice.invoiceNumber + " موجود نیست.")
+            val currentCost = last.newPurchaseUnitCost
+                ?: throw IllegalStateException("تصویر فعلی میانگین بهای خرید برای فاکتور " + invoice.invoiceNumber + " موجود نیست.")
+            val product = productDao.getProductByIdDirect(productId)
+                ?: throw IllegalStateException("کالای متصل به گردش انبار فاکتور یافت نشد.")
+            require(product.purchasePrice == currentCost) {
+                "میانگین بهای خرید کالا با آخرین گردش ثبت‌شده فاکتور همخوانی ندارد؛ عملیات اصلاح متوقف شد."
+            }
+            previousCost
         }
     }
 
@@ -813,6 +830,8 @@ class BusinessRepository(private val database: AppDatabase) {
                         previousStock = product.currentStock,
                         newStock = newStock,
                         unitPrice = inventoryUnitCost,
+                        previousPurchaseUnitCost = product.purchasePrice,
+                        newPurchaseUnitCost = newAverageCost,
                         referenceInvoiceNumber = invoice.invoiceNumber,
                         reason = "ثبت در فاکتور شماره ${invoice.invoiceNumber}",
                         timestamp = invoice.timestamp,
@@ -1149,6 +1168,18 @@ class BusinessRepository(private val database: AppDatabase) {
         val isReturnPurchase = invoice.type == "برگشت_خرید"
         val isIncomingSettlement = isSale || isReturnPurchase
 
+        // Reverse/cancel must have the same dependency safeguards as direct editing.
+        ensureNoLaterInventoryMovementsForInvoice(invoice, items)
+        val previousAverageCosts = getPreviousAverageCostsForInvoice(invoice)
+        val goodsProductIds = items.mapNotNull { item ->
+            productDao.getProductByIdDirect(item.productId)
+                ?.takeIf { !it.isService }
+                ?.id
+        }.toSet()
+        require(previousAverageCosts.keys.containsAll(goodsProductIds)) {
+            "تصویر بهای تمام‌شده یکی از کالاهای این فاکتور موجود نیست؛ اصلاح امن انجام نشد."
+        }
+
         // 1. Reverse Inventory Changes
         for (item in items) {
             val product = productDao.getProductByIdDirect(item.productId)
@@ -1163,22 +1194,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 val newStock = product.currentStock + reverseDelta
                 require(newStock.isFinite()) { "موجودی جدید کالا هنگام اصلاح فاکتور از محدوده عددی معتبر خارج است." }
                 val inventoryUnitCost = item.purchaseUnitCost ?: product.purchasePrice
-                val newAverageCost = when {
-                    reverseDelta > 0.0 -> calculateMovingAverageCost(
-                        previousStock = product.currentStock,
-                        previousAverageCost = product.purchasePrice,
-                        incomingQuantity = reverseDelta,
-                        incomingUnitCost = inventoryUnitCost
-                    )
-                    reverseDelta < 0.0 && (isPurchase || isReturnSale) ->
-                        calculateAverageAfterRemovingReceipt(
-                            currentStock = product.currentStock,
-                            currentAverageCost = product.purchasePrice,
-                            removedQuantity = -reverseDelta,
-                            removedUnitCost = inventoryUnitCost
-                        )
-                    else -> product.purchasePrice
-                }
+                // Restore the exact pre-invoice average snapshot. Reconstructing it
+                // from the rounded current average would introduce rounding drift.
+                val newAverageCost = previousAverageCosts[product.id] ?: product.purchasePrice
                 productDao.updateStockAndPurchasePrice(product.id, newStock, newAverageCost)
 
                 stockDao.insertMovement(
@@ -1190,6 +1208,8 @@ class BusinessRepository(private val database: AppDatabase) {
                         previousStock = product.currentStock,
                         newStock = newStock,
                         unitPrice = inventoryUnitCost,
+                        previousPurchaseUnitCost = product.purchasePrice,
+                        newPurchaseUnitCost = newAverageCost,
                         referenceInvoiceNumber = invoice.invoiceNumber,
                         reason = if (isCancel) "ابطال فاکتور شماره ${invoice.invoiceNumber}" else "اصلاح قبل از ویرایش فاکتور ${invoice.invoiceNumber}",
                         timestamp = System.currentTimeMillis(),
@@ -2018,6 +2038,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 previousStock = product.currentStock,
                 newStock = newStock,
                 unitPrice = product.purchasePrice,
+                previousPurchaseUnitCost = product.purchasePrice,
+                newPurchaseUnitCost = product.purchasePrice,
                 reason = reason,
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = PersianDateHelper.getTodayPersianString()
