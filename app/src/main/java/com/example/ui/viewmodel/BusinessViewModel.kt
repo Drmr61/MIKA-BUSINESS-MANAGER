@@ -217,6 +217,39 @@ internal fun calculateInventoryValuation(products: List<Product>): InventoryValu
     )
 }
 
+internal data class ProductValueTotals(
+    val purchaseValue: SafeLongAmount,
+    val saleValue: SafeLongAmount
+) {
+    val overflowed: Boolean get() = purchaseValue.overflowed || saleValue.overflowed
+}
+
+internal fun calculateProductValueTotals(products: List<Product>): ProductValueTotals {
+    var purchaseValue = BIG_ZERO
+    var saleValue = BIG_ZERO
+    products.filter { !it.isService && it.currentStock > 0.0 && it.currentStock.isFinite() }
+        .forEach { product ->
+            purchaseValue = purchaseValue.add(
+                inventoryProductValueExact(product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+            )
+            saleValue = saleValue.add(
+                inventoryProductValueExact(product.currentStock, product.salePrice.coerceAtLeast(0L))
+            )
+        }
+    return ProductValueTotals(
+        purchaseValue = purchaseValue.toSafeLongAmount(),
+        saleValue = saleValue.toSafeLongAmount()
+    )
+}
+
+internal fun calculateSafeProductValue(quantity: Double, unitPrice: Long): SafeLongAmount =
+    inventoryProductValueExact(quantity, unitPrice.coerceAtLeast(0L)).toSafeLongAmount()
+
+internal fun calculateSafeLongDifference(minuend: Long, subtrahend: Long): SafeLongAmount =
+    java.math.BigInteger.valueOf(minuend)
+        .subtract(java.math.BigInteger.valueOf(subtrahend))
+        .toSafeLongAmount()
+
 internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long {
     val exact = java.math.BigInteger.valueOf(grossProfit)
         .add(java.math.BigInteger.valueOf(otherIncome))
