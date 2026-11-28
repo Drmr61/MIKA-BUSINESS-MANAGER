@@ -5085,6 +5085,46 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_converting_finalized_invoice_to_draft_reverses_prior_stock_effects() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای تبدیل قطعی به پیش‌نویس", purchasePrice = 80L, currentStock = 4.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FINALIZED-TO-DRAFT-STOCK-01",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای تبدیل قطعی به پیش‌نویس",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        val finalized = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(
+            finalized.invoice.copy(status = "پیش‌نویس"),
+            finalized.items,
+            finalized.payments
+        )
+
+        assertEquals("پیش‌نویس", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(
+            0,
+            db.transactionDao().getTransactionsForInvoiceDirect("FINALIZED-TO-DRAFT-STOCK-01").size
+        )
+    }
+
+    @Test
     fun test_finalized_sale_metadata_edit_after_later_stock_movements_does_not_replay_inventory() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای ویرایش غیرانباری", purchasePrice = 100L, currentStock = 5.0)
