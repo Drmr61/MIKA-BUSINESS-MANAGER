@@ -271,10 +271,10 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             }
         }
 
-        // 4. Financial Metric Cards (2 Columns)
+        // 4. Period performance metrics followed by current business snapshot.
         item {
             Text(
-                text = "خلاصه مالی و عملکرد (${dateFilter.title})",
+                text = "عملکرد در بازه: ${dateFilter.title}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -315,7 +315,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "وضعیت فعلی کسب‌وکار (مستقل از بازه انتخابی)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
                     title = "موجودی نقد و بانک",
@@ -325,10 +331,28 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "ارزش موجودی انبار",
+                    title = "ارزش موجودی مثبت انبار",
                     amount = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency),
                     icon = Icons.Default.Inventory2,
                     accentColor = CyanAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(
+                    title = "بهای برآوردی کسری موجودی",
+                    amount = "${CurrencyFormatter.formatAmount(metrics.inventoryShortfallCost, currency)} (${CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString())} کالا)",
+                    icon = Icons.Default.Warning,
+                    accentColor = if (metrics.negativeStockProductCount > 0) RoseExpense else CyanAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCard(
+                    title = "فاکتورهای پرداخت‌نشده",
+                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور",
+                    icon = Icons.Default.Receipt,
+                    accentColor = RoseExpense,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -359,13 +383,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
-                MetricCard(
-                    title = "فاکتورهای پرداخت‌نشده",
-                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور نسیه",
-                    icon = Icons.Default.Receipt,
-                    accentColor = RoseExpense,
-                    modifier = Modifier.weight(1f)
-                )
+
             }
         }
 
