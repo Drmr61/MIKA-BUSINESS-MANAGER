@@ -4746,6 +4746,49 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_receipt_only_invoice_still_allows_empty_items_but_rejects_negative_header_amounts() = runBlocking {
+        val validId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RECEIPT-ONLY-VALID-HEADER-01",
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                subtotal = 0L,
+                finalTotal = 0L,
+                paidAmount = 0L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        assertEquals(
+            0,
+            repository.getInvoiceWithItemsDirect(validId)!!.items.size
+        )
+
+        val beforeCount = db.invoiceDao().getAllInvoicesDirect().size
+        val base = Invoice(
+            invoiceNumber = "NEGATIVE-HEADER-AMOUNT",
+            type = "فروش",
+            dateShamsi = "1405/09/08",
+            status = "پیش‌نویس"
+        )
+        val invalidInvoices = listOf(
+            base.copy(invoiceNumber = "NEG-SUBTOTAL", subtotal = -1L),
+            base.copy(invoiceNumber = "NEG-DISCOUNT", discountAmount = -1L),
+            base.copy(invoiceNumber = "NEG-TAX", taxAmount = -1L),
+            base.copy(invoiceNumber = "NEG-FINAL", finalTotal = -1L),
+            base.copy(invoiceNumber = "NEG-PAID", paidAmount = -1L),
+            base.copy(invoiceNumber = "NEG-REMAINING", remainingBalance = -1L)
+        )
+        invalidInvoices.forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { repository.saveInvoiceWithItems(invalid, emptyList()) }
+            }
+        }
+        assertEquals(beforeCount, db.invoiceDao().getAllInvoicesDirect().size)
+    }
+
+    @Test
     fun test_purchase_invoice_totals_must_match_line_amounts_before_stock_changes() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای کنترل جمع خرید", purchasePrice = 100L, currentStock = 3.0)
