@@ -342,7 +342,7 @@ fun ProductItemCard(
                 )
                 if (product.purchasePrice > 0) {
                     Text(
-                        text = "قیمت خرید: ${CurrencyFormatter.formatAmount(product.purchasePrice, currency)}",
+                        text = "میانگین موزون بهای خرید: ${CurrencyFormatter.formatAmount(product.purchasePrice, currency)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
