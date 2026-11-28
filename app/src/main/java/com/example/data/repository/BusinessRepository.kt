@@ -111,7 +111,9 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = customerDao.getCustomerByIdDirect(customer.id)
                 ?: throw IllegalArgumentException("طرف حساب موردنظر یافت نشد.")
-            customerDao.updateCustomer(customer)
+            // The running balance is ledger-managed; ignore stale balance data
+            // submitted by an already-open customer edit form.
+            customerDao.updateCustomer(customer.copy(currentBalance = current.currentBalance))
             current.id
         }
         insertAuditInCurrentTransaction(
@@ -248,7 +250,9 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
                 ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
-            accountAndSettingsDao.updateAccount(account)
+            // The running balance is transaction-managed; preserve the latest
+            // value read inside this transaction instead of stale form state.
+            accountAndSettingsDao.updateAccount(account.copy(currentBalance = current.currentBalance))
             current.id
         }
         insertAuditInCurrentTransaction(
