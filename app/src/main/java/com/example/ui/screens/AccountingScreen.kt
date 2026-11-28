@@ -1213,14 +1213,26 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         )
                     }
 
-                    OutlinedTextField(
-                        value = balanceInput,
-                        onValueChange = { balanceInput = CurrencyFormatter.formatInput(it) },
-                        label = { Text("موجودی ($currency)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
+                    if (acc.id == 0L) {
+                        OutlinedTextField(
+                            value = balanceInput,
+                            onValueChange = { balanceInput = CurrencyFormatter.formatInput(it) },
+                            label = { Text("موجودی افتتاحیه ($currency)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    } else {
+                        Text(
+                            "مانده فعلی: ${CurrencyFormatter.formatAmount(acc.currentBalance, currency)}",
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "مانده حساب از ثبت دریافت، برداشت، انتقال و وصول/پاس چک تغییر می‌کند و در این فرم قابل ویرایش نیست.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(4.dp))
 
@@ -1255,7 +1267,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                 bankName = bankName.trim(),
                                 accountNumber = accountNumber.trim(),
                                 cardNumber = cardNumber.trim(),
-                                currentBalance = CurrencyFormatter.parseLongInput(balanceInput) ?: 0L,
+                                currentBalance = if (acc.id == 0L) {
+                                    CurrencyFormatter.parseLongInput(balanceInput) ?: 0L
+                                } else acc.currentBalance,
                                 isActive = isActive
                             )
                         )
