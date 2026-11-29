@@ -1840,6 +1840,22 @@ class BusinessRepository(private val database: AppDatabase) {
             transferredDateShamsi = validatedTransferDate,
             transferNotes = notes.trim()
         ))
+        transactionDao.insertTransaction(
+            FinancialTransaction(
+                type = "واگذاری_چک_دریافتی",
+                amount = current.amount,
+                customerId = current.customerId,
+                customerName = current.drawerName.ifBlank { current.customerName },
+                category = "ثبت واگذاری فیزیکی چک",
+                paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+                trackingNumber = current.chequeNumber,
+                referenceInvoiceNumber = current.invoiceNumber,
+                description = "چک دریافتی شماره ${current.chequeNumber} به ${recipientName.trim()} واگذار شد؛ این ثبت به‌تنهایی مانده تأمین‌کننده یا هزینه را تغییر نمی‌دهد." +
+                    notes.trim().takeIf { it.isNotBlank() }?.let { " | $it" }.orEmpty(),
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = validatedTransferDate
+            )
+        )
         insertAuditInCurrentTransaction(
             action = "واگذاری چک مشتری",
             entityType = "چک",
@@ -3606,10 +3622,14 @@ class BusinessRepository(private val database: AppDatabase) {
                 "برگشت_پرداخت_چک",
                 "برگشت_چک_وصول_نشده",
                 "استرداد_چک_وصول_نشده",
-                "ابطال_چک_وصول_نشده"
+                "ابطال_چک_وصول_نشده",
+                "واگذاری_چک_دریافتی"
             )
             return transactions
-                .filter { it.paymentMethod == PaymentMethod.CHEQUE && it.type in chequeEventTypes }
+                .filter {
+                    it.paymentMethod in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
+                        it.type in chequeEventTypes
+                }
                 .sortedWith(compareBy<FinancialTransaction> { it.timestamp }.thenBy { it.id })
         }
     }
