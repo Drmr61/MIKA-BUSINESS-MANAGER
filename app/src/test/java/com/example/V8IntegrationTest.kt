@@ -4589,6 +4589,23 @@ class V8IntegrationTest {
         assertEquals(100L, allocation.adjustmentAmount)
         assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
 
+        val beforeFailedEdit = db.negativeStockCostDao().getAllCostAllocationsDirect()
+        val purchaseWithItems = repository.getInvoiceWithItemsDirect(purchaseId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    purchaseWithItems.invoice.copy(
+                        notes = "تغییر مقدار نباید مجاز باشد",
+                        subtotal = 320L,
+                        finalTotal = 320L
+                    ),
+                    purchaseWithItems.items.map { it.copy(quantity = 4.0, totalPrice = 320L) }
+                )
+            }
+        }
+        assertEquals(beforeFailedEdit, db.negativeStockCostDao().getAllCostAllocationsDirect())
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "FIFO-INTEGRATION-RETURN",
@@ -4634,18 +4651,6 @@ class V8IntegrationTest {
             )
         )
 
-        val beforeFailedEdit = db.negativeStockCostDao().getAllCostAllocationsDirect()
-        val purchaseWithItems = repository.getInvoiceWithItemsDirect(purchaseId)!!
-        assertThrows(IllegalArgumentException::class.java) {
-            runBlocking {
-                repository.saveInvoiceWithItems(
-                    purchaseWithItems.invoice.copy(notes = "تغییر مقدار نباید مجاز باشد"),
-                    purchaseWithItems.items.map { it.copy(quantity = 4.0, totalPrice = 320L) }
-                )
-            }
-        }
-        assertEquals(beforeFailedEdit, db.negativeStockCostDao().getAllCostAllocationsDirect())
-        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
     }
 
     @Test
