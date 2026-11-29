@@ -1238,7 +1238,13 @@ class BusinessRepository(private val database: AppDatabase) {
         val sourceItemId = item.sourceInvoiceItemId ?: return
         require(item.id > 0L) { "برای ثبت معکوس‌سازی بهای کسری، شناسه ردیف برگشت لازم است." }
         val dao = database.negativeStockCostDao()
-        val layer = dao.getShortageLayerForSourceItem(sourceItemId) ?: return
+        val layer = dao.getShortageLayerForSourceItem(sourceItemId)
+        if (layer == null) {
+            require(dao.getOpenShortageLayers(item.productId).isEmpty()) {
+                "این برگشت از فروش به ردیفی مربوط است که لایه کسری ندارد، اما برای همین کالا کسری فروش دیگری باز است؛ تا زمان تخصیص امن کالای برگشتی به کسری‌های قدیمی، ثبت برگشت متوقف شد."
+            }
+            return
+        }
 
         val original = layer.originalQuantity.toBigDecimal()
         val alreadyReturned = layer.returnedQuantity.toBigDecimal()
