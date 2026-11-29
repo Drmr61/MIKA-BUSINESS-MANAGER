@@ -590,6 +590,7 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                                 "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
                                 "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
                                 "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
+                                "واگذاری_چک_دریافتی" -> "واگذاری فیزیکی چک به شخص ثالث"
                                 else -> event.type.replace("_", " ")
                             }
                             Text(eventTitle, fontSize = 10.sp, fontWeight = FontWeight.Medium)
