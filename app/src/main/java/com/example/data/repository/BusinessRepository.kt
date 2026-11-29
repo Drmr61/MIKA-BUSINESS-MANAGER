@@ -804,7 +804,16 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
             )
         }
-        if (mappedItems.isNotEmpty()) invoiceDao.insertInvoiceItemsStrict(mappedItems)
+        // Room-generated item IDs are required by the inventory cost ledger.
+        // Capture them immediately so every shortage/allocation record can point to
+        // the exact persisted invoice line rather than a transient UI identity.
+        val persistedItems = if (mappedItems.isNotEmpty()) {
+            val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(mappedItems)
+            require(insertedItemIds.size == mappedItems.size && insertedItemIds.all { it > 0L }) {
+                "شناسه ردیف‌های ثبت‌شده فاکتور معتبر نیست."
+            }
+            mappedItems.mapIndexed { index, item -> item.copy(id = insertedItemIds[index]) }
+        } else emptyList()
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
         val persistedPayments: List<InvoicePayment> = if (mappedPayments.isNotEmpty()) {
@@ -816,7 +825,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (finalInvoice.status == "قطعی") {
             applyFinalizedInvoiceEffects(
                 invoice = finalInvoice,
-                items = mappedItems,
+                items = persistedItems,
                 payments = persistedPayments,
                 preservedClearedChequeIds = preservedClearedChequeIds,
                 preserveInventoryEffects = preserveInventoryEffectsOnEdit,
