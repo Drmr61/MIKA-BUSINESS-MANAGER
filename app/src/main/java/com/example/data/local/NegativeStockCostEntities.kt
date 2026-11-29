@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -29,6 +30,7 @@ data class NegativeStockShortageLayerEntity(
     val sourceInvoiceItemId: Long,
     val createdAt: Long,
     val originalQuantity: String,
+    @ColumnInfo(defaultValue = "'0'")
     val returnedQuantity: String = "0",
     val openQuantity: String,
     val provisionalUnitCost: Long
