@@ -2640,13 +2640,16 @@ class BusinessRepository(private val database: AppDatabase) {
         adjustAccountBalanceChecked(bankAccountId, amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
-                type = "درآمد_متفرقه",
+                // A cash/bank deposit is not necessarily revenue. Capital,
+                // loan proceeds, transfers and opening-balance corrections must
+                // stay outside profit until their accounting nature is explicit.
+                type = "واریز_غیرعملیاتی",
                 amount = amount,
                 bankAccountId = bankAccountId,
                 bankAccountName = account.title,
                 category = category,
                 paymentMethod = if (account.type == "صندوق") "نقدی" else "حواله_بانکی",
-                description = description.ifBlank { "واریز وجه به حساب ${account.title}" },
+                description = description.ifBlank { "واریز وجه به حساب ${account.title} (ماهیت درآمدی ثبت نشده)" },
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = dateShamsi
             )
@@ -2668,13 +2671,15 @@ class BusinessRepository(private val database: AppDatabase) {
         adjustAccountBalanceChecked(bankAccountId, -amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
-                type = "هزینه",
+                // A withdrawal is not automatically an operating expense. Owner
+                // draws, loan principal and transfers must not reduce profit by default.
+                type = "برداشت_غیرعملیاتی",
                 amount = amount,
                 bankAccountId = bankAccountId,
                 bankAccountName = account.title,
                 category = category,
                 paymentMethod = if (account.type == "صندوق") "نقدی" else "حواله_بانکی",
-                description = description.ifBlank { "برداشت وجه از حساب ${account.title}" },
+                description = description.ifBlank { "برداشت وجه از حساب ${account.title} (ماهیت هزینه‌ای ثبت نشده)" },
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = dateShamsi
             )
