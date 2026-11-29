@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
+import com.example.data.accounting.NegativeStockFifoAllocator
 import com.example.data.local.*
 import com.example.util.PersianDateHelper
 import java.math.BigDecimal
@@ -1110,6 +1111,209 @@ class BusinessRepository(private val database: AppDatabase) {
                 "موجودی کالا با آخرین گردش ثبت‌شده فاکتور همخوانی ندارد؛ عملیات اصلاح متوقف شد."
             }
             previousCost
+        }
+    }
+
+    private suspend fun recordNegativeStockShortage(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        provisionalUnitCost: Long
+    ) {
+        require(item.id > 0L) { "برای ثبت کسری انبار، شناسه پایدار ردیف فروش لازم است." }
+        val soldQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val availablePositiveStock = NegativeStockFifoAllocator.quantity(product.currentStock.coerceAtLeast(0.0))
+        val shortage = soldQuantity.subtract(availablePositiveStock).max(BigDecimal.ZERO).stripTrailingZeros()
+        if (shortage.signum() <= 0) return
+
+        val dao = database.negativeStockCostDao()
+        require(dao.getShortageLayerForSourceItem(item.id) == null) {
+            "برای این ردیف فروش قبلاً لایه کسری ثبت شده است؛ از ثبت دوباره اثر انبار جلوگیری شد."
+        }
+        val quantityText = shortage.toPlainString()
+        dao.insertShortageLayer(
+            NegativeStockShortageLayerEntity(
+                productId = product.id,
+                sourceInvoiceId = invoice.id,
+                sourceInvoiceItemId = item.id,
+                createdAt = invoice.timestamp,
+                originalQuantity = quantityText,
+                returnedQuantity = "0",
+                openQuantity = quantityText,
+                provisionalUnitCost = provisionalUnitCost
+            )
+        )
+    }
+
+    private suspend fun allocatePurchaseToNegativeStockShortages(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        actualUnitCost: Long
+    ) {
+        require(item.id > 0L) { "برای تخصیص بهای خرید، شناسه پایدار ردیف فاکتور لازم است." }
+        val dao = database.negativeStockCostDao()
+        val storedLayers = dao.getOpenShortageLayers(product.id)
+        if (storedLayers.isEmpty()) return
+
+        val layers = storedLayers.map { layer ->
+            NegativeStockFifoAllocator.ShortageLayer(
+                id = layer.id,
+                productId = layer.productId,
+                sourceInvoiceId = layer.sourceInvoiceId,
+                sourceInvoiceItemId = layer.sourceInvoiceItemId,
+                createdAt = layer.createdAt,
+                openQuantity = layer.openQuantity.toBigDecimal(),
+                provisionalUnitCost = layer.provisionalUnitCost
+            )
+        }
+        val receipt = NegativeStockFifoAllocator.PurchaseReceipt(
+            invoiceId = invoice.id,
+            invoiceItemId = item.id,
+            productId = product.id,
+            createdAt = invoice.timestamp,
+            quantity = NegativeStockFifoAllocator.quantity(item.quantity),
+            actualUnitCost = actualUnitCost
+        )
+        val result = NegativeStockFifoAllocator.allocate(product.id, layers, receipt)
+        val storedById = storedLayers.associateBy { it.id }
+
+        result.remainingOpenQuantities.forEach { (layerId, remainingQuantity) ->
+            val stored = storedById[layerId] ?: error("لایه کسری در زمان تخصیص خرید یافت نشد.")
+            val newOpen = remainingQuantity.stripTrailingZeros().toPlainString()
+            if (newOpen != stored.openQuantity) {
+                val changed = dao.updateReturnAndOpenQuantitiesIfUnchanged(
+                    id = stored.id,
+                    expectedOpenQuantity = stored.openQuantity,
+                    newOpenQuantity = newOpen,
+                    expectedReturnedQuantity = stored.returnedQuantity,
+                    newReturnedQuantity = stored.returnedQuantity
+                )
+                require(changed == 1) {
+                    "مانده لایه کسری هم‌زمان تغییر کرده است؛ تخصیص خرید برای جلوگیری از ثبت ناسازگار متوقف شد."
+                }
+            }
+        }
+
+        result.allocations.forEach { allocation ->
+            val key = "purchase-item:" + allocation.purchaseInvoiceItemId + ":shortage-layer:" + allocation.shortageLayerId
+            require(dao.getAllocationByIdempotencyKey(key) == null) {
+                "این ردیف خرید قبلاً به لایه کسری تخصیص یافته است؛ از تعدیل دوباره بهای تمام‌شده جلوگیری شد."
+            }
+            dao.insertCostAllocation(
+                NegativeStockCostAllocationEntity(
+                    idempotencyKey = key,
+                    entryType = "ALLOCATION",
+                    shortageLayerId = allocation.shortageLayerId,
+                    productId = product.id,
+                    sourceInvoiceId = allocation.sourceInvoiceId,
+                    sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                    purchaseInvoiceId = allocation.purchaseInvoiceId,
+                    purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                    allocatedQuantity = allocation.quantity.stripTrailingZeros().toPlainString(),
+                    provisionalUnitCost = allocation.provisionalUnitCost,
+                    actualUnitCost = allocation.actualUnitCost,
+                    adjustmentAmount = allocation.adjustmentAmount,
+                    createdAt = invoice.timestamp
+                )
+            )
+        }
+    }
+
+    /**
+     * A sales return consumes any still-open shortage first, then reverses the most
+     * recent covered allocations. This deterministic rule keeps partial returns exact.
+     */
+    private suspend fun applySalesReturnToNegativeStockShortage(
+        invoice: Invoice,
+        item: InvoiceItem
+    ) {
+        val sourceItemId = item.sourceInvoiceItemId ?: return
+        require(item.id > 0L) { "برای ثبت معکوس‌سازی بهای کسری، شناسه ردیف برگشت لازم است." }
+        val dao = database.negativeStockCostDao()
+        val layer = dao.getShortageLayerForSourceItem(sourceItemId) ?: return
+
+        val original = layer.originalQuantity.toBigDecimal()
+        val alreadyReturned = layer.returnedQuantity.toBigDecimal()
+        val remainingShortage = original.subtract(alreadyReturned).max(BigDecimal.ZERO)
+        val returnQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val shortageReturnQuantity = returnQuantity.min(remainingShortage).stripTrailingZeros()
+        if (shortageReturnQuantity.signum() <= 0) return
+
+        val openQuantity = layer.openQuantity.toBigDecimal()
+        val consumedOpen = shortageReturnQuantity.min(openQuantity).stripTrailingZeros()
+        var quantityToReverse = shortageReturnQuantity.subtract(consumedOpen).stripTrailingZeros()
+
+        if (quantityToReverse.signum() > 0) {
+            val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
+            val reversals = entries.filter { it.entryType == "REVERSAL" }
+            val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
+
+            for (allocation in allocations) {
+                if (quantityToReverse.signum() <= 0) break
+                val priorReversals = reversals.filter { it.reversesAllocationId == allocation.id }
+                val alreadyReversedQuantity = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
+                    total.add(reversal.allocatedQuantity.toBigDecimal())
+                }
+                val available = allocation.allocatedQuantity.toBigDecimal()
+                    .subtract(alreadyReversedQuantity).max(BigDecimal.ZERO)
+                if (available.signum() <= 0) continue
+
+                val take = available.min(quantityToReverse).stripTrailingZeros()
+                val cumulativeReversed = alreadyReversedQuantity.add(take)
+                val unitDifference = BigDecimal.valueOf(allocation.actualUnitCost)
+                    .subtract(BigDecimal.valueOf(allocation.provisionalUnitCost))
+                val targetCumulativeAdjustment = unitDifference.multiply(cumulativeReversed)
+                    .setScale(0, RoundingMode.HALF_UP)
+                val priorReversalAdjustment = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
+                    total.add(BigDecimal.valueOf(reversal.adjustmentAmount))
+                }
+                val reversalAdjustment = targetCumulativeAdjustment
+                    .add(priorReversalAdjustment)
+                    .negate()
+                    .longValueExact()
+                val key = "return-item:" + item.id + ":allocation:" + allocation.id
+                require(dao.getAllocationByIdempotencyKey(key) == null) {
+                    "این ردیف برگشت قبلاً تخصیص خرید را معکوس کرده است؛ عملیات تکراری متوقف شد."
+                }
+                dao.insertCostAllocation(
+                    NegativeStockCostAllocationEntity(
+                        idempotencyKey = key,
+                        entryType = "REVERSAL",
+                        shortageLayerId = allocation.shortageLayerId,
+                        productId = allocation.productId,
+                        sourceInvoiceId = allocation.sourceInvoiceId,
+                        sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                        purchaseInvoiceId = allocation.purchaseInvoiceId,
+                        purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                        allocatedQuantity = take.toPlainString(),
+                        provisionalUnitCost = allocation.provisionalUnitCost,
+                        actualUnitCost = allocation.actualUnitCost,
+                        adjustmentAmount = reversalAdjustment,
+                        createdAt = invoice.timestamp,
+                        reversesAllocationId = allocation.id,
+                        sourceReturnInvoiceId = invoice.id,
+                        sourceReturnInvoiceItemId = item.id
+                    )
+                )
+                quantityToReverse = quantityToReverse.subtract(take)
+            }
+            require(quantityToReverse.signum() == 0) {
+                "مقدار برگشت از مقدار تخصیص‌یافته به کسری بیشتر است؛ بازسازی دفتر بهای تمام‌شده لازم است."
+            }
+        }
+
+        val newReturned = alreadyReturned.add(shortageReturnQuantity).stripTrailingZeros().toPlainString()
+        val newOpen = openQuantity.subtract(consumedOpen).stripTrailingZeros().toPlainString()
+        val changed = dao.updateReturnAndOpenQuantitiesIfUnchanged(
+            id = layer.id,
+            expectedOpenQuantity = layer.openQuantity,
+            newOpenQuantity = newOpen,
+            expectedReturnedQuantity = layer.returnedQuantity,
+            newReturnedQuantity = newReturned
+        )
+        require(changed == 1) {
+            "لایه کسری هنگام ثبت برگشت تغییر کرده است؛ عملیات برای حفظ صحت سوابق متوقف شد."
         }
     }
 
