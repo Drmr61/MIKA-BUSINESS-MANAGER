@@ -15,8 +15,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 3)
-        root.put("schemaVersion", 3)
+        root.put("version", 4)
+        root.put("schemaVersion", 4)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
@@ -195,6 +195,51 @@ object BackupHelper {
             movementsArray.put(obj)
         }
         root.put("stock_movements", movementsArray)
+
+        // 8A. Negative-stock shortage layers (exact quantities are decimal strings).
+        @Suppress("UNCHECKED_CAST")
+        val shortageLayers = data["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()
+        val shortageLayersArray = JSONArray()
+        for (layer in shortageLayers) {
+            shortageLayersArray.put(JSONObject().apply {
+                put("id", layer.id)
+                put("productId", layer.productId)
+                put("sourceInvoiceId", layer.sourceInvoiceId)
+                put("sourceInvoiceItemId", layer.sourceInvoiceItemId)
+                put("createdAt", layer.createdAt)
+                put("originalQuantity", layer.originalQuantity)
+                put("openQuantity", layer.openQuantity)
+                put("provisionalUnitCost", layer.provisionalUnitCost)
+            })
+        }
+        root.put("negative_stock_shortage_layers", shortageLayersArray)
+
+        // 8B. Append-only cost allocations and reversal entries.
+        @Suppress("UNCHECKED_CAST")
+        val costAllocations = data["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()
+        val costAllocationsArray = JSONArray()
+        for (entry in costAllocations) {
+            costAllocationsArray.put(JSONObject().apply {
+                put("id", entry.id)
+                put("idempotencyKey", entry.idempotencyKey)
+                put("entryType", entry.entryType)
+                put("shortageLayerId", entry.shortageLayerId)
+                put("productId", entry.productId)
+                put("sourceInvoiceId", entry.sourceInvoiceId)
+                put("sourceInvoiceItemId", entry.sourceInvoiceItemId)
+                put("purchaseInvoiceId", entry.purchaseInvoiceId)
+                put("purchaseInvoiceItemId", entry.purchaseInvoiceItemId)
+                put("allocatedQuantity", entry.allocatedQuantity)
+                put("provisionalUnitCost", entry.provisionalUnitCost)
+                put("actualUnitCost", entry.actualUnitCost)
+                put("adjustmentAmount", entry.adjustmentAmount)
+                put("createdAt", entry.createdAt)
+                entry.reversesAllocationId?.let { put("reversesAllocationId", it) }
+                entry.sourceReturnInvoiceId?.let { put("sourceReturnInvoiceId", it) }
+                entry.sourceReturnInvoiceItemId?.let { put("sourceReturnInvoiceItemId", it) }
+            })
+        }
+        root.put("negative_stock_cost_allocations", costAllocationsArray)
 
         // 9. Financial Transactions
         @Suppress("UNCHECKED_CAST")
