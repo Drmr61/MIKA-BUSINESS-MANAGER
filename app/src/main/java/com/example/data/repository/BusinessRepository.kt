@@ -1333,14 +1333,20 @@ class BusinessRepository(private val database: AppDatabase) {
             require(invoice.paymentMethod !in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
                 "برای ثبت پرداخت چکی، ردیف پرداخت با مشخصات کامل چک الزامی است؛ ثبت تک‌پرداختی بدون شناسه چک مجاز نیست."
             }
-            require(invoice.bankAccountId != null) {
+            require(invoice.paymentMethod in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+                "روش پرداخت فاکتور قدیمی معتبر نیست؛ روش تسویه باید پیش از ثبت مالی تطبیق داده شود."
+            }
+            val legacyAccountId = requireNotNull(invoice.bankAccountId) {
                 "برای تسویه تک‌پرداختی نقدی، کارتخوان یا حواله، حساب صندوق یا بانک باید مشخص باشد."
+            }
+            val legacyAccount = accountAndSettingsDao.getAccountByIdDirect(legacyAccountId)
+                ?: throw IllegalArgumentException("حساب مالی ثبت‌شده در تسویه قدیمی یافت نشد.")
+            require(legacyAccount.isActive) {
+                "حساب مالی غیرفعال است؛ برای ثبت تسویه فاکتور قدیمی ابتدا حساب را فعال کنید."
             }
             // Fallback for single payment mode (backward compatibility)
             val txType = settlementTransactionType
-            val accountTitle = invoice.bankAccountId?.let { accId ->
-                accountAndSettingsDao.getAccountByIdDirect(accId)?.title
-            } ?: "صندوق نقدی"
+            val accountTitle = legacyAccount.title
 
             transactionDao.insertTransaction(
                 FinancialTransaction(
