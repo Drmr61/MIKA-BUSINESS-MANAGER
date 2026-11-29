@@ -8454,7 +8454,7 @@ class V8IntegrationTest {
             )
         )
 
-        repository.saveInvoiceWithItems(
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PURCHASE-SOURCE-FOR-RETURN-61",
                 type = "خرید",
@@ -8480,6 +8480,36 @@ class V8IntegrationTest {
             ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
         )
+        val sourcePurchaseItem = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!.items.single()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-RETURN-OVER-QUANTITY-61",
+                        type = "برگشت_خرید",
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده ویرایش برگشت خرید",
+                        dateShamsi = "1405/10/28",
+                        sourceInvoiceId = sourcePurchaseId,
+                        subtotal = 500L,
+                        finalTotal = 500L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای برگشت خرید قابل ویرایش",
+                            quantity = 5.0,
+                            unitPrice = 100L,
+                            totalPrice = 500L,
+                            sourceInvoiceItemId = sourcePurchaseItem.id
+                        )
+                    )
+                )
+            }
+        }
+        assertEquals(6.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
 
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
@@ -8492,6 +8522,7 @@ class V8IntegrationTest {
                 finalTotal = 200L,
                 paidAmount = 50L,
                 remainingBalance = 150L,
+                sourceInvoiceId = sourcePurchaseId,
                 paymentMethod = PaymentMethod.CASH,
                 status = "قطعی"
             ),
@@ -8502,7 +8533,8 @@ class V8IntegrationTest {
                     quantity = 2.0,
                     unitPrice = 100L,
                     totalPrice = 200L,
-                    purchaseUnitCost = 100L
+                    purchaseUnitCost = 100L,
+                    sourceInvoiceItemId = sourcePurchaseItem.id
                 )
             ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 50L, bankAccountId = bankId))
