@@ -860,6 +860,8 @@ class BusinessRepository(private val database: AppDatabase) {
             originalInvoice.status != replacementInvoice.status ||
             originalInvoice.dateShamsi != replacementInvoice.dateShamsi ||
             originalInvoice.timestamp != replacementInvoice.timestamp ||
+            (originalInvoice.type in listOf("برگشت_فروش", "برگشت_خرید") &&
+                originalInvoice.sourceInvoiceId != replacementInvoice.sourceInvoiceId) ||
             originalItemsById.size != replacementItems.size ||
             replacementItems.map { it.id }.toSet().size != replacementItems.size ||
             replacementItems.map { it.id }.toSet() != originalItemsById.keys
@@ -871,13 +873,16 @@ class BusinessRepository(private val database: AppDatabase) {
 
         return replacementItems.mapIndexed { index, item ->
             val previous = originalItemsById[item.id] ?: return false
-            if (previous.productId != item.productId || previous.quantity != item.quantity) {
+            if (previous.productId != item.productId ||
+                previous.quantity != item.quantity ||
+                previous.purchaseUnitCost != item.purchaseUnitCost
+            ) {
                 return false
             }
             if (replacementInvoice.type == "خرید" &&
                 previous.purchaseUnitCost != replacementPurchaseCosts[index]
             ) return false
-            if (replacementInvoice.type == "برگشت_فروش" &&
+            if (replacementInvoice.type in listOf("برگشت_فروش", "برگشت_خرید") &&
                 previous.sourceInvoiceItemId != item.sourceInvoiceItemId
             ) return false
             true
