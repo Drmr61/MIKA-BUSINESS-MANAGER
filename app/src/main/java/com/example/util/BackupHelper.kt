@@ -896,13 +896,15 @@ object BackupHelper {
 
             data class LayerFact(
                 val id: Long, val productId: Long, val invoiceId: Long, val itemId: Long,
-                val original: java.math.BigDecimal, val open: java.math.BigDecimal
+                val original: java.math.BigDecimal, val returned: java.math.BigDecimal,
+                val open: java.math.BigDecimal
             )
             val layerFacts = mutableMapOf<Long, LayerFact>()
             val layerIdBySourceItem = mutableMapOf<Long, Long>()
             (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).forEach {
                 layerFacts[it.id] = LayerFact(it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId,
-                    decimal(it.originalQuantity, "originalQuantity"), decimal(it.openQuantity, "openQuantity"))
+                    decimal(it.originalQuantity, "originalQuantity"), decimal(it.returnedQuantity, "returnedQuantity"),
+                    decimal(it.openQuantity, "openQuantity"))
                 layerIdBySourceItem[it.sourceInvoiceItemId] = it.id
             }
             root.optJSONArray("negative_stock_shortage_layers")?.let { array ->
@@ -913,8 +915,10 @@ object BackupHelper {
                     val invoiceId = obj.optLong("sourceInvoiceId", 0L)
                     val itemId = obj.optLong("sourceInvoiceItemId", 0L)
                     val original = decimal(obj.optString("originalQuantity"), "originalQuantity")
+                    val returned = decimal(obj.optString("returnedQuantity", "0"), "returnedQuantity")
                     val open = decimal(obj.optString("openQuantity"), "openQuantity")
-                    require(id > 0L && productId > 0L && original.signum() > 0 && open <= original &&
+                    require(id > 0L && productId > 0L && original.signum() > 0 &&
+                        returned <= original && open <= original.subtract(returned) &&
                         obj.optLong("provisionalUnitCost", -1L) >= 0L) {
                         "بازیابی متوقف شد: اطلاعات لایه کسری ناقص یا ناسازگار است."
                     }
@@ -930,7 +934,7 @@ object BackupHelper {
                     require(item != null && item.invoiceId == invoiceId && item.productId == productId) {
                         "بازیابی متوقف شد: ردیف مبدأ لایه کسری با فاکتور یا کالا تطبیق ندارد."
                     }
-                    layerFacts[id] = LayerFact(id, productId, invoiceId, itemId, original, open)
+                    layerFacts[id] = LayerFact(id, productId, invoiceId, itemId, original, returned, open)
                 }
             }
 
@@ -1025,7 +1029,7 @@ object BackupHelper {
                 require(netAllocated.signum() >= 0 && netAllocated <= layer.original) {
                     "بازیابی متوقف شد: مجموع تخصیص‌های لایه کسری از مقدار مجاز خارج شده است."
                 }
-                require(layer.original.subtract(netAllocated).compareTo(layer.open) == 0) {
+                require(layer.original.subtract(layer.returned).subtract(netAllocated).compareTo(layer.open) == 0) {
                     "بازیابی متوقف شد: مانده باز لایه کسری با دفتر تخصیص‌ها همخوانی ندارد."
                 }
             }
