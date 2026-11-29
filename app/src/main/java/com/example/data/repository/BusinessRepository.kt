@@ -1780,6 +1780,22 @@ class BusinessRepository(private val database: AppDatabase) {
         val validatedCheque = cheque.copy(
             dueDateShamsi = normalizeAndValidateChequeDate(cheque.dueDateShamsi)
         )
+        validatedCheque.customerId?.let { customerId ->
+            val linkedParty = customerDao.getCustomerByIdDirect(customerId)
+                ?: throw IllegalArgumentException("طرف حساب مرتبط با چک یافت نشد.")
+            val allowedPartyTypes = if (validatedCheque.type == ChequeType.RECEIVABLE) {
+                setOf("مشتری", "هر دو")
+            } else {
+                setOf("تأمین‌کننده", "هر دو")
+            }
+            require(linkedParty.type in allowedPartyTypes) {
+                if (validatedCheque.type == ChequeType.RECEIVABLE) {
+                    "چک دریافتی فقط می‌تواند به مشتری یا طرف حساب دوگانه متصل شود."
+                } else {
+                    "چک پرداختی فقط می‌تواند به تأمین‌کننده یا طرف حساب دوگانه متصل شود."
+                }
+            }
+        }
         val savedId = if (validatedCheque.id == 0L) {
             require(validatedCheque.status == ChequeStatus.PENDING) {
                 "چک جدید فقط با وضعیت «در انتظار وصول» قابل ثبت است."
@@ -1805,10 +1821,15 @@ class BusinessRepository(private val database: AppDatabase) {
                 existing.chequeNumber == validatedCheque.chequeNumber &&
                 existing.invoiceId == validatedCheque.invoiceId &&
                 existing.invoiceNumber == validatedCheque.invoiceNumber &&
-                existing.customerId == validatedCheque.customerId &&
+                (existing.customerId == validatedCheque.customerId ||
+                    (existing.customerId == null &&
+                        validatedCheque.customerId != null &&
+                        existing.status == ChequeStatus.PENDING &&
+                        existing.invoiceId == null &&
+                        existing.invoiceNumber.isBlank())) &&
                 existing.depositedBankAccountId == validatedCheque.depositedBankAccountId
             ) {
-                "مشخصات مالی و هویتی چک پس از ثبت قابل ویرایش نیست؛ برای اصلاح، عملیات کنترل‌شده لازم است."
+                "مشخصات مالی و هویتی چک پس از ثبت قابل ویرایش نیست؛ فقط اتصال اولیه چک مستقلِ در انتظار وصول به طرف حساب مجاز است."
             }
             chequeDao.updateCheque(validatedCheque)
             validatedCheque.id
@@ -2100,6 +2121,7 @@ class BusinessRepository(private val database: AppDatabase) {
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
         adjustAccountBalanceChecked(accountId, -cheque.amount)
+        adjustStandaloneReceivableChequePartyBalance(cheque, cheque.amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
                 // A bounced/refunded incoming cheque reverses a receipt; it is
@@ -2195,6 +2217,30 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+
+    /**
+     * A standalone receivable cheque is a customer receipt only when it has an
+     * explicit customer link and no invoice/payment ownership. Invoice-linked cheques
+     * already affect the party balance through invoice settlement and must never be
+     * adjusted a second time here.
+     */
+    private suspend fun adjustStandaloneReceivableChequePartyBalance(
+        cheque: Cheque,
+        delta: Long
+    ) {
+        if (cheque.type != ChequeType.RECEIVABLE ||
+            cheque.invoiceId != null ||
+            cheque.invoiceNumber.isNotBlank()
+        ) return
+        val customerId = cheque.customerId ?: return
+        val customer = customerDao.getCustomerByIdDirect(customerId)
+            ?: throw IllegalStateException("مشتری متصل به چک مستقل یافت نشد؛ عملیات مالی متوقف شد.")
+        require(customer.type == "مشتری" || customer.type == "هر دو") {
+            "طرف حساب متصل به چک دریافتی دیگر مشتری معتبر نیست؛ عملیات متوقف شد."
+        }
+        adjustCustomerBalanceChecked(customerId, delta)
+    }
+
     /** All status and accounting effects are committed atomically. */
     suspend fun updateChequeStatusWithFinancialEffect(
         chequeId: Long,
@@ -2286,6 +2332,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 if (isReceivable) {
                     // چک دریافتی: موجودی بانک افزایش می‌یابد
                     adjustAccountBalanceChecked(accountId, cheque.amount)
+                    adjustStandaloneReceivableChequePartyBalance(cheque, -cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
                             type = clearedTransactionType,
