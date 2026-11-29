@@ -2570,6 +2570,11 @@ class BusinessRepository(private val database: AppDatabase) {
         require(payment.method != PaymentMethod.RECEIVED_CHEQUE || invoice.type == "خرید") {
             "چک دریافتی از مشتری فقط برای تسویه فاکتور خرید قابل استفاده است."
         }
+        if (payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+            requireNotNull(payment.bankAccountId) {
+                "برای ثبت دریافت یا پرداخت نقدی، کارتخوان یا حواله، انتخاب حساب صندوق یا بانک الزامی است."
+            }
+        }
         payment.bankAccountId?.let { accountId ->
             val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
                 ?: throw IllegalArgumentException("حساب انتخاب‌شده برای دریافت یافت نشد.")
