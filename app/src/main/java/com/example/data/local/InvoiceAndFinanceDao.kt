@@ -72,6 +72,11 @@ interface InvoiceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoiceItems(items: List<InvoiceItem>)
 
+    // Strict insertion for repository-controlled invoice edits. Existing identities
+    // must never be silently replaced by a row from another invoice.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoiceItemsStrict(items: List<InvoiceItem>)
+
     @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
     suspend fun deleteItemsForInvoice(invoiceId: Long)
 
@@ -97,8 +102,14 @@ interface InvoiceDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoicePayment(payment: InvoicePayment): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoicePaymentStrict(payment: InvoicePayment): Long
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoicePayments(payments: List<InvoicePayment>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoicePaymentsStrict(payments: List<InvoicePayment>): List<Long>
 
     @Update
     suspend fun updatePayment(payment: InvoicePayment)
