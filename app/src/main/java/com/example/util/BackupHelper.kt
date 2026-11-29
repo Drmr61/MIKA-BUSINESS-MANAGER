@@ -420,8 +420,8 @@ object BackupHelper {
         // itself before checking collisions against the current database.
         val identityArrays = listOf(
             "accounts", "customers", "products", "invoices", "invoice_items", "payments",
-            "stock_movements", "transactions", "cheques", "cheque_books", "notes",
-            "loans", "loan_installments", "audit_logs"
+            "stock_movements", "negative_stock_shortage_layers", "negative_stock_cost_allocations",
+            "transactions", "cheques", "cheque_books", "notes", "loans", "loan_installments", "audit_logs"
         )
         identityArrays.forEach { key ->
             val array = root.optJSONArray(key) ?: return@forEach
@@ -536,6 +536,68 @@ object BackupHelper {
             foreignKey = "invoiceId",
             existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                 .mapTo(HashSet()) { it.id }
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList()).mapTo(HashSet()) { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoiceItemIds = (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).mapTo(HashSet()) { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val existingShortageLayerIds = (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).mapTo(HashSet()) { it.id }
+
+        validateParentReferences(
+            childKey = "negative_stock_shortage_layers",
+            parentKey = "invoices",
+            foreignKey = "sourceInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_shortage_layers",
+            parentKey = "invoice_items",
+            foreignKey = "sourceInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "negative_stock_shortage_layers",
+            foreignKey = "shortageLayerId",
+            existingParentIds = existingShortageLayerIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "sourceInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "sourceInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "purchaseInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "purchaseInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateOptionalParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "sourceReturnInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateOptionalParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "sourceReturnInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
         )
         @Suppress("UNCHECKED_CAST")
         validateParentReferences(
@@ -793,6 +855,52 @@ object BackupHelper {
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
             old.action != incoming.optString("action") ||
                 old.entityType != incoming.optString("entityType")
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("negative_stock_shortage_layers",
+            currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.productId != incoming.optLong("productId", 0L) ||
+                old.sourceInvoiceId != incoming.optLong("sourceInvoiceId", 0L) ||
+                old.sourceInvoiceItemId != incoming.optLong("sourceInvoiceItemId", 0L) ||
+                old.originalQuantity != incoming.optString("originalQuantity") ||
+                old.openQuantity != incoming.optString("openQuantity") ||
+                old.provisionalUnitCost != incoming.optLong("provisionalUnitCost", 0L)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("negative_stock_cost_allocations",
+            currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.idempotencyKey != incoming.optString("idempotencyKey") ||
+                old.entryType != incoming.optString("entryType") ||
+                old.shortageLayerId != incoming.optLong("shortageLayerId", 0L) ||
+                old.purchaseInvoiceItemId != incoming.optLong("purchaseInvoiceItemId", 0L) ||
+                old.allocatedQuantity != incoming.optString("allocatedQuantity") ||
+                old.adjustmentAmount != incoming.optLong("adjustmentAmount", 0L)
+        }
+
+        // The business idempotency key is unique independently of the Room row ID.
+        root.optJSONArray("negative_stock_cost_allocations")?.let { array ->
+            val seenKeys = HashSet<String>()
+            val existingKeys = (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                ?: emptyList()).associateBy { it.idempotencyKey }
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد تخصیص بهای تمام‌شده معتبر نیست.")
+                val key = incoming.optString("idempotencyKey").trim()
+                require(key.isNotEmpty() && seenKeys.add(key)) {
+                    "بازیابی متوقف شد: کلید یکتای تخصیص در فایل پشتیبان خالی یا تکراری است."
+                }
+                val existing = existingKeys[key] ?: continue
+                require(
+                    existing.shortageLayerId == incoming.optLong("shortageLayerId", 0L) &&
+                        existing.purchaseInvoiceItemId == incoming.optLong("purchaseInvoiceItemId", 0L) &&
+                        existing.allocatedQuantity == incoming.optString("allocatedQuantity") &&
+                        existing.adjustmentAmount == incoming.optLong("adjustmentAmount", 0L)
+                ) {
+                    "بازیابی متوقف شد: کلید تخصیص قبلاً با اطلاعات متفاوتی ثبت شده است."
+                }
+            }
         }
     }
 
