@@ -2093,6 +2093,52 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+
+    /**
+     * A pending cheque can be bounced, refunded or voided before it ever reaches the bank.
+     * Removing its payment row reverses the customer/supplier balance, but there is no bank
+     * reversal transaction in that case. Preserve a non-posting lifecycle event so invoice
+     * statements still explain why the original cheque settlement disappeared.
+     */
+    private suspend fun recordPendingChequeLifecycleEvent(
+        cheque: Cheque,
+        newStatus: String,
+        reason: String,
+        actionDateShamsi: String
+    ) {
+        val eventType = when (newStatus) {
+            ChequeStatus.BOUNCED -> "برگشت_چک_وصول_نشده"
+            ChequeStatus.REFUNDED -> "استرداد_چک_وصول_نشده"
+            ChequeStatus.VOIDED -> "ابطال_چک_وصول_نشده"
+            else -> throw IllegalArgumentException("رویداد چرخه چک برای این وضعیت تعریف نشده است.")
+        }
+        val actionLabel = when (newStatus) {
+            ChequeStatus.BOUNCED -> "برگشت"
+            ChequeStatus.REFUNDED -> "استرداد"
+            else -> "ابطال"
+        }
+        val explanation = listOf(
+            "$actionLabel چک شماره ${cheque.chequeNumber} پیش از وصول بانکی ثبت شد",
+            reason.trim().takeIf { it.isNotBlank() }
+        ).filterNotNull().joinToString(": ")
+
+        transactionDao.insertTransaction(
+            FinancialTransaction(
+                type = eventType,
+                amount = cheque.amount,
+                customerId = cheque.customerId,
+                customerName = cheque.drawerName.ifBlank { cheque.customerName },
+                category = "رویداد غیرنقدی چرخه چک",
+                paymentMethod = PaymentMethod.CHEQUE,
+                referenceInvoiceNumber = cheque.invoiceNumber,
+                trackingNumber = cheque.chequeNumber,
+                description = explanation,
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = actionDateShamsi
+            )
+        )
+    }
+
     /** All status and accounting effects are committed atomically. */
     suspend fun updateChequeStatusWithFinancialEffect(
         chequeId: Long,
@@ -2257,6 +2303,14 @@ class BusinessRepository(private val database: AppDatabase) {
                     }
                 }
                 removeChequePaymentFromInvoice(cheque)
+                if (cheque.status == ChequeStatus.PENDING) {
+                    recordPendingChequeLifecycleEvent(
+                        cheque = cheque,
+                        newStatus = ChequeStatus.BOUNCED,
+                        reason = reasonOrNotes,
+                        actionDateShamsi = validatedActionDateShamsi
+                    )
+                }
                 val notes = if (reasonOrNotes.isNotBlank()) "${cheque.notes} [برگشت: $reasonOrNotes]".trim() else cheque.notes
                 chequeDao.updateCheque(cheque.copy(status = ChequeStatus.BOUNCED, notes = notes))
             }
@@ -2277,6 +2331,14 @@ class BusinessRepository(private val database: AppDatabase) {
                     }
                 }
                 removeChequePaymentFromInvoice(cheque)
+                if (cheque.status == ChequeStatus.PENDING) {
+                    recordPendingChequeLifecycleEvent(
+                        cheque = cheque,
+                        newStatus = ChequeStatus.REFUNDED,
+                        reason = reasonOrNotes,
+                        actionDateShamsi = validatedActionDateShamsi
+                    )
+                }
                 val notes = if (reasonOrNotes.isNotBlank()) "${cheque.notes} [استرداد: $reasonOrNotes]".trim() else cheque.notes
                 chequeDao.updateCheque(cheque.copy(status = ChequeStatus.REFUNDED, notes = notes))
             }
@@ -2297,6 +2359,14 @@ class BusinessRepository(private val database: AppDatabase) {
                     }
                 }
                 removeChequePaymentFromInvoice(cheque)
+                if (cheque.status == ChequeStatus.PENDING) {
+                    recordPendingChequeLifecycleEvent(
+                        cheque = cheque,
+                        newStatus = ChequeStatus.VOIDED,
+                        reason = reasonOrNotes,
+                        actionDateShamsi = validatedActionDateShamsi
+                    )
+                }
                 val notes = if (reasonOrNotes.isNotBlank()) "${cheque.notes} [ابطال: $reasonOrNotes]".trim() else cheque.notes
                 chequeDao.updateCheque(cheque.copy(status = ChequeStatus.VOIDED, notes = notes))
             }
@@ -3533,7 +3603,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 "پرداخت_به_تأمین_کننده",
                 "پرداخت_به_مشتری",
                 "برگشت_وصول_چک",
-                "برگشت_پرداخت_چک"
+                "برگشت_پرداخت_چک",
+                "برگشت_چک_وصول_نشده",
+                "استرداد_چک_وصول_نشده",
+                "ابطال_چک_وصول_نشده"
             )
             return transactions
                 .filter { it.paymentMethod == PaymentMethod.CHEQUE && it.type in chequeEventTypes }
