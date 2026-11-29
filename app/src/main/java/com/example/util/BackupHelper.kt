@@ -208,6 +208,7 @@ object BackupHelper {
                 put("sourceInvoiceItemId", layer.sourceInvoiceItemId)
                 put("createdAt", layer.createdAt)
                 put("originalQuantity", layer.originalQuantity)
+                put("returnedQuantity", layer.returnedQuantity)
                 put("openQuantity", layer.openQuantity)
                 put("provisionalUnitCost", layer.provisionalUnitCost)
             })
@@ -1037,6 +1038,7 @@ object BackupHelper {
                 old.sourceInvoiceId != incoming.optLong("sourceInvoiceId", 0L) ||
                 old.sourceInvoiceItemId != incoming.optLong("sourceInvoiceItemId", 0L) ||
                 old.originalQuantity != incoming.optString("originalQuantity") ||
+                old.returnedQuantity != incoming.optString("returnedQuantity", "0") ||
                 old.openQuantity != incoming.optString("openQuantity") ||
                 old.provisionalUnitCost != incoming.optLong("provisionalUnitCost", 0L)
         }
@@ -1582,6 +1584,7 @@ object BackupHelper {
                                 sourceInvoiceItemId = obj.optLong("sourceInvoiceItemId", 0L),
                                 createdAt = obj.optLong("createdAt", 0L),
                                 originalQuantity = obj.optString("originalQuantity"),
+                                returnedQuantity = obj.optString("returnedQuantity", "0"),
                                 openQuantity = obj.optString("openQuantity"),
                                 provisionalUnitCost = obj.optLong("provisionalUnitCost", 0L)
                             )
