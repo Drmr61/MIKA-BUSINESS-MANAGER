@@ -755,6 +755,137 @@ object BackupHelper {
                 val currentData = repository.getAllDataForBackupSnapshot()
                 rejectIdentityConflicts(root, currentData)
 
+                // A merge restore may append new child events while intentionally keeping
+                // existing parent snapshots untouched. Without stable source-event IDs and
+                // atomic replay, that can make stored balances/stock disagree with ledgers.
+                // Fail closed before any writes when a genuinely new event points to a
+                // customer, account, or product that already exists on this device.
+                val existingAccounts = currentData["accounts"] as? List<BankAccount> ?: emptyList()
+                val existingCustomers = currentData["customers"] as? List<Customer> ?: emptyList()
+                val existingProducts = currentData["products"] as? List<Product> ?: emptyList()
+                val existingInvoices = currentData["invoices"] as? List<Invoice> ?: emptyList()
+                val existingTransactions = currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
+                val existingMovements = currentData["stock_movements"] as? List<StockMovement> ?: emptyList()
+                val existingCheques = currentData["cheques"] as? List<Cheque> ?: emptyList()
+                val existingAccountIds = existingAccounts.mapTo(HashSet()) { it.id }
+                val existingCustomerIds = existingCustomers.mapTo(HashSet()) { it.id }
+                val existingProductsById = existingProducts.associateBy { it.id }
+                val existingProductIds = existingProductsById.keys
+                val existingInvoiceIdsForMerge = existingInvoices.mapTo(HashSet()) { it.id }
+                val existingInvoiceNumbersForMerge = existingInvoices.mapTo(HashSet()) { it.invoiceNumber }
+                val existingTransactionIds = existingTransactions.mapTo(HashSet()) { it.id }
+                val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
+                val existingChequeIds = existingCheques.mapTo(HashSet()) { it.id }
+                val newInvoiceIdsForMerge = mutableSetOf<Long>()
+                val newInvoiceFinalizedById = mutableMapOf<Long, Boolean>()
+
+                root.optJSONArray("invoices")?.let { incomingInvoices ->
+                    for (index in 0 until incomingInvoices.length()) {
+                        val incoming = incomingInvoices.optJSONObject(index) ?: continue
+                        val incomingId = incoming.optLong("id", 0L)
+                        val invoiceNumber = incoming.optString("invoiceNumber")
+                        val alreadyExists = (incomingId > 0L && incomingId in existingInvoiceIdsForMerge) ||
+                            (invoiceNumber.isNotBlank() && invoiceNumber in existingInvoiceNumbersForMerge)
+                        if (!alreadyExists && incomingId > 0L) {
+                            newInvoiceIdsForMerge.add(incomingId)
+                            val isFinalized = incoming.optString("status", "قطعی") == "قطعی"
+                            newInvoiceFinalizedById[incomingId] = isFinalized
+                            val finalTotal = incoming.optLong("finalTotal", 0L)
+                            val paidAmount = incoming.optLong("paidAmount", 0L)
+                            val customerId = incoming.optLong("customerId", 0L)
+                            val bankAccountId = incoming.optLong("bankAccountId", 0L)
+                            if (isFinalized && (finalTotal > 0L || paidAmount > 0L) &&
+                                customerId > 0L && customerId in existingCustomerIds
+                            ) {
+                                throw IllegalStateException(
+                                    "بازیابی ادغامی متوقف شد: فاکتور جدید به طرف‌حساب موجود متصل است و مانده او بدون بازپخش رویدادها قابل به‌روزرسانی امن نیست."
+                                )
+                            }
+                            if (isFinalized && paidAmount > 0L &&
+                                bankAccountId > 0L && bankAccountId in existingAccountIds
+                            ) {
+                                throw IllegalStateException(
+                                    "بازیابی ادغامی متوقف شد: تسویه فاکتور جدید به حساب موجود متصل است و مانده حساب بدون بازپخش رویدادها تغییر نمی‌کند."
+                                )
+                            }
+                        }
+                    }
+                }
+
+                root.optJSONArray("invoice_items")?.let { incomingItems ->
+                    for (index in 0 until incomingItems.length()) {
+                        val item = incomingItems.optJSONObject(index) ?: continue
+                        val invoiceId = item.optLong("invoiceId", 0L)
+                        val productId = item.optLong("productId", 0L)
+                        val existingProduct = existingProductsById[productId]
+                        if (invoiceId in newInvoiceIdsForMerge &&
+                            newInvoiceFinalizedById[invoiceId] == true &&
+                            existingProduct != null && !existingProduct.isService
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: فاکتور جدید برای کالای موجود گردش انبار ایجاد می‌کند؛ موجودی و میانگین بهای کالا قابل بازپخش امن نیست."
+                            )
+                        }
+                    }
+                }
+
+                root.optJSONArray("payments")?.let { incomingPayments ->
+                    for (index in 0 until incomingPayments.length()) {
+                        val payment = incomingPayments.optJSONObject(index) ?: continue
+                        val invoiceId = payment.optLong("invoiceId", 0L)
+                        if (invoiceId !in newInvoiceIdsForMerge) continue
+                        val bankAccountId = payment.optLong("bankAccountId", 0L)
+                        val chequeId = payment.optLong("chequeId", 0L)
+                        val method = payment.optString("method", PaymentMethod.CASH)
+                        if (bankAccountId > 0L && bankAccountId in existingAccountIds) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: پرداخت فاکتور جدید به حساب موجود متصل است و مانده بانک/صندوق قابل بازپخش امن نیست."
+                            )
+                        }
+                        if (method == PaymentMethod.RECEIVED_CHEQUE &&
+                            chequeId > 0L && chequeId in existingChequeIds
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: فاکتور جدید از چک موجود استفاده می‌کند و وضعیت/تاریخچه چک قابل ادغام امن نیست."
+                            )
+                        }
+                    }
+                }
+
+                root.optJSONArray("stock_movements")?.let { incomingMovements ->
+                    for (index in 0 until incomingMovements.length()) {
+                        val movement = incomingMovements.optJSONObject(index) ?: continue
+                        val movementId = movement.optLong("id", 0L)
+                        val productId = movement.optLong("productId", 0L)
+                        val isNewMovement = movementId <= 0L || movementId !in existingMovementIds
+                        if (isNewMovement && productId in existingProductIds) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: گردش انبار جدید به کالای موجود متصل است و مانده/میانگین کالا بدون بازپخش کامل تاریخچه قابل اصلاح امن نیست."
+                            )
+                        }
+                    }
+                }
+
+                root.optJSONArray("transactions")?.let { incomingTransactions ->
+                    for (index in 0 until incomingTransactions.length()) {
+                        val transaction = incomingTransactions.optJSONObject(index) ?: continue
+                        val transactionId = transaction.optLong("id", 0L)
+                        val isNewTransaction = transactionId <= 0L || transactionId !in existingTransactionIds
+                        if (!isNewTransaction) continue
+                        val customerId = transaction.optLong("customerId", 0L)
+                        val bankAccountId = transaction.optLong("bankAccountId", 0L)
+                        val destinationAccountId = transaction.optLong("toBankAccountId", 0L)
+                        if ((customerId > 0L && customerId in existingCustomerIds) ||
+                            (bankAccountId > 0L && bankAccountId in existingAccountIds) ||
+                            (destinationAccountId > 0L && destinationAccountId in existingAccountIds)
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: گردش مالی جدید به طرف‌حساب یا حساب موجود متصل است؛ برای جلوگیری از ناهماهنگی مانده ذخیره‌شده با دفتر، ابتدا بازپخش اتمی لازم است."
+                            )
+                        }
+                    }
+                }
+
                 fun <T> onlyNewRecords(items: List<T>, existing: List<T>, idOf: (T) -> Long): List<T> {
                     val existingIds = existing.mapTo(HashSet(), idOf)
                     return items.filter { idOf(it) <= 0L || idOf(it) !in existingIds }
