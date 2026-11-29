@@ -1169,6 +1169,15 @@ object BackupHelper {
                 val existingInvoiceNumbersForMerge = existingInvoices.mapTo(HashSet()) { it.invoiceNumber }
                 val existingTransactionIds = existingTransactions.mapTo(HashSet()) { it.id }
                 val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
+                val existingInvoiceItemIdsForMerge =
+                    (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).mapTo(HashSet()) { it.id }
+                val existingShortageLayers =
+                    currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()
+                val existingShortageLayerIds = existingShortageLayers.mapTo(HashSet()) { it.id }
+                val existingCostAllocations =
+                    currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()
+                val existingCostAllocationIds = existingCostAllocations.mapTo(HashSet()) { it.id }
+                val existingCostAllocationKeys = existingCostAllocations.mapTo(HashSet()) { it.idempotencyKey }
                 val existingChequeIds = existingCheques.mapTo(HashSet()) { it.id }
                 val existingChequeBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
                 val existingChequeBookIds = existingChequeBooks.mapTo(HashSet()) { it.id }
@@ -1204,6 +1213,53 @@ object BackupHelper {
                                     "بازیابی ادغامی متوقف شد: تسویه فاکتور جدید به حساب موجود متصل است و مانده حساب بدون بازپخش رویدادها تغییر نمی‌کند."
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Cost-ledger rows are not ordinary append-only notes: they change historical
+                // COGS attribution and depend on the exact inventory snapshot. A merge may
+                // restore them only when their complete source history is new to this device.
+                root.optJSONArray("negative_stock_shortage_layers")?.let { incomingLayers ->
+                    for (index in 0 until incomingLayers.length()) {
+                        val layer = incomingLayers.optJSONObject(index) ?: continue
+                        val layerId = layer.optLong("id", 0L)
+                        if (layerId in existingShortageLayerIds) continue
+                        val productId = layer.optLong("productId", 0L)
+                        val invoiceId = layer.optLong("sourceInvoiceId", 0L)
+                        val itemId = layer.optLong("sourceInvoiceItemId", 0L)
+                        if (productId in existingProductIds ||
+                            invoiceId in existingInvoiceIdsForMerge ||
+                            itemId in existingInvoiceItemIdsForMerge
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: لایه کسری جدید به کالا یا فاکتور موجود متصل است؛ تطبیق دفتر انبار و بازپخش اتمی لازم است."
+                            )
+                        }
+                    }
+                }
+                root.optJSONArray("negative_stock_cost_allocations")?.let { incomingEntries ->
+                    for (index in 0 until incomingEntries.length()) {
+                        val entry = incomingEntries.optJSONObject(index) ?: continue
+                        val entryId = entry.optLong("id", 0L)
+                        val key = entry.optString("idempotencyKey")
+                        if (entryId in existingCostAllocationIds || key in existingCostAllocationKeys) continue
+                        val productId = entry.optLong("productId", 0L)
+                        val sourceInvoiceId = entry.optLong("sourceInvoiceId", 0L)
+                        val sourceItemId = entry.optLong("sourceInvoiceItemId", 0L)
+                        val purchaseInvoiceId = entry.optLong("purchaseInvoiceId", 0L)
+                        val purchaseItemId = entry.optLong("purchaseInvoiceItemId", 0L)
+                        val layerId = entry.optLong("shortageLayerId", 0L)
+                        if (productId in existingProductIds ||
+                            sourceInvoiceId in existingInvoiceIdsForMerge ||
+                            purchaseInvoiceId in existingInvoiceIdsForMerge ||
+                            sourceItemId in existingInvoiceItemIdsForMerge ||
+                            purchaseItemId in existingInvoiceItemIdsForMerge ||
+                            layerId in existingShortageLayerIds
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: تخصیص بهای کسری جدید به سابقه انبار موجود متصل است؛ برای جلوگیری از تغییر سود بدون بازپخش کامل، عملیات متوقف شد."
+                            )
                         }
                     }
                 }
