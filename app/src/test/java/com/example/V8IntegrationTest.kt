@@ -9242,4 +9242,49 @@ class V8IntegrationTest {
         assertEquals(beforeCount, db.invoiceDao().getAllInvoicesDirect().size)
     }
 
+
+    @Test
+    fun test_standalone_transaction_rejects_reused_identity_and_foreign_invoice_payment_link() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون شناسه تراکنش", currentBalance = 100_000L)
+        )
+        val originalId = repository.recordTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 5_000L,
+                bankAccountId = bankId,
+                paymentMethod = PaymentMethod.CASH,
+                category = "هزینه آزمایشی",
+                description = "تراکنش مستقل اولیه"
+            )
+        )
+        val original = db.transactionDao().getAllTransactionsDirect().single()
+        val accountBefore = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        val transactionCount = db.transactionDao().getAllTransactionsDirect().size
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(original.copy(amount = 2_500L))
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "هزینه",
+                        amount = 2_500L,
+                        bankAccountId = bankId,
+                        paymentMethod = PaymentMethod.CASH,
+                        invoicePaymentId = 987_654_321L
+                    )
+                )
+            }
+        }
+
+        assertEquals(originalId, original.id)
+        assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(original, db.transactionDao().getAllTransactionsDirect().single())
+        assertEquals(accountBefore, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
 }
