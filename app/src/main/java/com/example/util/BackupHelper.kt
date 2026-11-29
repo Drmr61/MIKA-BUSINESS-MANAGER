@@ -1074,6 +1074,15 @@ object BackupHelper {
             reversedByAllocation.forEach { (allocationId, reversals) ->
                 val original = allocationById[allocationId]
                     ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد معکوس‌سازی به تخصیص اولیه موجود متصل نیست.")
+                require(reversals.all { reversal ->
+                    val eventOrder = compareValues(original.createdAt, reversal.createdAt)
+                        .takeIf { it != 0 }
+                        ?: compareValues(original.purchaseInvoiceId, reversal.returnInvoiceId ?: 0L).takeIf { it != 0 }
+                        ?: compareValues(original.purchaseItemId, reversal.returnItemId ?: 0L)
+                    eventOrder < 0
+                }) {
+                    "بازیابی متوقف شد: برگشت فروش پیش از خرید پوشش‌دهنده کسری ثبت شده است."
+                }
                 val reversed = reversals.fold(java.math.BigDecimal.ZERO) { total, entry -> total.add(entry.quantity) }
                 require(reversed <= original.quantity) {
                     "بازیابی متوقف شد: مقدار معکوس‌سازی از مقدار تخصیص اولیه بیشتر است."
