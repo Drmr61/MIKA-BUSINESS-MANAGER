@@ -4660,6 +4660,38 @@ class V8IntegrationTest {
         assertEquals(120L, secondAllocation.adjustmentAmount)
         assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
 
+        // A return dated before the purchase that covered the shortage must not
+        // move a later cost adjustment into an earlier reporting period.
+        val entriesBeforeBackdatedReturn = db.negativeStockCostDao().getAllCostAllocationsDirect()
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FIFO-BACKDATED-RETURN",
+                        type = "برگشت_فروش",
+                        sourceInvoiceId = saleId,
+                        dateShamsi = PersianDateHelper.getTodayPersianString(),
+                        timestamp = 1_500L,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون FIFO",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L,
+                            sourceInvoiceItemId = saleItem.id
+                        )
+                    )
+                )
+            }
+        }
+        assertEquals(entriesBeforeBackdatedReturn, db.negativeStockCostDao().getAllCostAllocationsDirect())
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "FIFO-INTEGRATION-RETURN",
