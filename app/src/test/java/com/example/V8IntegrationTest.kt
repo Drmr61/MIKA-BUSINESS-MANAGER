@@ -4883,6 +4883,89 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_unrelated_sales_return_cannot_bypass_an_older_open_shortage() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت متقاطع", purchasePrice = 60L, salePrice = 100L, currentStock = 5.0)
+        )
+        val earlierSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-CROSS-RETURN-EARLIER-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 30_000L,
+                subtotal = 500L,
+                finalTotal = 500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت متقاطع",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L
+                )
+            )
+        )
+        val earlierSaleItem = repository.getInvoiceWithItemsDirect(earlierSaleId)!!.items.single()
+        assertTrue(db.negativeStockCostDao().getShortageLayerForSourceItem(earlierSaleItem.id) == null)
+
+        val laterShortageSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-CROSS-RETURN-LATER-SHORTAGE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 31_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت متقاطع",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val laterSaleItem = repository.getInvoiceWithItemsDirect(laterShortageSaleId)!!.items.single()
+        val openLayer = db.negativeStockCostDao().getShortageLayerForSourceItem(laterSaleItem.id)!!
+        assertEquals("2", openLayer.openQuantity)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FIFO-CROSS-RETURN-UNSUPPORTED",
+                        type = "برگشت_فروش",
+                        sourceInvoiceId = earlierSaleId,
+                        dateShamsi = PersianDateHelper.getTodayPersianString(),
+                        timestamp = 32_000L,
+                        subtotal = 200L,
+                        finalTotal = 200L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون برگشت متقاطع",
+                            quantity = 2.0,
+                            unitPrice = 100L,
+                            totalPrice = 200L,
+                            sourceInvoiceItemId = earlierSaleItem.id
+                        )
+                    )
+                )
+            }
+        }
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals("2", db.negativeStockCostDao().getShortageLayerById(openLayer.id)!!.openQuantity)
+        assertTrue(db.negativeStockCostDao().getAllCostAllocationsDirect().isEmpty())
+    }
+
+    @Test
     fun test_sales_return_before_later_purchase_reduces_shortage_without_reopening_it() : Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای برگشتی پیش از خرید", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
