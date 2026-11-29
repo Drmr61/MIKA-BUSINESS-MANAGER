@@ -15,8 +15,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 3)
-        root.put("schemaVersion", 3)
+        root.put("version", 4)
+        root.put("schemaVersion", 4)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
@@ -195,6 +195,52 @@ object BackupHelper {
             movementsArray.put(obj)
         }
         root.put("stock_movements", movementsArray)
+
+        // 8A. Negative-stock shortage layers (exact quantities are decimal strings).
+        @Suppress("UNCHECKED_CAST")
+        val shortageLayers = data["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()
+        val shortageLayersArray = JSONArray()
+        for (layer in shortageLayers) {
+            shortageLayersArray.put(JSONObject().apply {
+                put("id", layer.id)
+                put("productId", layer.productId)
+                put("sourceInvoiceId", layer.sourceInvoiceId)
+                put("sourceInvoiceItemId", layer.sourceInvoiceItemId)
+                put("createdAt", layer.createdAt)
+                put("originalQuantity", layer.originalQuantity)
+                put("returnedQuantity", layer.returnedQuantity)
+                put("openQuantity", layer.openQuantity)
+                put("provisionalUnitCost", layer.provisionalUnitCost)
+            })
+        }
+        root.put("negative_stock_shortage_layers", shortageLayersArray)
+
+        // 8B. Append-only cost allocations and reversal entries.
+        @Suppress("UNCHECKED_CAST")
+        val costAllocations = data["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()
+        val costAllocationsArray = JSONArray()
+        for (entry in costAllocations) {
+            costAllocationsArray.put(JSONObject().apply {
+                put("id", entry.id)
+                put("idempotencyKey", entry.idempotencyKey)
+                put("entryType", entry.entryType)
+                put("shortageLayerId", entry.shortageLayerId)
+                put("productId", entry.productId)
+                put("sourceInvoiceId", entry.sourceInvoiceId)
+                put("sourceInvoiceItemId", entry.sourceInvoiceItemId)
+                put("purchaseInvoiceId", entry.purchaseInvoiceId)
+                put("purchaseInvoiceItemId", entry.purchaseInvoiceItemId)
+                put("allocatedQuantity", entry.allocatedQuantity)
+                put("provisionalUnitCost", entry.provisionalUnitCost)
+                put("actualUnitCost", entry.actualUnitCost)
+                put("adjustmentAmount", entry.adjustmentAmount)
+                put("createdAt", entry.createdAt)
+                entry.reversesAllocationId?.let { put("reversesAllocationId", it) }
+                entry.sourceReturnInvoiceId?.let { put("sourceReturnInvoiceId", it) }
+                entry.sourceReturnInvoiceItemId?.let { put("sourceReturnInvoiceItemId", it) }
+            })
+        }
+        root.put("negative_stock_cost_allocations", costAllocationsArray)
 
         // 9. Financial Transactions
         @Suppress("UNCHECKED_CAST")
@@ -375,8 +421,8 @@ object BackupHelper {
         // itself before checking collisions against the current database.
         val identityArrays = listOf(
             "accounts", "customers", "products", "invoices", "invoice_items", "payments",
-            "stock_movements", "transactions", "cheques", "cheque_books", "notes",
-            "loans", "loan_installments", "audit_logs"
+            "stock_movements", "negative_stock_shortage_layers", "negative_stock_cost_allocations",
+            "transactions", "cheques", "cheque_books", "notes", "loans", "loan_installments", "audit_logs"
         )
         identityArrays.forEach { key ->
             val array = root.optJSONArray(key) ?: return@forEach
@@ -491,6 +537,68 @@ object BackupHelper {
             foreignKey = "invoiceId",
             existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                 .mapTo(HashSet()) { it.id }
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList()).mapTo(HashSet()) { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoiceItemIds = (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).mapTo(HashSet()) { it.id }
+        @Suppress("UNCHECKED_CAST")
+        val existingShortageLayerIds = (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).mapTo(HashSet()) { it.id }
+
+        validateParentReferences(
+            childKey = "negative_stock_shortage_layers",
+            parentKey = "invoices",
+            foreignKey = "sourceInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_shortage_layers",
+            parentKey = "invoice_items",
+            foreignKey = "sourceInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "negative_stock_shortage_layers",
+            foreignKey = "shortageLayerId",
+            existingParentIds = existingShortageLayerIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "sourceInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "sourceInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "purchaseInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "purchaseInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateOptionalParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoices",
+            foreignKey = "sourceReturnInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateOptionalParentReferences(
+            childKey = "negative_stock_cost_allocations",
+            parentKey = "invoice_items",
+            foreignKey = "sourceReturnInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
         )
         @Suppress("UNCHECKED_CAST")
         validateParentReferences(
@@ -749,6 +857,319 @@ object BackupHelper {
             old.action != incoming.optString("action") ||
                 old.entityType != incoming.optString("entityType")
         }
+
+        // Validate accounting semantics, not just row IDs: every layer must belong to
+        // a finalized sale line, every receipt allocation to a finalized purchase line,
+        // and each layer's open quantity must reconcile to its append-only ledger.
+        run {
+            val invoiceFacts = mutableMapOf<Long, Pair<String, String>>()
+            val invoiceTimestamps = mutableMapOf<Long, Long>()
+            (currentData["invoices"] as? List<Invoice> ?: emptyList()).forEach {
+                invoiceFacts[it.id] = it.type to it.status
+                invoiceTimestamps[it.id] = it.timestamp
+            }
+            root.optJSONArray("invoices")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optLong("id", 0L)
+                    if (id > 0L) {
+                        invoiceFacts[id] = obj.optString("type") to obj.optString("status", "قطعی")
+                        invoiceTimestamps[id] = obj.optLong("timestamp", 0L)
+                    }
+                }
+            }
+
+            data class ItemFact(val invoiceId: Long, val productId: Long, val sourceInvoiceItemId: Long?)
+            val itemFacts = mutableMapOf<Long, ItemFact>()
+            (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).forEach {
+                itemFacts[it.id] = ItemFact(it.invoiceId, it.productId, it.sourceInvoiceItemId)
+            }
+            root.optJSONArray("invoice_items")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optLong("id", 0L)
+                    if (id > 0L) itemFacts[id] = ItemFact(
+                        obj.optLong("invoiceId", 0L),
+                        obj.optLong("productId", 0L),
+                        if (obj.has("sourceInvoiceItemId") && !obj.isNull("sourceInvoiceItemId")) obj.optLong("sourceInvoiceItemId") else null
+                    )
+                }
+            }
+
+            fun decimal(value: String, field: String): java.math.BigDecimal {
+                val parsed = value.toBigDecimalOrNull()
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: مقدار اعشاری «$field» معتبر نیست.")
+                require(parsed.signum() >= 0) { "بازیابی متوقف شد: مقدار «$field» نمی‌تواند منفی باشد." }
+                return parsed
+            }
+
+            data class LayerFact(
+                val id: Long, val productId: Long, val invoiceId: Long, val itemId: Long,
+                val createdAt: Long, val original: java.math.BigDecimal,
+                val returned: java.math.BigDecimal, val open: java.math.BigDecimal,
+                val provisionalCost: Long
+            )
+            val layerFacts = mutableMapOf<Long, LayerFact>()
+            val layerIdBySourceItem = mutableMapOf<Long, Long>()
+            (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).forEach {
+                layerFacts[it.id] = LayerFact(
+                    it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId, it.createdAt,
+                    decimal(it.originalQuantity, "originalQuantity"), decimal(it.returnedQuantity, "returnedQuantity"),
+                    decimal(it.openQuantity, "openQuantity"), it.provisionalUnitCost
+                )
+                layerIdBySourceItem[it.sourceInvoiceItemId] = it.id
+            }
+            root.optJSONArray("negative_stock_shortage_layers")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val id = obj.optLong("id", 0L)
+                    val productId = obj.optLong("productId", 0L)
+                    val invoiceId = obj.optLong("sourceInvoiceId", 0L)
+                    val itemId = obj.optLong("sourceInvoiceItemId", 0L)
+                    val createdAt = obj.optLong("createdAt", 0L)
+                    val original = decimal(obj.optString("originalQuantity"), "originalQuantity")
+                    val returned = decimal(obj.optString("returnedQuantity", "0"), "returnedQuantity")
+                    val open = decimal(obj.optString("openQuantity"), "openQuantity")
+                    require(id > 0L && productId > 0L && original.signum() > 0 &&
+                        returned <= original && open <= original.subtract(returned) &&
+                        obj.optLong("provisionalUnitCost", -1L) >= 0L) {
+                        "بازیابی متوقف شد: اطلاعات لایه کسری ناقص یا ناسازگار است."
+                    }
+                    val priorLayerId = layerIdBySourceItem[itemId]
+                    require(priorLayerId == null || priorLayerId == id) {
+                        "بازیابی متوقف شد: برای یک ردیف فروش بیش از یک لایه کسری ثبت شده است."
+                    }
+                    layerIdBySourceItem[itemId] = id
+                    require(invoiceFacts[invoiceId] == ("فروش" to "قطعی") &&
+                        invoiceTimestamps[invoiceId] == createdAt) {
+                        "بازیابی متوقف شد: لایه کسری به فاکتور فروش قطعی یا زمان ثبت نادرست متصل است."
+                    }
+                    val item = itemFacts[itemId]
+                    require(item != null && item.invoiceId == invoiceId && item.productId == productId) {
+                        "بازیابی متوقف شد: ردیف مبدأ لایه کسری با فاکتور یا کالا تطبیق ندارد."
+                    }
+                    layerFacts[id] = LayerFact(
+                        id, productId, invoiceId, itemId, createdAt, original, returned, open,
+                        obj.optLong("provisionalUnitCost", -1L)
+                    )
+                }
+            }
+
+            data class EntryFact(
+                val id: Long, val key: String, val type: String, val layerId: Long,
+                val productId: Long, val sourceInvoiceId: Long, val sourceItemId: Long,
+                val purchaseInvoiceId: Long, val purchaseItemId: Long,
+                val quantity: java.math.BigDecimal, val provisionalCost: Long, val actualCost: Long,
+                val adjustment: Long, val reversesId: Long?, val returnInvoiceId: Long?,
+                val returnItemId: Long?, val createdAt: Long
+            )
+            val entriesByKey = linkedMapOf<String, EntryFact>()
+            (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()).forEach {
+                entriesByKey[it.idempotencyKey] = EntryFact(
+                    it.id, it.idempotencyKey, it.entryType, it.shortageLayerId,
+                    it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId, it.purchaseInvoiceId, it.purchaseInvoiceItemId,
+                    decimal(it.allocatedQuantity, "allocatedQuantity"), it.provisionalUnitCost,
+                    it.actualUnitCost, it.adjustmentAmount, it.reversesAllocationId,
+                    it.sourceReturnInvoiceId, it.sourceReturnInvoiceItemId, it.createdAt
+                )
+            }
+            root.optJSONArray("negative_stock_cost_allocations")?.let { array ->
+                for (i in 0 until array.length()) {
+                    val obj = array.optJSONObject(i) ?: continue
+                    val fact = EntryFact(
+                        obj.optLong("id", 0L), obj.optString("idempotencyKey"), obj.optString("entryType"),
+                        obj.optLong("shortageLayerId", 0L), obj.optLong("productId", 0L),
+                        obj.optLong("sourceInvoiceId", 0L), obj.optLong("sourceInvoiceItemId", 0L),
+                        obj.optLong("purchaseInvoiceId", 0L),
+                        obj.optLong("purchaseInvoiceItemId", 0L),
+                        decimal(obj.optString("allocatedQuantity"), "allocatedQuantity"),
+                        obj.optLong("provisionalUnitCost", -1L), obj.optLong("actualUnitCost", -1L),
+                        obj.optLong("adjustmentAmount", 0L),
+                        if (obj.has("reversesAllocationId") && !obj.isNull("reversesAllocationId")) obj.optLong("reversesAllocationId") else null,
+                        if (obj.has("sourceReturnInvoiceId") && !obj.isNull("sourceReturnInvoiceId")) obj.optLong("sourceReturnInvoiceId") else null,
+                        if (obj.has("sourceReturnInvoiceItemId") && !obj.isNull("sourceReturnInvoiceItemId")) obj.optLong("sourceReturnInvoiceItemId") else null,
+                        obj.optLong("createdAt", 0L)
+                    )
+                    require(fact.id > 0L && fact.key.isNotBlank() && fact.quantity.signum() > 0 &&
+                        fact.provisionalCost >= 0L && fact.actualCost >= 0L) {
+                        "بازیابی متوقف شد: رکورد تخصیص بهای تمام‌شده ناقص است."
+                    }
+                    val layer = layerFacts[fact.layerId]
+                    require(layer != null && layer.invoiceId == fact.sourceInvoiceId &&
+                        layer.itemId == fact.sourceItemId && layer.productId == fact.productId &&
+                        layer.provisionalCost == fact.provisionalCost) {
+                        "بازیابی متوقف شد: تخصیص به لایه کسری یا ردیف فروش نادرست متصل است."
+                    }
+                    require(invoiceFacts[fact.purchaseInvoiceId] == ("خرید" to "قطعی") &&
+                        invoiceTimestamps[fact.purchaseInvoiceId] == fact.createdAt) {
+                        "بازیابی متوقف شد: تخصیص به فاکتور خرید قطعی یا زمان ثبت نادرست متصل است."
+                    }
+                    val eventOrder = compareValues(layer.createdAt, fact.createdAt)
+                        .takeIf { it != 0 }
+                        ?: compareValues(layer.invoiceId, fact.purchaseInvoiceId).takeIf { it != 0 }
+                        ?: compareValues(layer.itemId, fact.purchaseItemId)
+                    require(eventOrder < 0) {
+                        "بازیابی متوقف شد: خرید تخصیص‌دهنده پیش از لایه کسری ثبت شده است."
+                    }
+                    val purchaseItem = itemFacts[fact.purchaseItemId]
+                    require(purchaseItem != null && purchaseItem.invoiceId == fact.purchaseInvoiceId && purchaseItem.productId == layer.productId) {
+                        "بازیابی متوقف شد: ردیف خرید تخصیص با کالا یا فاکتور خرید تطبیق ندارد."
+                    }
+                    when (fact.type) {
+                        "ALLOCATION" -> require(fact.reversesId == null && fact.returnInvoiceId == null && fact.returnItemId == null) {
+                            "بازیابی متوقف شد: رکورد تخصیص اولیه دارای اطلاعات برگشت غیرمجاز است."
+                        }
+                        "REVERSAL" -> {
+                            require(fact.reversesId != null && fact.returnInvoiceId != null && fact.returnItemId != null) {
+                                "بازیابی متوقف شد: رکورد معکوس‌سازی تخصیص فاقد پیوند برگشت فروش است."
+                            }
+                            require(invoiceFacts[fact.returnInvoiceId] == ("برگشت_فروش" to "قطعی") &&
+                                invoiceTimestamps[fact.returnInvoiceId] == fact.createdAt) {
+                                "بازیابی متوقف شد: معکوس‌سازی به فاکتور برگشت فروش قطعی یا زمان ثبت نادرست متصل است."
+                            }
+                            val returnEventOrder = compareValues(layer.createdAt, fact.createdAt)
+                                .takeIf { it != 0 }
+                                ?: compareValues(layer.invoiceId, fact.returnInvoiceId).takeIf { it != 0 }
+                                ?: compareValues(layer.itemId, fact.returnItemId!!)
+                            require(returnEventOrder < 0) {
+                                "بازیابی متوقف شد: برگشت فروش پیش از فاکتور مبدأ ثبت شده است."
+                            }
+                            val returnItem = itemFacts[fact.returnItemId]
+                            require(returnItem != null && returnItem.invoiceId == fact.returnInvoiceId &&
+                                returnItem.productId == layer.productId && returnItem.sourceInvoiceItemId == fact.sourceItemId) {
+                                "بازیابی متوقف شد: ردیف برگشت فروش با کالا یا فاکتور برگشت تطبیق ندارد."
+                            }
+                        }
+                        else -> throw IllegalArgumentException("بازیابی متوقف شد: نوع رکورد تخصیص ناشناخته است.")
+                    }
+                    val previous = entriesByKey[fact.key]
+                    if (previous != null) {
+                        require(previous == fact) {
+                            "بازیابی متوقف شد: کلید تخصیص با داده‌های متفاوت تکرار شده است."
+                        }
+                    } else entriesByKey[fact.key] = fact
+                }
+            }
+
+            val entries = entriesByKey.values.toList()
+            val allocationById = entries.filter { it.type == "ALLOCATION" }.associateBy { it.id }
+            val reversedByAllocation = entries.filter { it.type == "REVERSAL" }
+                .groupBy { it.reversesId }
+            val allocationPairs = HashSet<String>()
+            allocationById.values.forEach { allocation ->
+                val pairKey = allocation.purchaseItemId.toString() + ":" + allocation.layerId
+                require(allocationPairs.add(pairKey)) {
+                    "بازیابی متوقف شد: یک ردیف خرید بیش از یک بار به همان لایه کسری تخصیص یافته است."
+                }
+                val expectedAdjustment = java.math.BigDecimal.valueOf(allocation.actualCost)
+                    .subtract(java.math.BigDecimal.valueOf(allocation.provisionalCost))
+                    .multiply(allocation.quantity)
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                    .longValueExact()
+                require(allocation.adjustment == expectedAdjustment) {
+                    "بازیابی متوقف شد: تعدیل مبلغ تخصیص با اختلاف بهای واحد و مقدار تخصیص همخوانی ندارد."
+                }
+            }
+
+            reversedByAllocation.forEach { (allocationId, reversals) ->
+                val original = allocationById[allocationId]
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد معکوس‌سازی به تخصیص اولیه موجود متصل نیست.")
+                require(reversals.all { reversal ->
+                    val eventOrder = compareValues(original.createdAt, reversal.createdAt)
+                        .takeIf { it != 0 }
+                        ?: compareValues(original.purchaseInvoiceId, reversal.returnInvoiceId ?: 0L).takeIf { it != 0 }
+                        ?: compareValues(original.purchaseItemId, reversal.returnItemId ?: 0L)
+                    eventOrder < 0
+                }) {
+                    "بازیابی متوقف شد: برگشت فروش پیش از خرید پوشش‌دهنده کسری ثبت شده است."
+                }
+                val reversed = reversals.fold(java.math.BigDecimal.ZERO) { total, entry -> total.add(entry.quantity) }
+                require(reversed <= original.quantity) {
+                    "بازیابی متوقف شد: مقدار معکوس‌سازی از مقدار تخصیص اولیه بیشتر است."
+                }
+                require(reversals.all {
+                    it.layerId == original.layerId &&
+                        it.sourceInvoiceId == original.sourceInvoiceId &&
+                        it.sourceItemId == original.sourceItemId &&
+                        it.purchaseInvoiceId == original.purchaseInvoiceId &&
+                        it.purchaseItemId == original.purchaseItemId &&
+                        it.provisionalCost == original.provisionalCost &&
+                        it.actualCost == original.actualCost
+                }) {
+                    "بازیابی متوقف شد: رکورد معکوس‌سازی با تخصیص اولیه خود همخوانی ندارد."
+                }
+                val expectedCumulativeAdjustment = java.math.BigDecimal.valueOf(original.actualCost)
+                    .subtract(java.math.BigDecimal.valueOf(original.provisionalCost))
+                    .multiply(reversed)
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                val actualReversalAdjustment = reversals.fold(java.math.BigDecimal.ZERO) { total, entry ->
+                    total.add(java.math.BigDecimal.valueOf(entry.adjustment))
+                }
+                require(actualReversalAdjustment.compareTo(expectedCumulativeAdjustment.negate()) == 0) {
+                    "بازیابی متوقف شد: مجموع تعدیل‌های معکوس با مقدار برگشت تخصیص همخوانی ندارد."
+                }
+            }
+
+            layerFacts.values.forEach { layer ->
+                val netAllocated = entries.asSequence().filter { it.layerId == layer.id }
+                    .fold(java.math.BigDecimal.ZERO) { total, entry ->
+                        if (entry.type == "ALLOCATION") total.add(entry.quantity) else total.subtract(entry.quantity)
+                    }
+                require(netAllocated.signum() >= 0 && netAllocated <= layer.original) {
+                    "بازیابی متوقف شد: مجموع تخصیص‌های لایه کسری از مقدار مجاز خارج شده است."
+                }
+                require(layer.original.subtract(layer.returned).subtract(netAllocated).compareTo(layer.open) == 0) {
+                    "بازیابی متوقف شد: مانده باز لایه کسری با دفتر تخصیص‌ها همخوانی ندارد."
+                }
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("negative_stock_shortage_layers",
+            currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.productId != incoming.optLong("productId", 0L) ||
+                old.sourceInvoiceId != incoming.optLong("sourceInvoiceId", 0L) ||
+                old.sourceInvoiceItemId != incoming.optLong("sourceInvoiceItemId", 0L) ||
+                old.originalQuantity != incoming.optString("originalQuantity") ||
+                old.returnedQuantity != incoming.optString("returnedQuantity", "0") ||
+                old.openQuantity != incoming.optString("openQuantity") ||
+                old.provisionalUnitCost != incoming.optLong("provisionalUnitCost", 0L)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("negative_stock_cost_allocations",
+            currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.idempotencyKey != incoming.optString("idempotencyKey") ||
+                old.entryType != incoming.optString("entryType") ||
+                old.shortageLayerId != incoming.optLong("shortageLayerId", 0L) ||
+                old.purchaseInvoiceItemId != incoming.optLong("purchaseInvoiceItemId", 0L) ||
+                old.allocatedQuantity != incoming.optString("allocatedQuantity") ||
+                old.adjustmentAmount != incoming.optLong("adjustmentAmount", 0L)
+        }
+
+        // The business idempotency key is unique independently of the Room row ID.
+        root.optJSONArray("negative_stock_cost_allocations")?.let { array ->
+            val seenKeys = HashSet<String>()
+            val existingKeys = (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                ?: emptyList()).associateBy { it.idempotencyKey }
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد تخصیص بهای تمام‌شده معتبر نیست.")
+                val key = incoming.optString("idempotencyKey").trim()
+                require(key.isNotEmpty() && seenKeys.add(key)) {
+                    "بازیابی متوقف شد: کلید یکتای تخصیص در فایل پشتیبان خالی یا تکراری است."
+                }
+                val existing = existingKeys[key] ?: continue
+                require(
+                    existing.shortageLayerId == incoming.optLong("shortageLayerId", 0L) &&
+                        existing.purchaseInvoiceItemId == incoming.optLong("purchaseInvoiceItemId", 0L) &&
+                        existing.allocatedQuantity == incoming.optString("allocatedQuantity") &&
+                        existing.adjustmentAmount == incoming.optLong("adjustmentAmount", 0L)
+                ) {
+                    "بازیابی متوقف شد: کلید تخصیص قبلاً با اطلاعات متفاوتی ثبت شده است."
+                }
+            }
+        }
     }
 
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
@@ -784,6 +1205,15 @@ object BackupHelper {
                 val existingInvoiceNumbersForMerge = existingInvoices.mapTo(HashSet()) { it.invoiceNumber }
                 val existingTransactionIds = existingTransactions.mapTo(HashSet()) { it.id }
                 val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
+                val existingInvoiceItemIdsForMerge =
+                    (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).mapTo(HashSet()) { it.id }
+                val existingShortageLayers =
+                    currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()
+                val existingShortageLayerIds = existingShortageLayers.mapTo(HashSet()) { it.id }
+                val existingCostAllocations =
+                    currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()
+                val existingCostAllocationIds = existingCostAllocations.mapTo(HashSet()) { it.id }
+                val existingCostAllocationKeys = existingCostAllocations.mapTo(HashSet()) { it.idempotencyKey }
                 val existingChequeIds = existingCheques.mapTo(HashSet()) { it.id }
                 val existingChequeBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
                 val existingChequeBookIds = existingChequeBooks.mapTo(HashSet()) { it.id }
@@ -819,6 +1249,53 @@ object BackupHelper {
                                     "بازیابی ادغامی متوقف شد: تسویه فاکتور جدید به حساب موجود متصل است و مانده حساب بدون بازپخش رویدادها تغییر نمی‌کند."
                                 )
                             }
+                        }
+                    }
+                }
+
+                // Cost-ledger rows are not ordinary append-only notes: they change historical
+                // COGS attribution and depend on the exact inventory snapshot. A merge may
+                // restore them only when their complete source history is new to this device.
+                root.optJSONArray("negative_stock_shortage_layers")?.let { incomingLayers ->
+                    for (index in 0 until incomingLayers.length()) {
+                        val layer = incomingLayers.optJSONObject(index) ?: continue
+                        val layerId = layer.optLong("id", 0L)
+                        if (layerId in existingShortageLayerIds) continue
+                        val productId = layer.optLong("productId", 0L)
+                        val invoiceId = layer.optLong("sourceInvoiceId", 0L)
+                        val itemId = layer.optLong("sourceInvoiceItemId", 0L)
+                        if (productId in existingProductIds ||
+                            invoiceId in existingInvoiceIdsForMerge ||
+                            itemId in existingInvoiceItemIdsForMerge
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: لایه کسری جدید به کالا یا فاکتور موجود متصل است؛ تطبیق دفتر انبار و بازپخش اتمی لازم است."
+                            )
+                        }
+                    }
+                }
+                root.optJSONArray("negative_stock_cost_allocations")?.let { incomingEntries ->
+                    for (index in 0 until incomingEntries.length()) {
+                        val entry = incomingEntries.optJSONObject(index) ?: continue
+                        val entryId = entry.optLong("id", 0L)
+                        val key = entry.optString("idempotencyKey")
+                        if (entryId in existingCostAllocationIds || key in existingCostAllocationKeys) continue
+                        val productId = entry.optLong("productId", 0L)
+                        val sourceInvoiceId = entry.optLong("sourceInvoiceId", 0L)
+                        val sourceItemId = entry.optLong("sourceInvoiceItemId", 0L)
+                        val purchaseInvoiceId = entry.optLong("purchaseInvoiceId", 0L)
+                        val purchaseItemId = entry.optLong("purchaseInvoiceItemId", 0L)
+                        val layerId = entry.optLong("shortageLayerId", 0L)
+                        if (productId in existingProductIds ||
+                            sourceInvoiceId in existingInvoiceIdsForMerge ||
+                            purchaseInvoiceId in existingInvoiceIdsForMerge ||
+                            sourceItemId in existingInvoiceItemIdsForMerge ||
+                            purchaseItemId in existingInvoiceItemIdsForMerge ||
+                            layerId in existingShortageLayerIds
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: تخصیص بهای کسری جدید به سابقه انبار موجود متصل است؛ برای جلوگیری از تغییر سود بدون بازپخش کامل، عملیات متوقف شد."
+                            )
                         }
                     }
                 }
@@ -1238,6 +1715,79 @@ object BackupHelper {
                     if (movementsList.isNotEmpty()) {
                         repository.insertStockMovementsDirect(onlyNewRecords(movementsList, currentData["stock_movements"] as? List<StockMovement> ?: emptyList()) { it.id })
                     }
+                }
+
+                // Step 8A: Negative-stock shortage layers.
+                if (root.has("negative_stock_shortage_layers")) {
+                    val array = root.getJSONArray("negative_stock_shortage_layers")
+                    val records = mutableListOf<NegativeStockShortageLayerEntity>()
+                    for (i in 0 until array.length()) {
+                        val obj = array.getJSONObject(i)
+                        val id = obj.optLong("id", 0L)
+                        require(id > 0L) { "بازیابی متوقف شد: شناسه لایه کسری معتبر نیست." }
+                        records.add(
+                            NegativeStockShortageLayerEntity(
+                                id = id,
+                                productId = obj.optLong("productId", 0L),
+                                sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L),
+                                sourceInvoiceItemId = obj.optLong("sourceInvoiceItemId", 0L),
+                                createdAt = obj.optLong("createdAt", 0L),
+                                originalQuantity = obj.optString("originalQuantity"),
+                                returnedQuantity = obj.optString("returnedQuantity", "0"),
+                                openQuantity = obj.optString("openQuantity"),
+                                provisionalUnitCost = obj.optLong("provisionalUnitCost", 0L)
+                            )
+                        )
+                    }
+                    val existingLayers = currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity>
+                        ?: emptyList()
+                    val existingLayerIds = existingLayers.mapTo(HashSet()) { it.id }
+                    val existingSourceItemIds = existingLayers.mapTo(HashSet()) { it.sourceInvoiceItemId }
+                    val newLayers = records.filter { it.id !in existingLayerIds }.onEach { layer ->
+                        require(layer.sourceInvoiceItemId !in existingSourceItemIds) {
+                            "بازیابی متوقف شد: برای ردیف فروش یک لایه کسری متفاوت از قبل ثبت شده است."
+                        }
+                    }
+                    repository.insertNegativeStockShortageLayersDirect(newLayers)
+                }
+
+                // Step 8B: Append-only allocation/reversal entries. Layers are inserted first
+                // because the allocation table has a RESTRICT foreign key to its source layer.
+                if (root.has("negative_stock_cost_allocations")) {
+                    val array = root.getJSONArray("negative_stock_cost_allocations")
+                    val records = mutableListOf<NegativeStockCostAllocationEntity>()
+                    for (i in 0 until array.length()) {
+                        val obj = array.getJSONObject(i)
+                        val id = obj.optLong("id", 0L)
+                        require(id > 0L) { "بازیابی متوقف شد: شناسه تخصیص بهای تمام‌شده معتبر نیست." }
+                        records.add(
+                            NegativeStockCostAllocationEntity(
+                                id = id,
+                                idempotencyKey = obj.optString("idempotencyKey"),
+                                entryType = obj.optString("entryType"),
+                                shortageLayerId = obj.optLong("shortageLayerId", 0L),
+                                productId = obj.optLong("productId", 0L),
+                                sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L),
+                                sourceInvoiceItemId = obj.optLong("sourceInvoiceItemId", 0L),
+                                purchaseInvoiceId = obj.optLong("purchaseInvoiceId", 0L),
+                                purchaseInvoiceItemId = obj.optLong("purchaseInvoiceItemId", 0L),
+                                allocatedQuantity = obj.optString("allocatedQuantity"),
+                                provisionalUnitCost = obj.optLong("provisionalUnitCost", 0L),
+                                actualUnitCost = obj.optLong("actualUnitCost", 0L),
+                                adjustmentAmount = obj.optLong("adjustmentAmount", 0L),
+                                createdAt = obj.optLong("createdAt", 0L),
+                                reversesAllocationId = if (obj.has("reversesAllocationId") && !obj.isNull("reversesAllocationId")) obj.optLong("reversesAllocationId") else null,
+                                sourceReturnInvoiceId = if (obj.has("sourceReturnInvoiceId") && !obj.isNull("sourceReturnInvoiceId")) obj.optLong("sourceReturnInvoiceId") else null,
+                                sourceReturnInvoiceItemId = if (obj.has("sourceReturnInvoiceItemId") && !obj.isNull("sourceReturnInvoiceItemId")) obj.optLong("sourceReturnInvoiceItemId") else null
+                            )
+                        )
+                    }
+                    val existingEntries = currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                        ?: emptyList()
+                    val existingKeys = existingEntries.mapTo(HashSet()) { it.idempotencyKey }
+                    val existingIds = existingEntries.mapTo(HashSet()) { it.id }
+                    val newEntries = records.filter { it.id !in existingIds && it.idempotencyKey !in existingKeys }
+                    repository.insertNegativeStockCostAllocationsDirect(newEntries)
                 }
 
                 // Step 9: Financial Transactions

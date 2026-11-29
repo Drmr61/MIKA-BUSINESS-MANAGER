@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import androidx.room.withTransaction
+import com.example.data.accounting.NegativeStockFifoAllocator
 import com.example.data.local.*
 import com.example.util.PersianDateHelper
 import java.math.BigDecimal
@@ -77,6 +78,8 @@ class BusinessRepository(private val database: AppDatabase) {
     val allPayments: Flow<List<InvoicePayment>> = invoiceDao.getAllInvoicePayments()
     val businessSettings: Flow<BusinessSettings?> = accountAndSettingsDao.getSettings()
     val allStockMovements: Flow<List<StockMovement>> = stockDao.getAllMovements()
+    val allNegativeStockCostAllocations: Flow<List<NegativeStockCostAllocationEntity>> =
+        database.negativeStockCostDao().observeAllCostAllocations()
     val allCheques: Flow<List<Cheque>> = chequeDao.getAllCheques()
     val receivableCheques: Flow<List<Cheque>> = chequeDao.getChequesByType(ChequeType.RECEIVABLE)
     val payableCheques: Flow<List<Cheque>> = chequeDao.getChequesByType(ChequeType.PAYABLE)
@@ -635,9 +638,117 @@ class BusinessRepository(private val database: AppDatabase) {
                 "مالیات و مبلغ نهایی برگشت باید متناسب با فاکتور فروش اصلی باشد."
             }
             sourceItems
+        } else if (normalizedInvoice.type == "برگشت_خرید" && items.isNotEmpty()) {
+            // Item-bearing purchase returns must reverse exact lines from a finalized
+            // supplier purchase. Empty-item purchase-return documents remain available
+            // as financial supplier-credit/refund notes.
+            val sourceInvoiceId = normalizedInvoice.sourceInvoiceId
+                ?: throw IllegalArgumentException("برای برگشت کالای خرید، فاکتور خرید اصلی باید انتخاب شود.")
+            val sourceInvoice = invoiceDao.getInvoiceByIdDirect(sourceInvoiceId)
+                ?: throw IllegalArgumentException("فاکتور خرید اصلی یافت نشد.")
+            require(sourceInvoice.type == "خرید" && sourceInvoice.status == "قطعی") {
+                "فقط از فاکتور خرید قطعی می‌توان برگشت کالا ثبت کرد."
+            }
+            require(normalizedInvoice.customerId == sourceInvoice.customerId) {
+                "تأمین‌کننده برگشت باید با تأمین‌کننده فاکتور خرید اصلی یکسان باشد."
+            }
+            if (normalizedInvoice.id > 0L) {
+                val existingReturn = invoiceDao.getInvoiceByIdDirect(normalizedInvoice.id)
+                    ?: throw IllegalArgumentException("فاکتور برگشت خرید برای ویرایش یافت نشد.")
+                require(existingReturn.sourceInvoiceId == sourceInvoiceId) {
+                    "فاکتور خرید اصلی برگشت پس از ثبت قابل تغییر نیست."
+                }
+            }
+
+            val allInvoices = invoiceDao.getAllInvoicesDirect()
+            val allItems = invoiceDao.getAllInvoiceItemsDirect()
+            val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
+            val sourceProductIds = sourceItems.values.map { it.productId }.toSet()
+            val legacyReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_خرید" &&
+                        it.sourceInvoiceId == null &&
+                        it.customerId == sourceInvoice.customerId &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            require(allItems.none { it.invoiceId in legacyReturnIds && it.productId in sourceProductIds }) {
+                "برای این تأمین‌کننده برگشت خرید قدیمیِ بدون اتصال به فاکتور اصلی وجود دارد؛ ابتدا سوابق برگشت باید تطبیق داده شوند."
+            }
+            val priorReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_خرید" &&
+                        it.sourceInvoiceId == sourceInvoiceId &&
+                        it.id != normalizedInvoice.id &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            val priorReturnsBySourceItem = allItems.asSequence()
+                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
+                .groupBy { it.sourceInvoiceItemId!! }
+                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+
+            require(items.all { it.sourceInvoiceItemId != null }) {
+                "هر قلم برگشت خرید باید به ردیف متناظر در فاکتور خرید اصلی متصل باشد."
+            }
+            require(items.mapNotNull { it.sourceInvoiceItemId }.distinct().size == items.size) {
+                "یک ردیف از فاکتور خرید اصلی نمی‌تواند در یک برگشت چند بار تکرار شود."
+            }
+            items.forEach { returnedItem ->
+                val sourceItemId = returnedItem.sourceInvoiceItemId!!
+                val sourceItem = sourceItems[sourceItemId]
+                    ?: throw IllegalArgumentException("ردیف انتخاب‌شده متعلق به فاکتور خرید اصلی نیست.")
+                require(returnedItem.productId == sourceItem.productId) {
+                    "کالای برگشتی با کالای ردیف خرید اصلی مطابقت ندارد."
+                }
+                require(returnedItem.unitPrice == sourceItem.unitPrice) {
+                    "قیمت خرید کالای برگشتی باید مطابق فاکتور اصلی باشد."
+                }
+                require(sourceItem.quantity > 0.0) {
+                    "مقدار ردیف خرید اصلی برای محاسبه برگشت معتبر نیست."
+                }
+                val expectedLineDiscount = (
+                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
+                ).toLong().coerceAtLeast(0L)
+                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
+                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
+                    "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
+                }
+                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
+                    "تخفیف و مبلغ ردیف برگشت خرید باید متناسب با ردیف فاکتور اصلی باشد."
+                }
+                val alreadyReturned = priorReturnsBySourceItem[sourceItemId] ?: 0.0
+                require(alreadyReturned + returnedItem.quantity <= sourceItem.quantity + 1e-9) {
+                    "مقدار برگشتی از مقدار خریداری‌شده در فاکتور اصلی بیشتر است."
+                }
+            }
+            val returnSubtotal = sumLongExact(items.map { it.totalPrice }, "اقلام برگشت خرید")
+            require(normalizedInvoice.subtotal == returnSubtotal) {
+                "جمع اقلام برگشت خرید با مبلغ ردیف‌ها برابر نیست."
+            }
+            val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
+                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+            } else 0L
+            require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
+                "تخفیف برگشت خرید باید متناسب با تخفیف فاکتور اصلی باشد."
+            }
+            val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
+            val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
+            val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
+                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+            } else 0L
+            require(normalizedInvoice.taxAmount == expectedReturnTax &&
+                normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
+            ) {
+                "مالیات و مبلغ نهایی برگشت خرید باید متناسب با فاکتور خرید اصلی باشد."
+            }
+            sourceItems
         } else {
             require(normalizedInvoice.sourceInvoiceId == null && items.all { it.sourceInvoiceItemId == null }) {
-                "اتصال به فاکتور اصلی فقط برای برگشت فروش مجاز است."
+                "اتصال به فاکتور اصلی فقط برای برگشت‌های دارای اقلام مجاز است."
             }
             emptyMap()
         }
@@ -768,10 +879,26 @@ class BusinessRepository(private val database: AppDatabase) {
         val purchaseUnitCosts = if (normalizedInvoice.type == "خرید") {
             calculatePurchaseUnitCosts(normalizedInvoice, items)
         } else emptyList()
+        // Legacy purchase rows may predate immutable unit-cost snapshots. For a
+        // linked supplier return, reconstruct only those missing snapshots from
+        // the original purchase header/lines (including allocated invoice discount).
+        val missingSourcePurchaseCosts = if (
+            normalizedInvoice.type == "برگشت_خرید" && items.isNotEmpty()
+        ) {
+            val sourceId = requireNotNull(normalizedInvoice.sourceInvoiceId)
+            val sourceInvoice = requireNotNull(invoiceDao.getInvoiceByIdDirect(sourceId))
+            val sourceLines = invoiceDao.getItemsForInvoiceDirect(sourceId)
+            val calculatedCosts = calculatePurchaseUnitCosts(sourceInvoice, sourceLines)
+            sourceLines.mapIndexedNotNull { sourceIndex, sourceLine ->
+                if (sourceLine.purchaseUnitCost == null) {
+                    sourceLine.id to calculatedCosts[sourceIndex]
+                } else null
+            }.toMap()
+        } else emptyMap()
         val mappedItems = items.mapIndexed { index, item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
             val product = productDao.getProductByIdDirect(item.productId)
-            val sourceItem = if (normalizedInvoice.type == "برگشت_فروش") {
+            val sourceItem = if (normalizedInvoice.type in listOf("برگشت_فروش", "برگشت_خرید")) {
                 item.sourceInvoiceItemId?.let(sourceItemsById::get)
                     ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
             } else null
@@ -784,7 +911,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 // A legacy source sale without a historical cost must remain unknown
                 // on its return line; using today's average would disguise an estimate
                 // as a historical snapshot in profit reports.
-                sourceItem != null -> sourceItem.purchaseUnitCost
+                sourceItem != null -> if (normalizedInvoice.type == "برگشت_خرید") {
+                    sourceItem.purchaseUnitCost ?: missingSourcePurchaseCosts[sourceItem.id]
+                } else sourceItem.purchaseUnitCost
                 normalizedInvoice.type == "خرید" -> purchaseUnitCosts[index]
                 normalizedInvoice.type == "فروش" ->
                     sameProductPreviousCost ?: product?.purchasePrice
@@ -804,7 +933,16 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
             )
         }
-        if (mappedItems.isNotEmpty()) invoiceDao.insertInvoiceItemsStrict(mappedItems)
+        // Room-generated item IDs are required by the inventory cost ledger.
+        // Capture them immediately so every shortage/allocation record can point to
+        // the exact persisted invoice line rather than a transient UI identity.
+        val persistedItems = if (mappedItems.isNotEmpty()) {
+            val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(mappedItems)
+            require(insertedItemIds.size == mappedItems.size && insertedItemIds.all { it > 0L }) {
+                "شناسه ردیف‌های ثبت‌شده فاکتور معتبر نیست."
+            }
+            mappedItems.mapIndexed { index, item -> item.copy(id = insertedItemIds[index]) }
+        } else emptyList()
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
         val persistedPayments: List<InvoicePayment> = if (mappedPayments.isNotEmpty()) {
@@ -816,7 +954,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (finalInvoice.status == "قطعی") {
             applyFinalizedInvoiceEffects(
                 invoice = finalInvoice,
-                items = mappedItems,
+                items = persistedItems,
                 payments = persistedPayments,
                 preservedClearedChequeIds = preservedClearedChequeIds,
                 preserveInventoryEffects = preserveInventoryEffectsOnEdit,
@@ -848,6 +986,8 @@ class BusinessRepository(private val database: AppDatabase) {
             originalInvoice.status != replacementInvoice.status ||
             originalInvoice.dateShamsi != replacementInvoice.dateShamsi ||
             originalInvoice.timestamp != replacementInvoice.timestamp ||
+            (originalInvoice.type in listOf("برگشت_فروش", "برگشت_خرید") &&
+                originalInvoice.sourceInvoiceId != replacementInvoice.sourceInvoiceId) ||
             originalItemsById.size != replacementItems.size ||
             replacementItems.map { it.id }.toSet().size != replacementItems.size ||
             replacementItems.map { it.id }.toSet() != originalItemsById.keys
@@ -859,13 +999,16 @@ class BusinessRepository(private val database: AppDatabase) {
 
         return replacementItems.mapIndexed { index, item ->
             val previous = originalItemsById[item.id] ?: return false
-            if (previous.productId != item.productId || previous.quantity != item.quantity) {
+            if (previous.productId != item.productId ||
+                previous.quantity != item.quantity ||
+                previous.purchaseUnitCost != item.purchaseUnitCost
+            ) {
                 return false
             }
             if (replacementInvoice.type == "خرید" &&
                 previous.purchaseUnitCost != replacementPurchaseCosts[index]
             ) return false
-            if (replacementInvoice.type == "برگشت_فروش" &&
+            if (replacementInvoice.type in listOf("برگشت_فروش", "برگشت_خرید") &&
                 previous.sourceInvoiceItemId != item.sourceInvoiceItemId
             ) return false
             true
@@ -1009,6 +1152,41 @@ class BusinessRepository(private val database: AppDatabase) {
 
 
     /**
+     * Remove a supplier-returned purchase lot from the current moving-average
+     * inventory value. If the remaining stock is positive, the returned lot's
+     * historical unit cost is removed from the inventory carrying value before
+     * recalculating the average. A negative residual value is not a valid cost
+     * basis, so the surrounding Room transaction must fail closed.
+     *
+     * When stock is zero/negative after the return, retain the previous average:
+     * negative-stock cost is provisional and the next positive receipt resets it.
+     */
+    private fun calculateMovingAverageCostAfterPurchaseReturn(
+        previousStock: Double,
+        previousAverageCost: Long,
+        returnedQuantity: Double,
+        returnedUnitCost: Long
+    ): Long {
+        require(previousStock.isFinite() && returnedQuantity.isFinite() && returnedQuantity > 0.0)
+        require(previousAverageCost >= 0L && returnedUnitCost >= 0L)
+        val newStock = previousStock - returnedQuantity
+        require(newStock.isFinite()) { "موجودی پس از برگشت خرید از محدوده عددی معتبر خارج است." }
+        if (previousStock <= 0.0 || newStock <= 0.0) return previousAverageCost
+
+        val remainingInventoryValue = BigDecimal.valueOf(previousStock)
+            .multiply(BigDecimal.valueOf(previousAverageCost))
+            .subtract(
+                BigDecimal.valueOf(returnedQuantity)
+                    .multiply(BigDecimal.valueOf(returnedUnitCost))
+            )
+        require(remainingInventoryValue.signum() >= 0) {
+            "بهای تاریخی کالای برگشتی از ارزش دفتری موجودی باقی‌مانده بیشتر است؛ ابتدا موجودی و بهای کالا را تطبیق دهید."
+        }
+        return remainingInventoryValue.divide(BigDecimal.valueOf(newStock), 0, RoundingMode.HALF_UP)
+            .longValueExact()
+    }
+
+    /**
      * Historical weighted-average cost cannot be safely recomputed after later
      * stock events without replaying/repricing all downstream invoices. Keep the
      * existing immutable cost snapshots safe by refusing such an edit.
@@ -1102,6 +1280,275 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
+    private suspend fun recordNegativeStockShortage(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        provisionalUnitCost: Long
+    ) {
+        require(item.id > 0L) { "برای ثبت کسری انبار، شناسه پایدار ردیف فروش لازم است." }
+        require(provisionalUnitCost >= 0L) { "بهای موقت کالا برای ثبت کسری موجودی معتبر نیست." }
+        val soldQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val availablePositiveStock = NegativeStockFifoAllocator.quantity(product.currentStock.coerceAtLeast(0.0))
+        val shortage = soldQuantity.subtract(availablePositiveStock).max(BigDecimal.ZERO).stripTrailingZeros()
+        if (shortage.signum() <= 0) return
+
+        val dao = database.negativeStockCostDao()
+        require(dao.getShortageLayerForSourceItem(item.id) == null) {
+            "برای این ردیف فروش قبلاً لایه کسری ثبت شده است؛ از ثبت دوباره اثر انبار جلوگیری شد."
+        }
+        val quantityText = shortage.toPlainString()
+        dao.insertShortageLayer(
+            NegativeStockShortageLayerEntity(
+                productId = product.id,
+                sourceInvoiceId = invoice.id,
+                sourceInvoiceItemId = item.id,
+                createdAt = invoice.timestamp,
+                originalQuantity = quantityText,
+                returnedQuantity = "0",
+                openQuantity = quantityText,
+                provisionalUnitCost = provisionalUnitCost
+            )
+        )
+    }
+
+    private suspend fun allocatePurchaseToNegativeStockShortages(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        actualUnitCost: Long
+    ) {
+        require(item.id > 0L) { "برای تخصیص بهای خرید، شناسه پایدار ردیف فاکتور لازم است." }
+        require(actualUnitCost >= 0L) { "بهای واقعی خرید برای تخصیص کسری معتبر نیست." }
+        val dao = database.negativeStockCostDao()
+        val storedLayers = dao.getOpenShortageLayers(product.id)
+        if (storedLayers.isEmpty()) return
+
+        val layers = storedLayers.map { layer ->
+            NegativeStockFifoAllocator.ShortageLayer(
+                id = layer.id,
+                productId = layer.productId,
+                sourceInvoiceId = layer.sourceInvoiceId,
+                sourceInvoiceItemId = layer.sourceInvoiceItemId,
+                createdAt = layer.createdAt,
+                openQuantity = layer.openQuantity.toBigDecimal(),
+                provisionalUnitCost = layer.provisionalUnitCost
+            )
+        }
+        val receipt = NegativeStockFifoAllocator.PurchaseReceipt(
+            invoiceId = invoice.id,
+            invoiceItemId = item.id,
+            productId = product.id,
+            createdAt = invoice.timestamp,
+            quantity = NegativeStockFifoAllocator.quantity(item.quantity),
+            actualUnitCost = actualUnitCost
+        )
+        val result = NegativeStockFifoAllocator.allocate(product.id, layers, receipt)
+        val storedById = storedLayers.associateBy { it.id }
+
+        result.remainingOpenQuantities.forEach { (layerId, remainingQuantity) ->
+            val stored = storedById[layerId] ?: error("لایه کسری در زمان تخصیص خرید یافت نشد.")
+            val newOpen = remainingQuantity.stripTrailingZeros().toPlainString()
+            if (newOpen != stored.openQuantity) {
+                val changed = dao.updateReturnAndOpenQuantitiesIfUnchanged(
+                    id = stored.id,
+                    expectedOpenQuantity = stored.openQuantity,
+                    newOpenQuantity = newOpen,
+                    expectedReturnedQuantity = stored.returnedQuantity,
+                    newReturnedQuantity = stored.returnedQuantity
+                )
+                require(changed == 1) {
+                    "مانده لایه کسری هم‌زمان تغییر کرده است؛ تخصیص خرید برای جلوگیری از ثبت ناسازگار متوقف شد."
+                }
+            }
+        }
+
+        result.allocations.forEach { allocation ->
+            val key = "purchase-item:" + allocation.purchaseInvoiceItemId + ":shortage-layer:" + allocation.shortageLayerId
+            require(dao.getAllocationByIdempotencyKey(key) == null) {
+                "این ردیف خرید قبلاً به لایه کسری تخصیص یافته است؛ از تعدیل دوباره بهای تمام‌شده جلوگیری شد."
+            }
+            dao.insertCostAllocation(
+                NegativeStockCostAllocationEntity(
+                    idempotencyKey = key,
+                    entryType = "ALLOCATION",
+                    shortageLayerId = allocation.shortageLayerId,
+                    productId = product.id,
+                    sourceInvoiceId = allocation.sourceInvoiceId,
+                    sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                    purchaseInvoiceId = allocation.purchaseInvoiceId,
+                    purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                    allocatedQuantity = allocation.quantity.stripTrailingZeros().toPlainString(),
+                    provisionalUnitCost = allocation.provisionalUnitCost,
+                    actualUnitCost = allocation.actualUnitCost,
+                    adjustmentAmount = allocation.adjustmentAmount,
+                    createdAt = invoice.timestamp
+                )
+            )
+        }
+    }
+
+    /**
+     * A sales return consumes any still-open shortage first, then reverses the most
+     * recent covered allocations. This deterministic rule keeps partial returns exact.
+     */
+    private suspend fun applySalesReturnToNegativeStockShortage(
+        invoice: Invoice,
+        item: InvoiceItem
+    ) {
+        val sourceItemId = item.sourceInvoiceItemId ?: return
+        require(item.id > 0L) { "برای ثبت معکوس‌سازی بهای کسری، شناسه ردیف برگشت لازم است." }
+        val dao = database.negativeStockCostDao()
+        val layer = dao.getShortageLayerForSourceItem(sourceItemId)
+        if (layer == null) {
+            require(dao.getOpenShortageLayers(item.productId).isEmpty()) {
+                "این برگشت از فروش به ردیفی مربوط است که لایه کسری ندارد، اما برای همین کالا کسری فروش دیگری باز است؛ تا زمان تخصیص امن کالای برگشتی به کسری‌های قدیمی، ثبت برگشت متوقف شد."
+            }
+            return
+        }
+
+        val original = layer.originalQuantity.toBigDecimal()
+        val alreadyReturned = layer.returnedQuantity.toBigDecimal()
+        val remainingShortage = original.subtract(alreadyReturned).max(BigDecimal.ZERO)
+        val returnQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val shortageReturnQuantity = returnQuantity.min(remainingShortage).stripTrailingZeros()
+        if (shortageReturnQuantity.signum() <= 0) return
+
+        val openQuantity = layer.openQuantity.toBigDecimal()
+        val consumedOpen = shortageReturnQuantity.min(openQuantity).stripTrailingZeros()
+        var quantityToReverse = shortageReturnQuantity.subtract(consumedOpen).stripTrailingZeros()
+
+        if (quantityToReverse.signum() > 0) {
+            val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
+            val reversals = entries.filter { it.entryType == "REVERSAL" }
+            val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
+
+            for (allocation in allocations) {
+                if (quantityToReverse.signum() <= 0) break
+                val eventOrder = compareValues(allocation.createdAt, invoice.timestamp)
+                    .takeIf { it != 0 }
+                    ?: compareValues(allocation.purchaseInvoiceId, invoice.id).takeIf { it != 0 }
+                    ?: compareValues(allocation.purchaseInvoiceItemId, item.id)
+                require(eventOrder < 0) {
+                    "تاریخ برگشت فروش نمی‌تواند پیش از خریدی باشد که بهای کسری این کالا را پوشش داده است؛ تاریخ سند برگشت را اصلاح کنید."
+                }
+                val priorReversals = reversals.filter { it.reversesAllocationId == allocation.id }
+                val alreadyReversedQuantity = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
+                    total.add(reversal.allocatedQuantity.toBigDecimal())
+                }
+                val available = allocation.allocatedQuantity.toBigDecimal()
+                    .subtract(alreadyReversedQuantity).max(BigDecimal.ZERO)
+                if (available.signum() <= 0) continue
+
+                val take = available.min(quantityToReverse).stripTrailingZeros()
+                val cumulativeReversed = alreadyReversedQuantity.add(take)
+                val unitDifference = BigDecimal.valueOf(allocation.actualUnitCost)
+                    .subtract(BigDecimal.valueOf(allocation.provisionalUnitCost))
+                val targetCumulativeAdjustment = unitDifference.multiply(cumulativeReversed)
+                    .setScale(0, RoundingMode.HALF_UP)
+                val priorReversalAdjustment = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
+                    total.add(BigDecimal.valueOf(reversal.adjustmentAmount))
+                }
+                val reversalAdjustment = targetCumulativeAdjustment
+                    .add(priorReversalAdjustment)
+                    .negate()
+                    .longValueExact()
+                val key = "return-item:" + item.id + ":allocation:" + allocation.id
+                require(dao.getAllocationByIdempotencyKey(key) == null) {
+                    "این ردیف برگشت قبلاً تخصیص خرید را معکوس کرده است؛ عملیات تکراری متوقف شد."
+                }
+                dao.insertCostAllocation(
+                    NegativeStockCostAllocationEntity(
+                        idempotencyKey = key,
+                        entryType = "REVERSAL",
+                        shortageLayerId = allocation.shortageLayerId,
+                        productId = allocation.productId,
+                        sourceInvoiceId = allocation.sourceInvoiceId,
+                        sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                        purchaseInvoiceId = allocation.purchaseInvoiceId,
+                        purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                        allocatedQuantity = take.toPlainString(),
+                        provisionalUnitCost = allocation.provisionalUnitCost,
+                        actualUnitCost = allocation.actualUnitCost,
+                        adjustmentAmount = reversalAdjustment,
+                        createdAt = invoice.timestamp,
+                        reversesAllocationId = allocation.id,
+                        sourceReturnInvoiceId = invoice.id,
+                        sourceReturnInvoiceItemId = item.id
+                    )
+                )
+                quantityToReverse = quantityToReverse.subtract(take)
+            }
+            require(quantityToReverse.signum() == 0) {
+                "مقدار برگشت از مقدار تخصیص‌یافته به کسری بیشتر است؛ بازسازی دفتر بهای تمام‌شده لازم است."
+            }
+        }
+
+        val newReturned = alreadyReturned.add(shortageReturnQuantity).stripTrailingZeros().toPlainString()
+        val newOpen = openQuantity.subtract(consumedOpen).stripTrailingZeros().toPlainString()
+        val changed = dao.updateReturnAndOpenQuantitiesIfUnchanged(
+            id = layer.id,
+            expectedOpenQuantity = layer.openQuantity,
+            newOpenQuantity = newOpen,
+            expectedReturnedQuantity = layer.returnedQuantity,
+            newReturnedQuantity = newReturned
+        )
+        require(changed == 1) {
+            "لایه کسری هنگام ثبت برگشت تغییر کرده است؛ عملیات برای حفظ صحت سوابق متوقف شد."
+        }
+    }
+
+    /**
+     * Values returned goods at the cost actually assigned to the shortage portion.
+     * Any non-shortage part of the same sale line retains its original snapshot cost.
+     */
+    private suspend fun calculateSalesReturnInventoryUnitCost(
+        item: InvoiceItem,
+        fallbackUnitCost: Long
+    ): Long {
+        val sourceItemId = item.sourceInvoiceItemId ?: return fallbackUnitCost
+        val dao = database.negativeStockCostDao()
+        val layer = dao.getShortageLayerForSourceItem(sourceItemId) ?: return fallbackUnitCost
+
+        val returnQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val shortageRemaining = layer.originalQuantity.toBigDecimal()
+            .subtract(layer.returnedQuantity.toBigDecimal())
+            .max(BigDecimal.ZERO)
+        val shortageReturnQuantity = returnQuantity.min(shortageRemaining)
+        if (shortageReturnQuantity.signum() <= 0) return fallbackUnitCost
+
+        val openPart = shortageReturnQuantity.min(layer.openQuantity.toBigDecimal())
+        var allocatedPartRemaining = shortageReturnQuantity.subtract(openPart)
+        var returnedCost = openPart.multiply(BigDecimal.valueOf(layer.provisionalUnitCost))
+
+        if (allocatedPartRemaining.signum() > 0) {
+            val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
+            val reversals = entries.filter { it.entryType == "REVERSAL" }
+            val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
+            for (allocation in allocations) {
+                if (allocatedPartRemaining.signum() <= 0) break
+                val reversedQuantity = reversals.asSequence()
+                    .filter { it.reversesAllocationId == allocation.id }
+                    .fold(BigDecimal.ZERO) { total, reversal ->
+                        total.add(reversal.allocatedQuantity.toBigDecimal())
+                    }
+                val available = allocation.allocatedQuantity.toBigDecimal()
+                    .subtract(reversedQuantity).max(BigDecimal.ZERO)
+                val take = available.min(allocatedPartRemaining)
+                if (take.signum() <= 0) continue
+                returnedCost = returnedCost.add(take.multiply(BigDecimal.valueOf(allocation.actualUnitCost)))
+                allocatedPartRemaining = allocatedPartRemaining.subtract(take)
+            }
+            require(allocatedPartRemaining.signum() == 0) {
+                "بهای واقعی بخش پوشش‌یافته برگشت فروش قابل بازسازی نیست؛ ثبت برگشت متوقف شد."
+            }
+        }
+
+        val nonShortagePart = returnQuantity.subtract(shortageReturnQuantity)
+        returnedCost = returnedCost.add(nonShortagePart.multiply(BigDecimal.valueOf(fallbackUnitCost)))
+        return returnedCost.divide(returnQuantity, 0, RoundingMode.HALF_UP).longValueExact()
+    }
+
     private suspend fun applyFinalizedInvoiceEffects(
         invoice: Invoice,
         items: List<InvoiceItem>,
@@ -1159,15 +1606,25 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 val newStock = product.currentStock + stockDelta
                 require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
-                val inventoryUnitCost = item.purchaseUnitCost ?: product.purchasePrice
-                val newAverageCost = if (stockDelta > 0.0) {
-                    calculateMovingAverageCost(
+                val snapshotUnitCost = item.purchaseUnitCost ?: product.purchasePrice
+                val inventoryUnitCost = if (isReturnSale) {
+                    calculateSalesReturnInventoryUnitCost(item, snapshotUnitCost)
+                } else snapshotUnitCost
+                val newAverageCost = when {
+                    stockDelta > 0.0 -> calculateMovingAverageCost(
                         previousStock = product.currentStock,
                         previousAverageCost = product.purchasePrice,
                         incomingQuantity = stockDelta,
                         incomingUnitCost = inventoryUnitCost
                     )
-                } else product.purchasePrice
+                    isReturnPurchase -> calculateMovingAverageCostAfterPurchaseReturn(
+                        previousStock = product.currentStock,
+                        previousAverageCost = product.purchasePrice,
+                        returnedQuantity = item.quantity,
+                        returnedUnitCost = inventoryUnitCost
+                    )
+                    else -> product.purchasePrice
+                }
                 productDao.updateStockAndPurchasePrice(product.id, newStock, newAverageCost)
 
                 val movementType = when {
@@ -1195,6 +1652,22 @@ class BusinessRepository(private val database: AppDatabase) {
                         dateShamsi = invoice.dateShamsi
                     )
                 )
+
+                // Cost ledger events are written in this same Room transaction as the
+                // stock movement and invoice rows.
+                when {
+                    isSale -> recordNegativeStockShortage(invoice, item, product, inventoryUnitCost)
+                    isPurchase -> allocatePurchaseToNegativeStockShortages(invoice, item, product, inventoryUnitCost)
+                    isReturnSale -> applySalesReturnToNegativeStockShortage(invoice, item)
+                    isReturnPurchase && item.sourceInvoiceItemId != null -> {
+                        require(
+                            database.negativeStockCostDao()
+                                .getEntriesForPurchaseItem(item.sourceInvoiceItemId).isEmpty()
+                        ) {
+                            "این خرید قبلاً برای پوشش کسری موجودی استفاده شده است؛ برگشت خرید تا زمان بازسازی زنجیره بهای تمام‌شده مجاز نیست."
+                        }
+                    }
+                }
             }
         }
         }
@@ -1530,6 +2003,19 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         val items = invoiceDao.getItemsForInvoiceDirect(invoice.id)
+        val costLedger = database.negativeStockCostDao()
+        val hasCostLedgerDependencies =
+            costLedger.getShortageLayersForSourceInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForSourceInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForPurchaseInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForReturnInvoice(invoice.id).isNotEmpty() ||
+                items.any { item ->
+                    costLedger.getEntriesForSourceSaleItem(item.id).isNotEmpty() ||
+                        costLedger.getEntriesForPurchaseItem(item.id).isNotEmpty()
+                }
+        require(!hasCostLedgerDependencies || (preserveInventoryEffects && !isCancel)) {
+            "این فاکتور به دفتر بهای کسری موجودی وابستگی دارد؛ تا زمان پیاده‌سازی بازپخش کامل زنجیره هزینه، تغییر اقلام یا ابطال آن مجاز نیست. فقط ویرایش اطلاعات غیرانبارداری با حفظ کامل اقلام و اثر موجودی امکان‌پذیر است."
+        }
         val isSale = invoice.type == "فروش"
         val isPurchase = invoice.type == "خرید"
         val isReturnSale = invoice.type == "برگشت_فروش"
@@ -3717,6 +4203,13 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun insertLoansDirect(items: List<Loan>) { loanDao.insertLoans(items) }
     suspend fun insertLoanInstallmentsDirect(items: List<LoanInstallment>) { loanDao.insertInstallments(items) }
     suspend fun insertAuditLogsDirect(items: List<AuditLog>) { auditLogDao.insertAll(items) }
+    suspend fun insertNegativeStockShortageLayersDirect(items: List<NegativeStockShortageLayerEntity>) {
+        if (items.isNotEmpty()) database.negativeStockCostDao().insertShortageLayers(items)
+    }
+    suspend fun insertNegativeStockCostAllocationsDirect(items: List<NegativeStockCostAllocationEntity>) {
+        if (items.isNotEmpty()) database.negativeStockCostDao().insertCostAllocations(items)
+    }
+
 
     suspend fun getAllDataForBackup(): Map<String, Any> =
         database.withTransaction { getAllDataForBackupSnapshot() }
@@ -3738,6 +4231,8 @@ class BusinessRepository(private val database: AppDatabase) {
             "invoices" to invoiceDao.getAllInvoicesDirect(),
             "invoice_items" to invoiceDao.getAllInvoiceItemsDirect(),
             "stock_movements" to stockDao.getAllMovementsDirect(),
+            "negative_stock_shortage_layers" to database.negativeStockCostDao().getAllShortageLayersDirect(),
+            "negative_stock_cost_allocations" to database.negativeStockCostDao().getAllCostAllocationsDirect(),
             "transactions" to transactionDao.getAllTransactionsDirect(),
             "accounts" to accountAndSettingsDao.getAllAccountsDirect(),
             "settings" to sanitizedSettings,
