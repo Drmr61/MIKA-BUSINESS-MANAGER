@@ -4696,6 +4696,26 @@ class V8IntegrationTest {
             )
         )
 
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val backupRoot = JSONObject(backupJson)
+        assertEquals(4, backupRoot.getInt("version"))
+        assertEquals(1, backupRoot.getJSONArray("negative_stock_shortage_layers").length())
+        assertEquals(3, backupRoot.getJSONArray("negative_stock_cost_allocations").length())
+
+        val restoreDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoreRepository = BusinessRepository(restoreDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoreRepository))
+            val restoredLayer = restoreDb.negativeStockCostDao().getShortageLayerForSourceItem(saleItem.id)!!
+            assertEquals("2", restoredLayer.returnedQuantity)
+            assertEquals("0", restoredLayer.openQuantity)
+            assertEquals(3, restoreDb.negativeStockCostDao().getAllCostAllocationsDirect().size)
+        } finally {
+            restoreDb.close()
+        }
+
     }
 
     @Test
