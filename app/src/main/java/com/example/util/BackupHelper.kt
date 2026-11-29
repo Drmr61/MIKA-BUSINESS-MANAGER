@@ -1393,6 +1393,78 @@ object BackupHelper {
                     }
                 }
 
+                // Step 8A: Negative-stock shortage layers.
+                if (root.has("negative_stock_shortage_layers")) {
+                    val array = root.getJSONArray("negative_stock_shortage_layers")
+                    val records = mutableListOf<NegativeStockShortageLayerEntity>()
+                    for (i in 0 until array.length()) {
+                        val obj = array.getJSONObject(i)
+                        val id = obj.optLong("id", 0L)
+                        require(id > 0L) { "بازیابی متوقف شد: شناسه لایه کسری معتبر نیست." }
+                        records.add(
+                            NegativeStockShortageLayerEntity(
+                                id = id,
+                                productId = obj.optLong("productId", 0L),
+                                sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L),
+                                sourceInvoiceItemId = obj.optLong("sourceInvoiceItemId", 0L),
+                                createdAt = obj.optLong("createdAt", 0L),
+                                originalQuantity = obj.optString("originalQuantity"),
+                                openQuantity = obj.optString("openQuantity"),
+                                provisionalUnitCost = obj.optLong("provisionalUnitCost", 0L)
+                            )
+                        )
+                    }
+                    val existingLayers = currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity>
+                        ?: emptyList()
+                    val existingLayerIds = existingLayers.mapTo(HashSet()) { it.id }
+                    val existingSourceItemIds = existingLayers.mapTo(HashSet()) { it.sourceInvoiceItemId }
+                    val newLayers = records.filter { it.id !in existingLayerIds }.onEach { layer ->
+                        require(layer.sourceInvoiceItemId !in existingSourceItemIds) {
+                            "بازیابی متوقف شد: برای ردیف فروش یک لایه کسری متفاوت از قبل ثبت شده است."
+                        }
+                    }
+                    repository.insertNegativeStockShortageLayersDirect(newLayers)
+                }
+
+                // Step 8B: Append-only allocation/reversal entries. Layers are inserted first
+                // because the allocation table has a RESTRICT foreign key to its source layer.
+                if (root.has("negative_stock_cost_allocations")) {
+                    val array = root.getJSONArray("negative_stock_cost_allocations")
+                    val records = mutableListOf<NegativeStockCostAllocationEntity>()
+                    for (i in 0 until array.length()) {
+                        val obj = array.getJSONObject(i)
+                        val id = obj.optLong("id", 0L)
+                        require(id > 0L) { "بازیابی متوقف شد: شناسه تخصیص بهای تمام‌شده معتبر نیست." }
+                        records.add(
+                            NegativeStockCostAllocationEntity(
+                                id = id,
+                                idempotencyKey = obj.optString("idempotencyKey"),
+                                entryType = obj.optString("entryType"),
+                                shortageLayerId = obj.optLong("shortageLayerId", 0L),
+                                productId = obj.optLong("productId", 0L),
+                                sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L),
+                                sourceInvoiceItemId = obj.optLong("sourceInvoiceItemId", 0L),
+                                purchaseInvoiceId = obj.optLong("purchaseInvoiceId", 0L),
+                                purchaseInvoiceItemId = obj.optLong("purchaseInvoiceItemId", 0L),
+                                allocatedQuantity = obj.optString("allocatedQuantity"),
+                                provisionalUnitCost = obj.optLong("provisionalUnitCost", 0L),
+                                actualUnitCost = obj.optLong("actualUnitCost", 0L),
+                                adjustmentAmount = obj.optLong("adjustmentAmount", 0L),
+                                createdAt = obj.optLong("createdAt", 0L),
+                                reversesAllocationId = if (obj.has("reversesAllocationId") && !obj.isNull("reversesAllocationId")) obj.optLong("reversesAllocationId") else null,
+                                sourceReturnInvoiceId = if (obj.has("sourceReturnInvoiceId") && !obj.isNull("sourceReturnInvoiceId")) obj.optLong("sourceReturnInvoiceId") else null,
+                                sourceReturnInvoiceItemId = if (obj.has("sourceReturnInvoiceItemId") && !obj.isNull("sourceReturnInvoiceItemId")) obj.optLong("sourceReturnInvoiceItemId") else null
+                            )
+                        )
+                    }
+                    val existingEntries = currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                        ?: emptyList()
+                    val existingKeys = existingEntries.mapTo(HashSet()) { it.idempotencyKey }
+                    val existingIds = existingEntries.mapTo(HashSet()) { it.id }
+                    val newEntries = records.filter { it.id !in existingIds && it.idempotencyKey !in existingKeys }
+                    repository.insertNegativeStockCostAllocationsDirect(newEntries)
+                }
+
                 // Step 9: Financial Transactions
                 if (root.has("transactions")) {
                     val txArray = root.getJSONArray("transactions")
