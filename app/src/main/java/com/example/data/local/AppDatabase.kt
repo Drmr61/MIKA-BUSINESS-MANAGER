@@ -26,9 +26,11 @@ import kotlinx.coroutines.launch
         Note::class,
         Loan::class,
         LoanInstallment::class,
-        AuditLog::class
+        AuditLog::class,
+        NegativeStockShortageLayerEntity::class,
+        NegativeStockCostAllocationEntity::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun loanDao(): LoanDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun negativeStockCostDao(): NegativeStockCostDao
 
     companion object {
         @Volatile
@@ -535,6 +538,54 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `negative_stock_shortage_layers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceInvoiceId` INTEGER NOT NULL,
+                        `sourceInvoiceItemId` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+`originalQuantity` TEXT NOT NULL,
+                        `returnedQuantity` TEXT NOT NULL DEFAULT '0',
+                        `openQuantity` TEXT NOT NULL,
+                        `provisionalUnitCost` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_productId_createdAt_sourceInvoiceId_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`productId`, `createdAt`, `sourceInvoiceId`, `sourceInvoiceItemId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`sourceInvoiceItemId`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `negative_stock_cost_allocations` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `idempotencyKey` TEXT NOT NULL,
+                        `entryType` TEXT NOT NULL,
+                        `shortageLayerId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceInvoiceId` INTEGER NOT NULL,
+                        `sourceInvoiceItemId` INTEGER NOT NULL,
+                        `purchaseInvoiceId` INTEGER NOT NULL,
+                        `purchaseInvoiceItemId` INTEGER NOT NULL,
+                        `allocatedQuantity` TEXT NOT NULL,
+                        `provisionalUnitCost` INTEGER NOT NULL,
+                        `actualUnitCost` INTEGER NOT NULL,
+                        `adjustmentAmount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `reversesAllocationId` INTEGER,
+                        `sourceReturnInvoiceId` INTEGER,
+                        `sourceReturnInvoiceItemId` INTEGER,
+                        FOREIGN KEY(`shortageLayerId`) REFERENCES `negative_stock_shortage_layers`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_idempotencyKey` ON `negative_stock_cost_allocations` (`idempotencyKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_shortageLayerId_id` ON `negative_stock_cost_allocations` (`shortageLayerId`, `id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_purchaseInvoiceItemId` ON `negative_stock_cost_allocations` (`purchaseInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceReturnInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceReturnInvoiceItemId`)")
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -655,7 +706,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_11_12,
                         MIGRATION_12_13,
                         MIGRATION_13_14,
-                        MIGRATION_14_15
+                        MIGRATION_14_15,
+                        MIGRATION_15_16
                     )
                     .addCallback(DatabaseCallback())
                     .build()
