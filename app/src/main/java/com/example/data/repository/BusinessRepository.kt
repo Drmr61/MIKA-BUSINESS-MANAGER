@@ -1134,6 +1134,41 @@ class BusinessRepository(private val database: AppDatabase) {
 
 
     /**
+     * Remove a supplier-returned purchase lot from the current moving-average
+     * inventory value. If the remaining stock is positive, the returned lot's
+     * historical unit cost is removed from the inventory carrying value before
+     * recalculating the average. A negative residual value is not a valid cost
+     * basis, so the surrounding Room transaction must fail closed.
+     *
+     * When stock is zero/negative after the return, retain the previous average:
+     * negative-stock cost is provisional and the next positive receipt resets it.
+     */
+    private fun calculateMovingAverageCostAfterPurchaseReturn(
+        previousStock: Double,
+        previousAverageCost: Long,
+        returnedQuantity: Double,
+        returnedUnitCost: Long
+    ): Long {
+        require(previousStock.isFinite() && returnedQuantity.isFinite() && returnedQuantity > 0.0)
+        require(previousAverageCost >= 0L && returnedUnitCost >= 0L)
+        val newStock = previousStock - returnedQuantity
+        require(newStock.isFinite()) { "موجودی پس از برگشت خرید از محدوده عددی معتبر خارج است." }
+        if (previousStock <= 0.0 || newStock <= 0.0) return previousAverageCost
+
+        val remainingInventoryValue = BigDecimal.valueOf(previousStock)
+            .multiply(BigDecimal.valueOf(previousAverageCost))
+            .subtract(
+                BigDecimal.valueOf(returnedQuantity)
+                    .multiply(BigDecimal.valueOf(returnedUnitCost))
+            )
+        require(remainingInventoryValue.signum() >= 0) {
+            "بهای تاریخی کالای برگشتی از ارزش دفتری موجودی باقی‌مانده بیشتر است؛ ابتدا موجودی و بهای کالا را تطبیق دهید."
+        }
+        return remainingInventoryValue.divide(BigDecimal.valueOf(newStock), 0, RoundingMode.HALF_UP)
+            .longValueExact()
+    }
+
+    /**
      * Historical weighted-average cost cannot be safely recomputed after later
      * stock events without replaying/repricing all downstream invoices. Keep the
      * existing immutable cost snapshots safe by refusing such an edit.
@@ -1557,14 +1592,21 @@ class BusinessRepository(private val database: AppDatabase) {
                 val inventoryUnitCost = if (isReturnSale) {
                     calculateSalesReturnInventoryUnitCost(item, snapshotUnitCost)
                 } else snapshotUnitCost
-                val newAverageCost = if (stockDelta > 0.0) {
-                    calculateMovingAverageCost(
+                val newAverageCost = when {
+                    stockDelta > 0.0 -> calculateMovingAverageCost(
                         previousStock = product.currentStock,
                         previousAverageCost = product.purchasePrice,
                         incomingQuantity = stockDelta,
                         incomingUnitCost = inventoryUnitCost
                     )
-                } else product.purchasePrice
+                    isReturnPurchase -> calculateMovingAverageCostAfterPurchaseReturn(
+                        previousStock = product.currentStock,
+                        previousAverageCost = product.purchasePrice,
+                        returnedQuantity = item.quantity,
+                        returnedUnitCost = inventoryUnitCost
+                    )
+                    else -> product.purchasePrice
+                }
                 productDao.updateStockAndPurchasePrice(product.id, newStock, newAverageCost)
 
                 val movementType = when {
