@@ -9071,4 +9071,175 @@ class V8IntegrationTest {
         assertEquals(Long.MAX_VALUE, minimumBalance.payables)
     }
 
+
+    @Test
+    fun test_new_receipt_only_sale_cannot_use_existing_invoice_edit_exception() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "صندوق کنترل سند دریافت جدید", type = "صندوق", currentBalance = 25_000L)
+        )
+        val beforeBalance = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        val beforeTransactions = db.transactionDao().getAllTransactionsDirect().size
+        val invoiceNumber = "NEW-RECEIPT-ONLY-MUST-FAIL-01"
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = invoiceNumber,
+                        type = "فروش",
+                        finalTotal = 0L,
+                        paidAmount = 10_000L,
+                        remainingBalance = 0L,
+                        paymentMethod = PaymentMethod.CASH,
+                        bankAccountId = bankId,
+                        status = "قطعی"
+                    ),
+                    emptyList(),
+                    listOf(
+                        InvoicePayment(
+                            method = PaymentMethod.CASH,
+                            amount = 10_000L,
+                            bankAccountId = bankId
+                        )
+                    )
+                )
+            }
+        }
+
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber))
+        assertTrue(db.invoiceDao().getAllInvoicePaymentsDirect().isEmpty())
+        assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(beforeBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
+    @Test
+    fun test_invoice_save_and_incremental_payment_reject_foreign_persisted_row_ids_atomically() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای محافظ شناسه ردیف", salePrice = 50_000L, currentStock = 2.0)
+        )
+        val sourceDraftId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SOURCE-DRAFT-ROW-IDENTITY-01",
+                type = "فروش",
+                subtotal = 50_000L,
+                finalTotal = 50_000L,
+                status = "پیش‌نویس"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای محافظ شناسه ردیف",
+                    quantity = 1.0,
+                    unitPrice = 50_000L,
+                    totalPrice = 50_000L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourceDraftId)!!.items.single()
+
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب محافظ شناسه پرداخت", currentBalance = 500_000L)
+        )
+        val sourcePaidInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SOURCE-INVOICE-PAYMENT-IDENTITY-01",
+                type = "فروش",
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+        val sourcePayment = repository.getPaymentsForInvoiceDirect(sourcePaidInvoiceId).single()
+        val sourceLedger = db.transactionDao().getTransactionsForInvoiceDirect(
+            "SOURCE-INVOICE-PAYMENT-IDENTITY-01"
+        )
+        val accountBalanceBefore = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        val invoiceCountBefore = db.invoiceDao().getAllInvoicesDirect().size
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FOREIGN-ITEM-ID-MUST-FAIL-01",
+                        type = "فروش",
+                        subtotal = 50_000L,
+                        finalTotal = 50_000L,
+                        status = "پیش‌نویس"
+                    ),
+                    listOf(sourceItem)
+                )
+            }
+        }
+        assertEquals(sourceItem, repository.getInvoiceWithItemsDirect(sourceDraftId)!!.items.single())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FOREIGN-PAYMENT-ID-MUST-FAIL-01",
+                        type = "فروش",
+                        finalTotal = 100_000L,
+                        paidAmount = 40_000L,
+                        remainingBalance = 60_000L,
+                        status = "قطعی"
+                    ),
+                    emptyList(),
+                    listOf(sourcePayment)
+                )
+            }
+        }
+        assertEquals(sourcePayment, repository.getPaymentsForInvoiceDirect(sourcePaidInvoiceId).single())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    sourcePaidInvoiceId,
+                    sourcePayment.copy(amount = 10_000L)
+                )
+            }
+        }
+        assertEquals(sourcePayment, repository.getPaymentsForInvoiceDirect(sourcePaidInvoiceId).single())
+        assertEquals(
+            sourceLedger,
+            db.transactionDao().getTransactionsForInvoiceDirect("SOURCE-INVOICE-PAYMENT-IDENTITY-01")
+        )
+        assertEquals(accountBalanceBefore, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(invoiceCountBefore, db.invoiceDao().getAllInvoicesDirect().size)
+    }
+
+    @Test
+    fun test_invoice_repository_rejects_customer_supplier_role_mismatch_before_insert() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده برای کنترل نوع سند", type = "تأمین‌کننده")
+        )
+        val invoiceNumber = "SALE-WITH-SUPPLIER-ID-MUST-FAIL-01"
+        val beforeCount = db.invoiceDao().getAllInvoicesDirect().size
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = invoiceNumber,
+                        type = "فروش",
+                        customerId = supplierId,
+                        status = "پیش‌نویس"
+                    ),
+                    emptyList()
+                )
+            }
+        }
+
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber))
+        assertEquals(beforeCount, db.invoiceDao().getAllInvoicesDirect().size)
+    }
+
 }
