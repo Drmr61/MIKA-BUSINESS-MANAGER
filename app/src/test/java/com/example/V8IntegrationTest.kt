@@ -2024,6 +2024,52 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_invoice_payment_deletion_fails_when_its_financial_transaction_is_missing() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده تراکنش مفقود", type = "تأمین‌کننده")
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون تراکنش مفقود", currentBalance = 1_000L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "DELETE-PAYMENT-MISSING-TX-01",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                paidAmount = 100L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100L,
+                    bankAccountId = accountId
+                )
+            )
+        )
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val linkedTransaction = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(payment.id)!!
+        db.transactionDao().deleteTransaction(linkedTransaction)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(payment) }
+        }
+
+        assertEquals(payment.id, repository.getPaymentsForInvoiceDirect(invoiceId).single().id)
+        assertEquals(100L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+        assertEquals(900L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertTrue(
+            db.transactionDao().getTransactionsForInvoiceDirect("DELETE-PAYMENT-MISSING-TX-01").isEmpty()
+        )
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+    }
+
+    @Test
     fun test_incremental_received_cheque_is_rejected_for_non_purchase_invoice_29(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری برگشت فروش", type = "مشتری"))
         val productId = repository.saveProduct(
