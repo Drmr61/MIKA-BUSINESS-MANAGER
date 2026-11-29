@@ -1921,6 +1921,15 @@ fun TransactionItemCard(
     val isExpense = tx.type in listOf("هزینه", "پرداخت_به_تأمین_کننده", "پرداخت_به_مشتری", "برگشت_وصول_چک")
     val isIncome = tx.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور", "برگشت_پرداخت_چک")
     val isTransfer = tx.type == "انتقال_حساب"
+    val isOpeningOutflow = tx.type == "مانده_افتتاحیه_حساب" && tx.description.contains("منفی")
+    val isOpeningPartyPayable = tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+        tx.description.contains("بستانکار از ما")
+    val isNonPostingChequeEvent = tx.type in setOf(
+        "واگذاری_چک_دریافتی",
+        "برگشت_چک_وصول_نشده",
+        "استرداد_چک_وصول_نشده",
+        "ابطال_چک_وصول_نشده"
+    )
     val transferDirection = when {
         !isTransfer || accountId == null -> 0
         tx.bankAccountId == accountId -> -1
@@ -1951,6 +1960,14 @@ fun TransactionItemCard(
                     "برگشت_وصول_چک" -> "برگشت چک دریافتی"
                     "برگشت_پرداخت_چک" -> "برگشت چک پرداختی"
                     "انتقال_حساب" -> "انتقال وجه"
+                    "واریز_غیرعملیاتی" -> "واریز غیرعملیاتی"
+                    "برداشت_غیرعملیاتی" -> "برداشت غیرعملیاتی"
+                    "مانده_افتتاحیه_حساب" -> "مانده افتتاحیه حساب"
+                    "مانده_افتتاحیه_طرف_حساب" -> "مانده افتتاحیه طرف حساب"
+                    "واگذاری_چک_دریافتی" -> "واگذاری فیزیکی چک دریافتی"
+                    "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
+                    "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
+                    "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
                     else -> tx.type.replace("_", " ")
                 }
                 Text(readableType, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
@@ -1971,7 +1988,14 @@ fun TransactionItemCard(
             }
 
             Text(
-                text = (when { transferDirection < 0 -> "- "; transferDirection > 0 -> "+ "; isTransfer -> ""; isExpense -> "- "; else -> "+ " }) + CurrencyFormatter.formatAmount(tx.amount, currency),
+                text = (when {
+                    transferDirection < 0 -> "- "
+                    transferDirection > 0 -> "+ "
+                    isTransfer || isNonPostingChequeEvent -> ""
+                    isOpeningOutflow || isOpeningPartyPayable || tx.type == "برداشت_غیرعملیاتی" -> "- "
+                    isExpense -> "- "
+                    else -> "+ "
+                }) + CurrencyFormatter.formatAmount(tx.amount, currency),
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Bold,
                 color = when {
