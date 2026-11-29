@@ -4802,7 +4802,7 @@ class V8IntegrationTest {
             listOf("negative_stock_shortage_layers", "negative_stock_cost_allocations").forEach { table ->
                 sqliteDb.query(
                     "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
-                    arrayOf(table)
+                    arrayOf<Any?>(table)
                 ).use { cursor -> assertTrue("Missing table " + table, cursor.moveToFirst()) }
             }
 
