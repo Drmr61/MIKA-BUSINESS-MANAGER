@@ -5360,6 +5360,54 @@ class V8IntegrationTest {
         assertTrue(db.invoiceDao().getAllInvoicePaymentsDirect().isEmpty())
         assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
         assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "LEGACY-PAYMENT-MISSING-ACCOUNT-02",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        paidAmount = 100L,
+                        remainingBalance = 0L,
+                        paymentMethod = PaymentMethod.CASH,
+                        status = "قطعی"
+                    ),
+                    emptyList()
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("LEGACY-PAYMENT-MISSING-ACCOUNT-02"))
+        assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
+
+        val inactiveAccountId = repository.saveAccount(
+            BankAccount(title = "حساب غیرفعال تسویه قدیمی", currentBalance = 1_000L)
+        )
+        repository.setAccountActiveStatus(inactiveAccountId, false)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "LEGACY-PAYMENT-INACTIVE-ACCOUNT-03",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        paidAmount = 100L,
+                        remainingBalance = 0L,
+                        paymentMethod = PaymentMethod.CASH,
+                        bankAccountId = inactiveAccountId,
+                        status = "قطعی"
+                    ),
+                    emptyList()
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("LEGACY-PAYMENT-INACTIVE-ACCOUNT-03"))
+        assertEquals(1_000L, repository.getAccountByIdDirect(inactiveAccountId)!!.currentBalance)
+        assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
     }
 
     @Test
