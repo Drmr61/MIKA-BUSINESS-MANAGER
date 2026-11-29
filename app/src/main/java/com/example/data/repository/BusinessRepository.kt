@@ -1317,6 +1317,57 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
+    /**
+     * Values returned goods at the cost actually assigned to the shortage portion.
+     * Any non-shortage part of the same sale line retains its original snapshot cost.
+     */
+    private suspend fun calculateSalesReturnInventoryUnitCost(
+        item: InvoiceItem,
+        fallbackUnitCost: Long
+    ): Long {
+        val sourceItemId = item.sourceInvoiceItemId ?: return fallbackUnitCost
+        val dao = database.negativeStockCostDao()
+        val layer = dao.getShortageLayerForSourceItem(sourceItemId) ?: return fallbackUnitCost
+
+        val returnQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
+        val shortageRemaining = layer.originalQuantity.toBigDecimal()
+            .subtract(layer.returnedQuantity.toBigDecimal())
+            .max(BigDecimal.ZERO)
+        val shortageReturnQuantity = returnQuantity.min(shortageRemaining)
+        if (shortageReturnQuantity.signum() <= 0) return fallbackUnitCost
+
+        val openPart = shortageReturnQuantity.min(layer.openQuantity.toBigDecimal())
+        var allocatedPartRemaining = shortageReturnQuantity.subtract(openPart)
+        var returnedCost = openPart.multiply(BigDecimal.valueOf(layer.provisionalUnitCost))
+
+        if (allocatedPartRemaining.signum() > 0) {
+            val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
+            val reversals = entries.filter { it.entryType == "REVERSAL" }
+            val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
+            for (allocation in allocations) {
+                if (allocatedPartRemaining.signum() <= 0) break
+                val reversedQuantity = reversals.asSequence()
+                    .filter { it.reversesAllocationId == allocation.id }
+                    .fold(BigDecimal.ZERO) { total, reversal ->
+                        total.add(reversal.allocatedQuantity.toBigDecimal())
+                    }
+                val available = allocation.allocatedQuantity.toBigDecimal()
+                    .subtract(reversedQuantity).max(BigDecimal.ZERO)
+                val take = available.min(allocatedPartRemaining)
+                if (take.signum() <= 0) continue
+                returnedCost = returnedCost.add(take.multiply(BigDecimal.valueOf(allocation.actualUnitCost)))
+                allocatedPartRemaining = allocatedPartRemaining.subtract(take)
+            }
+            require(allocatedPartRemaining.signum() == 0) {
+                "بهای واقعی بخش پوشش‌یافته برگشت فروش قابل بازسازی نیست؛ ثبت برگشت متوقف شد."
+            }
+        }
+
+        val nonShortagePart = returnQuantity.subtract(shortageReturnQuantity)
+        returnedCost = returnedCost.add(nonShortagePart.multiply(BigDecimal.valueOf(fallbackUnitCost)))
+        return returnedCost.divide(returnQuantity, 0, RoundingMode.HALF_UP).longValueExact()
+    }
+
     private suspend fun applyFinalizedInvoiceEffects(
         invoice: Invoice,
         items: List<InvoiceItem>,
@@ -1374,7 +1425,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 val newStock = product.currentStock + stockDelta
                 require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
-                val inventoryUnitCost = item.purchaseUnitCost ?: product.purchasePrice
+                val snapshotUnitCost = item.purchaseUnitCost ?: product.purchasePrice
+                val inventoryUnitCost = if (isReturnSale) {
+                    calculateSalesReturnInventoryUnitCost(item, snapshotUnitCost)
+                } else snapshotUnitCost
                 val newAverageCost = if (stockDelta > 0.0) {
                     calculateMovingAverageCost(
                         previousStock = product.currentStock,
