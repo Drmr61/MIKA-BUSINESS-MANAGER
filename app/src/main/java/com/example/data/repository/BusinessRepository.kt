@@ -2841,7 +2841,9 @@ class BusinessRepository(private val database: AppDatabase) {
                         exactLinkedTransaction.type == transactionType &&
                         exactLinkedTransaction.amount == paymentToDelete.amount &&
                         exactLinkedTransaction.paymentMethod == paymentToDelete.method &&
-                        exactLinkedTransaction.trackingNumber == paymentToDelete.trackingNumber
+                        exactLinkedTransaction.trackingNumber == paymentToDelete.trackingNumber &&
+                        exactLinkedTransaction.bankAccountId == paymentToDelete.bankAccountId &&
+                        exactLinkedTransaction.customerId == invoice.customerId.takeIf { it > 0L }
                 ) {
                     "تراکنش متصل به این پرداخت با فاکتور یا مشخصات پرداخت تطابق ندارد؛ حذف برای حفظ سوابق مالی متوقف شد."
                 }
@@ -2862,7 +2864,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 legacyCandidates.singleOrNull()
             }
-            transactionToDelete?.let { transactionDao.deleteTransaction(it) }
+            require(transactionToDelete != null) {
+                "تراکنش مالی متناظر با این پرداخت پیدا نشد؛ برای جلوگیری از ناهماهنگی دفتر مالی، حذف متوقف شد."
+            }
+            transactionDao.deleteTransaction(transactionToDelete)
         }
 
         invoiceDao.deletePayment(paymentToDelete)
