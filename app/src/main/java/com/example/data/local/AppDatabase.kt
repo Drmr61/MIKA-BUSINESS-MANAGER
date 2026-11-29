@@ -554,6 +554,7 @@ abstract class AppDatabase : RoomDatabase() {
                     )
                 """.trimIndent())
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_productId_createdAt_sourceInvoiceId_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`productId`, `createdAt`, `sourceInvoiceId`, `sourceInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_sourceInvoiceId` ON `negative_stock_shortage_layers` (`sourceInvoiceId`)")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`sourceInvoiceItemId`)")
 
                 db.execSQL("""
@@ -581,7 +582,10 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_idempotencyKey` ON `negative_stock_cost_allocations` (`idempotencyKey`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_shortageLayerId_id` ON `negative_stock_cost_allocations` (`shortageLayerId`, `id`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_purchaseInvoiceItemId` ON `negative_stock_cost_allocations` (`purchaseInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceInvoiceId` ON `negative_stock_cost_allocations` (`sourceInvoiceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_purchaseInvoiceId` ON `negative_stock_cost_allocations` (`purchaseInvoiceId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceReturnInvoiceId` ON `negative_stock_cost_allocations` (`sourceReturnInvoiceId`)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceReturnInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceReturnInvoiceItemId`)")
             }
         }
