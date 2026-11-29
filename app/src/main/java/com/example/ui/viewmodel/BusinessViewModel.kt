@@ -275,7 +275,8 @@ private fun invoiceItemCostExact(
 private fun calculateCostOfGoodsSoldExact(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>,
-    products: List<Product>
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
 ): java.math.BigInteger {
     val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
     val productsById = products.associateBy { it.id }
@@ -292,24 +293,38 @@ private fun calculateCostOfGoodsSoldExact(
                 netCost.add(invoiceCost)
             }
         }
-    return netCost
+    val includedInvoiceIds = invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .mapTo(HashSet()) { it.id }
+    val costAdjustments = costAllocations.asSequence().filter { entry ->
+        when (entry.entryType) {
+            "ALLOCATION" -> entry.sourceInvoiceId in includedInvoiceIds
+            "REVERSAL" -> entry.sourceReturnInvoiceId in includedInvoiceIds
+            else -> false
+        }
+    }.fold(BIG_ZERO) { total, entry ->
+        total.add(java.math.BigInteger.valueOf(entry.adjustmentAmount))
+    }
+    return netCost.add(costAdjustments)
 }
 
 private fun calculateGrossProfitExact(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>,
-    products: List<Product>
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
 ): java.math.BigInteger {
     val (netSales, _) = calculateNetSalesAndPurchasesExact(invoices)
-    val netCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products)
+    val netCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products, costAllocations)
     return netSales.subtract(netCostOfGoodsSold)
 }
 
 internal fun calculateGrossProfit(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>,
-    products: List<Product>
-): Long = calculateGrossProfitExact(invoices, invoiceItems, products).toSafeLongAmount().value
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): Long = calculateGrossProfitExact(invoices, invoiceItems, products, costAllocations).toSafeLongAmount().value
 
 private fun sumTransactionAmountsExact(
     transactions: List<FinancialTransaction>,
@@ -342,10 +357,11 @@ private fun calculateExactDashboardMoney(
     transactions: List<FinancialTransaction>,
     accounts: List<BankAccount>,
     customers: List<Customer>,
-    cheques: List<Cheque>
+    cheques: List<Cheque>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
 ): ExactDashboardMoney {
     val (totalSales, totalPurchases) = calculateNetSalesAndPurchasesExact(invoices)
-    val totalCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products)
+    val totalCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products, costAllocations)
     val grossProfit = totalSales.subtract(totalCostOfGoodsSold)
     val totalExpenses = sumTransactionAmountsExact(transactions, "هزینه")
     val totalOtherIncome = sumTransactionAmountsExact(transactions, "درآمد_متفرقه")
@@ -413,7 +429,8 @@ internal fun calculateDashboardFinancialMetrics(
     transactions: List<FinancialTransaction>,
     accounts: List<BankAccount>,
     customers: List<Customer>,
-    cheques: List<Cheque>
+    cheques: List<Cheque>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
 ): DashboardMetrics = calculateExactDashboardMoney(
     invoices = invoices,
     invoiceItems = invoiceItems,
@@ -421,7 +438,8 @@ internal fun calculateDashboardFinancialMetrics(
     transactions = transactions,
     accounts = accounts,
     customers = customers,
-    cheques = cheques
+    cheques = cheques,
+    costAllocations = costAllocations
 ).toDashboardMetrics()
 
 data class DashboardMetrics(
@@ -751,8 +769,10 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(customers, products) { cust, prod -> Pair(cust, prod) },
         accounts,
         cheques,
-        combine(repository.allInvoiceItems, dateFilter) { items, filter -> items to filter }
-    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filter) ->
+        combine(repository.allInvoiceItems, repository.allNegativeStockCostAllocations, dateFilter) { items, entries, filter ->
+            Triple(items, entries, filter)
+        }
+    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, costEntries, filter) ->
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { filter.includes(it.timestamp, now) }
         val filteredTransactions = txList.filter { filter.includes(it.timestamp, now) }
@@ -766,7 +786,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             transactions = filteredTransactions,
             accounts = accList,
             customers = custList,
-            cheques = chList
+            cheques = chList,
+            costAllocations = costEntries
         )
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
