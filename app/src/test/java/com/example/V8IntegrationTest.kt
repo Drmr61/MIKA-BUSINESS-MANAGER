@@ -6706,7 +6706,13 @@ class V8IntegrationTest {
         }
         assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(1_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
-        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+        val openingTransactionCount = db.transactionDao().getAllTransactionsDirect().size
+        assertEquals(
+            3,
+            db.transactionDao().getAllTransactionsDirect().count {
+                it.type == "مانده_افتتاحیه_طرف_حساب" || it.type == "مانده_افتتاحیه_حساب"
+            }
+        )
 
         repository.recordTransaction(
             FinancialTransaction(
@@ -6722,7 +6728,9 @@ class V8IntegrationTest {
 
         assertEquals(-450L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(750L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
-        val saved = db.transactionDao().getAllTransactionsDirect().single()
+        val saved = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "پرداخت_به_تأمین_کننده" }
+        assertEquals(openingTransactionCount + 1, db.transactionDao().getAllTransactionsDirect().size)
         assertEquals(supplierId, saved.customerId)
         assertEquals("تأمین‌کننده پرداخت مستقیم", saved.customerName)
         assertEquals(PaymentMethod.CASH, saved.paymentMethod)
@@ -6816,7 +6824,7 @@ class V8IntegrationTest {
         }
         assertEquals(400L, db.customerDao().getCustomerByIdDirect(partyId)!!.currentBalance)
         assertEquals(200L, repository.getAccountByIdDirect(inactiveAccountId)!!.currentBalance)
-        assertEquals(beforeCount, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(beforeCount + 1, db.transactionDao().getAllTransactionsDirect().size)
     }
 
     @Test
@@ -9269,7 +9277,8 @@ class V8IntegrationTest {
                 description = "تراکنش مستقل اولیه"
             )
         )
-        val original = db.transactionDao().getAllTransactionsDirect().single()
+        val original = db.transactionDao().getAllTransactionsDirect()
+            .single { it.description == "تراکنش مستقل اولیه" }
         assertTrue(original.id > 0L)
         val accountBefore = repository.getAccountByIdDirect(bankId)!!.currentBalance
         val transactionCount = db.transactionDao().getAllTransactionsDirect().size
@@ -9294,7 +9303,10 @@ class V8IntegrationTest {
         }
 
         assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
-        assertEquals(original, db.transactionDao().getAllTransactionsDirect().single())
+        assertEquals(
+            original,
+            db.transactionDao().getAllTransactionsDirect().single { it.id == original.id }
+        )
         assertEquals(accountBefore, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
