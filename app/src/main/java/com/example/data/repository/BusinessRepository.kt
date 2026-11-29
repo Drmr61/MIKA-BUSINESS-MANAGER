@@ -109,8 +109,31 @@ class BusinessRepository(private val database: AppDatabase) {
             "نوع طرف حساب معتبر نیست."
         }
         val isNew = customer.id == 0L
+        if (isNew) {
+            require(customer.currentBalance != Long.MIN_VALUE) {
+                "مانده افتتاحیه طرف حساب از محدوده مبلغ قابل ثبت خارج است."
+            }
+        }
         val savedId = if (isNew) {
-            customerDao.insertCustomer(customer)
+            val insertedId = customerDao.insertCustomer(customer)
+            if (customer.currentBalance != 0L) {
+                val openingAmount = kotlin.math.abs(customer.currentBalance)
+                val balanceLabel = if (customer.currentBalance > 0L) "بدهکار به ما" else "بستانکار از ما"
+                transactionDao.insertTransaction(
+                    FinancialTransaction(
+                        type = "مانده_افتتاحیه_طرف_حساب",
+                        amount = openingAmount,
+                        customerId = insertedId,
+                        customerName = customer.name,
+                        category = "مانده افتتاحیه طرف حساب",
+                        paymentMethod = "افتتاحیه",
+                        description = "ثبت مانده افتتاحیه طرف حساب به مبلغ $openingAmount؛ وضعیت: $balanceLabel. این رویداد سود و زیان را تغییر نمی‌دهد.",
+                        timestamp = System.currentTimeMillis(),
+                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                    )
+                )
+            }
+            insertedId
         } else {
             val current = customerDao.getCustomerByIdDirect(customer.id)
                 ?: throw IllegalArgumentException("طرف حساب موردنظر یافت نشد.")
@@ -264,8 +287,31 @@ class BusinessRepository(private val database: AppDatabase) {
             "نوع حساب بانکی معتبر نیست."
         }
         val isNew = account.id == 0L
+        if (isNew) {
+            require(account.currentBalance != Long.MIN_VALUE) {
+                "مانده افتتاحیه حساب از محدوده مبلغ قابل ثبت خارج است."
+            }
+        }
         val savedId = if (isNew) {
-            accountAndSettingsDao.insertAccount(account)
+            val insertedId = accountAndSettingsDao.insertAccount(account)
+            if (account.currentBalance != 0L) {
+                val openingAmount = kotlin.math.abs(account.currentBalance)
+                val balanceLabel = if (account.currentBalance > 0L) "مثبت" else "منفی"
+                transactionDao.insertTransaction(
+                    FinancialTransaction(
+                        type = "مانده_افتتاحیه_حساب",
+                        amount = openingAmount,
+                        bankAccountId = insertedId,
+                        bankAccountName = account.title,
+                        category = "مانده افتتاحیه حساب",
+                        paymentMethod = if (account.type == "صندوق") "نقدی" else "حواله_بانکی",
+                        description = "ثبت مانده افتتاحیه $balanceLabel برای حساب ${account.title}. این رویداد درآمد یا هزینه عملیاتی نیست.",
+                        timestamp = System.currentTimeMillis(),
+                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                    )
+                )
+            }
+            insertedId
         } else {
             val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
                 ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
