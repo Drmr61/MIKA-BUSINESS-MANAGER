@@ -1539,6 +1539,19 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         val items = invoiceDao.getItemsForInvoiceDirect(invoice.id)
+        val costLedger = database.negativeStockCostDao()
+        val hasCostLedgerDependencies =
+            costLedger.getShortageLayersForSourceInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForSourceInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForPurchaseInvoice(invoice.id).isNotEmpty() ||
+                costLedger.getEntriesForReturnInvoice(invoice.id).isNotEmpty() ||
+                items.any { item ->
+                    costLedger.getEntriesForSourceSaleItem(item.id).isNotEmpty() ||
+                        costLedger.getEntriesForPurchaseItem(item.id).isNotEmpty()
+                }
+        require(!hasCostLedgerDependencies || (preserveInventoryEffects && !isCancel)) {
+            "این فاکتور به دفتر بهای کسری موجودی وابستگی دارد؛ تا زمان پیاده‌سازی بازپخش کامل زنجیره هزینه، تغییر اقلام یا ابطال آن مجاز نیست. فقط ویرایش اطلاعات غیرانبارداری با حفظ کامل اقلام و اثر موجودی امکان‌پذیر است."
+        }
         val isSale = invoice.type == "فروش"
         val isPurchase = invoice.type == "خرید"
         val isReturnSale = invoice.type == "برگشت_فروش"
