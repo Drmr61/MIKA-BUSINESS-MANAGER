@@ -2,7 +2,7 @@ name: Android build and tests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, review/root-fix-backlog]
   push:
     branches: [main]
   workflow_dispatch:
