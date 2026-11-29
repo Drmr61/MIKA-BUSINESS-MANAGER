@@ -9688,4 +9688,81 @@ class V8IntegrationTest {
         assertEquals(0L, metrics.totalOtherIncome)
     }
 
+
+    @Test
+    fun test_manual_receivable_cheque_endorsement_is_a_nonposting_audited_history_event() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری واگذاری فیزیکی چک", type = "مشتری")
+        )
+        val invoiceNumber = "PHYSICAL-CHEQUE-TRANSFER-HISTORY-01"
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری واگذاری فیزیکی چک",
+                dateShamsi = "1405/09/20",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 40_000L,
+                    trackingNumber = "PHYSICAL-TRANSFER-001",
+                    notes = "سررسید: 1405/10/20"
+                )
+            )
+        )
+        val cheque = db.chequeDao().getChequesForInvoiceDirect(invoiceNumber).single()
+        val customerBefore = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val invoiceBefore = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val transactionCountBefore = db.transactionDao().getAllTransactionsDirect().size
+
+        repository.transferReceivableCheque(
+            chequeId = cheque.id,
+            recipientName = "تأمین‌کننده خارج از فاکتور",
+            transferDateShamsi = "1405/09/21",
+            notes = "ثبت واگذاری فیزیکی برای پیگیری"
+        )
+
+        val transferred = db.chequeDao().getChequeByIdDirect(cheque.id)!!
+        assertEquals(ChequeStatus.TRANSFERRED, transferred.status)
+        assertEquals("تأمین‌کننده خارج از فاکتور", transferred.transferredToName)
+        assertEquals(customerBefore, db.customerDao().getCustomerByIdDirect(customerId))
+        assertEquals(invoiceBefore, db.invoiceDao().getInvoiceByIdDirect(invoiceId))
+        assertEquals(
+            1,
+            db.transactionDao().getAllTransactionsDirect().size - transactionCountBefore
+        )
+
+        val event = db.transactionDao().getTransactionsForInvoiceDirect(invoiceNumber).single()
+        assertEquals("واگذاری_چک_دریافتی", event.type)
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, event.paymentMethod)
+        assertEquals(cheque.chequeNumber, event.trackingNumber)
+        assertEquals(customerId, event.customerId)
+        assertNull(event.bankAccountId)
+        assertTrue(event.description.contains("مانده تأمین‌کننده"))
+        assertTrue(
+            BusinessRepository.filterInvoiceChequeHistoryTransactions(listOf(event))
+                .any { it.id == event.id }
+        )
+
+        val metrics = calculateDashboardFinancialMetrics(
+            invoices = db.invoiceDao().getAllInvoicesDirect(),
+            invoiceItems = db.invoiceDao().getAllInvoiceItemsDirect(),
+            products = db.productDao().getAllProductsDirect(),
+            transactions = db.transactionDao().getAllTransactionsDirect(),
+            accounts = db.accountAndSettingsDao().getAllAccountsDirect(),
+            customers = db.customerDao().getAllCustomersDirect(),
+            cheques = db.chequeDao().getAllChequesDirect()
+        )
+        assertEquals(0L, metrics.totalExpenses)
+        assertEquals(0L, metrics.totalOtherIncome)
+    }
+
 }
