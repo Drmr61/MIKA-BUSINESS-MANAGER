@@ -233,7 +233,7 @@ fun CreateInvoiceScreen(
         invoiceItems.sumOf { it.totalPrice }
     }
     val discount = if (
-        invoiceType == "برگشت_فروش" &&
+        isReturnInvoice &&
         selectedSourceInvoice != null &&
         selectedSourceInvoice!!.subtotal > 0L
     ) {
@@ -1379,7 +1379,7 @@ fun CreateInvoiceScreen(
                                             val sourcePrice = availableSourceItems.firstOrNull { it.productId == p.id }?.unitPrice
                                             val priceLabel = when (invoiceType) {
                                                 "فروش" -> "فروش: ${CurrencyFormatter.formatAmount(p.salePrice, currency)}"
-                                                "برگشت_فروش" -> "قیمت فاکتور اصلی: ${CurrencyFormatter.formatAmount(sourcePrice ?: p.salePrice, currency)}"
+                                                "برگشت_فروش", "برگشت_خرید" -> "قیمت فاکتور اصلی: ${CurrencyFormatter.formatAmount(sourcePrice ?: p.salePrice, currency)}"
                                                 else -> "خرید: ${CurrencyFormatter.formatAmount(p.purchasePrice, currency)}"
                                             }
                                             Text(priceLabel, style = MaterialTheme.typography.bodySmall)
@@ -1432,7 +1432,7 @@ fun CreateInvoiceScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1.2f),
                                 singleLine = true,
-                                readOnly = invoiceType == "برگشت_فروش"
+                                readOnly = isReturnInvoice
                             )
                         }
 
@@ -1461,7 +1461,7 @@ fun CreateInvoiceScreen(
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
-                        if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
+                        if (isReturnInvoice && selectedSourceLine != null) {
                             Text(
                                 text = "حداکثر مقدار قابل برگشت: ${CurrencyFormatter.formatQuantity(sourceRemaining, selectedProduct!!.unit)}",
                                 style = MaterialTheme.typography.bodySmall,
