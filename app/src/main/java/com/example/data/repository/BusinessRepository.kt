@@ -1121,6 +1121,7 @@ class BusinessRepository(private val database: AppDatabase) {
         provisionalUnitCost: Long
     ) {
         require(item.id > 0L) { "برای ثبت کسری انبار، شناسه پایدار ردیف فروش لازم است." }
+        require(provisionalUnitCost >= 0L) { "بهای موقت کالا برای ثبت کسری موجودی معتبر نیست." }
         val soldQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
         val availablePositiveStock = NegativeStockFifoAllocator.quantity(product.currentStock.coerceAtLeast(0.0))
         val shortage = soldQuantity.subtract(availablePositiveStock).max(BigDecimal.ZERO).stripTrailingZeros()
@@ -1152,6 +1153,7 @@ class BusinessRepository(private val database: AppDatabase) {
         actualUnitCost: Long
     ) {
         require(item.id > 0L) { "برای تخصیص بهای خرید، شناسه پایدار ردیف فاکتور لازم است." }
+        require(actualUnitCost >= 0L) { "بهای واقعی خرید برای تخصیص کسری معتبر نیست." }
         val dao = database.negativeStockCostDao()
         val storedLayers = dao.getOpenShortageLayers(product.id)
         if (storedLayers.isEmpty()) return
