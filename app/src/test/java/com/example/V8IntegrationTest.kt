@@ -4592,6 +4592,60 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_migration_15_16_creates_costing_ledger_tables_indexes_and_restrict_relation() {
+        val dbName = "migration_15_16_cost_ledger_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(15) {
+                    override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_15_16.migrate(sqliteDb)
+
+            listOf("negative_stock_shortage_layers", "negative_stock_cost_allocations").forEach { table ->
+                sqliteDb.query(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+                    arrayOf(table)
+                ).use { cursor -> assertTrue("Missing table " + table, cursor.moveToFirst()) }
+            }
+
+            sqliteDb.query("PRAGMA table_info(negative_stock_shortage_layers)").use { cursor ->
+                var returnedQuantityDefault: String? = null
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) == "returnedQuantity") {
+                        returnedQuantityDefault = cursor.getString(cursor.getColumnIndex("dflt_value"))
+                    }
+                }
+                assertEquals("'0'", returnedQuantityDefault)
+            }
+
+            sqliteDb.query("PRAGMA index_list(negative_stock_cost_allocations)").use { cursor ->
+                val indexNames = mutableSetOf<String>()
+                while (cursor.moveToNext()) indexNames.add(cursor.getString(cursor.getColumnIndex("name")))
+                assertTrue(indexNames.contains("index_negative_stock_cost_allocations_idempotencyKey"))
+            }
+
+            sqliteDb.query("PRAGMA foreign_key_list(negative_stock_cost_allocations)").use { cursor ->
+                var foundRestrictLayerReference = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("table")) == "negative_stock_shortage_layers" &&
+                        cursor.getString(cursor.getColumnIndex("on_delete")) == "RESTRICT"
+                    ) foundRestrictLayerReference = true
+                }
+                assertTrue(foundRestrictLayerReference)
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
     fun test_migration_14_15_adds_nullable_weighted_cost_snapshots_without_losing_movements() {
         val dbName = "migration_14_15_weighted_cost_test"
         val helper = FrameworkSQLiteOpenHelperFactory().create(
