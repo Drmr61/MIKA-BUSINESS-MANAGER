@@ -9765,4 +9765,44 @@ class V8IntegrationTest {
         assertEquals(0L, metrics.totalOtherIncome)
     }
 
+
+    @Test
+    fun test_generic_account_deposits_and_withdrawals_do_not_change_profit_by_default() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون ماهیت واریز و برداشت", type = "بانک", currentBalance = 100_000L)
+        )
+
+        repository.recordAccountDeposit(
+            bankAccountId = accountId,
+            amount = 30_000L,
+            category = "آورده مالک",
+            description = "واریز آزمایشی غیرعملیاتی"
+        )
+        repository.recordAccountWithdrawal(
+            bankAccountId = accountId,
+            amount = 15_000L,
+            category = "برداشت مالک",
+            description = "برداشت آزمایشی غیرعملیاتی"
+        )
+
+        val transactions = db.transactionDao().getAllTransactionsDirect()
+        assertEquals(2, transactions.size)
+        assertTrue(transactions.any { it.type == "واریز_غیرعملیاتی" })
+        assertTrue(transactions.any { it.type == "برداشت_غیرعملیاتی" })
+        assertEquals(115_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+
+        val metrics = calculateDashboardFinancialMetrics(
+            invoices = db.invoiceDao().getAllInvoicesDirect(),
+            invoiceItems = db.invoiceDao().getAllInvoiceItemsDirect(),
+            products = db.productDao().getAllProductsDirect(),
+            transactions = transactions,
+            accounts = db.accountAndSettingsDao().getAllAccountsDirect(),
+            customers = db.customerDao().getAllCustomersDirect(),
+            cheques = db.chequeDao().getAllChequesDirect()
+        )
+        assertEquals(0L, metrics.totalExpenses)
+        assertEquals(0L, metrics.totalOtherIncome)
+        assertEquals(0L, metrics.netProfit)
+    }
+
 }
