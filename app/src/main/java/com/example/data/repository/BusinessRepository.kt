@@ -444,6 +444,36 @@ class BusinessRepository(private val database: AppDatabase) {
         validateInvoiceHeaderAmounts(normalizedInvoice)
         validateInvoiceLineTotals(normalizedInvoice, items)
 
+        // Auto-generated identities are only valid as zero on new rows. Positive IDs
+        // are retained only when they belong to the invoice currently being edited.
+        require(items.all { it.id >= 0L }) { "شناسه ردیف کالا معتبر نیست." }
+        require(payments.all { it.id >= 0L }) { "شناسه ردیف پرداخت معتبر نیست." }
+        val positiveItemIds = items.filter { it.id > 0L }.map { it.id }
+        require(positiveItemIds.distinct().size == positiveItemIds.size) {
+            "شناسه یک ردیف کالا در فاکتور تکرار شده است."
+        }
+        val positivePaymentIds = payments.filter { it.id > 0L }.map { it.id }
+        require(positivePaymentIds.distinct().size == positivePaymentIds.size) {
+            "شناسه یک ردیف پرداخت در فاکتور تکرار شده است."
+        }
+        val linkedChequeIds = payments.mapNotNull { it.chequeId }
+        require(linkedChequeIds.all { it > 0L } && linkedChequeIds.distinct().size == linkedChequeIds.size) {
+            "هر چک فقط یک بار و با شناسه معتبر می‌تواند در پرداخت‌های یک فاکتور استفاده شود."
+        }
+        require(normalizedInvoice.customerId >= 0L) { "شناسه طرف حساب معتبر نیست." }
+        if (normalizedInvoice.customerId > 0L) {
+            val party = customerDao.getCustomerByIdDirect(normalizedInvoice.customerId)
+                ?: throw IllegalArgumentException("طرف حساب انتخاب‌شده یافت نشد.")
+            when (normalizedInvoice.type) {
+                "فروش", "برگشت_فروش" -> require(party.type == "مشتری" || party.type == "هر دو") {
+                    "برای فاکتور فروش یا برگشت فروش باید مشتری انتخاب شود."
+                }
+                "خرید", "برگشت_خرید" -> require(party.type == "تأمین‌کننده" || party.type == "هر دو") {
+                    "برای فاکتور خرید یا برگشت خرید باید تأمین‌کننده انتخاب شود."
+                }
+            }
+        }
+
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
         // customer-balance, cheque, or ledger effects are changed.
@@ -564,7 +594,14 @@ class BusinessRepository(private val database: AppDatabase) {
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
         var originalInvoiceWasFinalized = false
         var preserveInventoryEffectsOnEdit = false
+        var allowReceiptOnlySaleEdit = false
         val invoiceId = if (invoice.id == 0L) {
+            require(items.none { it.id > 0L }) {
+                "ردیف کالای یک فاکتور دیگر را نمی‌توان در فاکتور جدید استفاده کرد."
+            }
+            require(payments.none { it.id > 0L }) {
+                "ردیف پرداخت یک فاکتور دیگر را نمی‌توان در فاکتور جدید استفاده کرد."
+            }
             require(invoice.invoiceNumber.isNotBlank()) { "شماره فاکتور الزامی است." }
             val duplicateInvoice = invoiceDao.getInvoiceByNumberDirect(invoice.invoiceNumber)
             require(duplicateInvoice == null) { "شماره فاکتور ${invoice.invoiceNumber} قبلاً ثبت شده است." }
@@ -576,18 +613,32 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            val existingItemRows = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id)
+            val existingPaymentRows = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
+            val existingItemIds = existingItemRows.map { it.id }.toSet()
+            val existingPaymentIds = existingPaymentRows.map { it.id }.toSet()
+            require(items.filter { it.id > 0L }.all { it.id in existingItemIds }) {
+                "شناسه یکی از ردیف‌های کالا متعلق به این فاکتور نیست؛ ویرایش متوقف شد."
+            }
+            require(payments.filter { it.id > 0L }.all { it.id in existingPaymentIds }) {
+                "شناسه یکی از پرداخت‌ها متعلق به این فاکتور نیست؛ ویرایش متوقف شد."
+            }
+            originalItemsById = existingItemRows.associateBy { it.id }
             require(existingInvoice.status != "قطعی" || normalizedInvoice.status == "قطعی") {
                 "فاکتور قطعی به پیش‌نویس برگردانده نمی‌شود؛ برای اصلاح آن، اطلاعات فاکتور را در همان وضعیت قطعی ویرایش کنید."
             }
             originalInvoiceWasFinalized = existingInvoice.status == "قطعی"
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
-                val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
-                require(originalPayments.isNotEmpty()) {
+                require(existingInvoice.status == "قطعی") {
+                    "تبدیل به سند دریافت فقط از طریق ویرایش فاکتور فروش قطعی مجاز است."
+                }
+                require(existingPaymentRows.isNotEmpty()) {
                     "برای تبدیل فاکتور فروش به سند دریافت، باید ردیف‌های دریافت قبلی موجود باشند."
                 }
-                require(payments == originalPayments) {
+                require(payments == existingPaymentRows) {
                     "در سند دریافت بدون قلم، دریافت‌های قبلی قابل تغییر یا حذف نیستند."
                 }
+                allowReceiptOnlySaleEdit = true
             }
             if (existingInvoice.type == "فروش") {
                 val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
@@ -600,7 +651,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
             }
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
-            originalItemsById = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id).associateBy { it.id }
 
             if (existingInvoice.status == "قطعی") {
                 preserveInventoryEffectsOnEdit = hasSameInventoryEffect(
@@ -701,11 +751,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
             )
         }
-        invoiceDao.insertInvoiceItems(mappedItems)
+        if (mappedItems.isNotEmpty()) invoiceDao.insertInvoiceItemsStrict(mappedItems)
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
         val persistedPayments: List<InvoicePayment> = if (mappedPayments.isNotEmpty()) {
-            val insertedIds = invoiceDao.insertInvoicePayments(mappedPayments)
+            val insertedIds = invoiceDao.insertInvoicePaymentsStrict(mappedPayments)
             mappedPayments.mapIndexed { index, payment -> payment.copy(id = insertedIds[index]) }
         } else emptyList()
 
@@ -716,7 +766,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 items = mappedItems,
                 payments = persistedPayments,
                 preservedClearedChequeIds = preservedClearedChequeIds,
-                preserveInventoryEffects = preserveInventoryEffectsOnEdit
+                preserveInventoryEffects = preserveInventoryEffectsOnEdit,
+                allowReceiptOnlySale = allowReceiptOnlySaleEdit
             )
         }
 
@@ -1003,7 +1054,8 @@ class BusinessRepository(private val database: AppDatabase) {
         items: List<InvoiceItem>,
         payments: List<InvoicePayment>,
         preservedClearedChequeIds: Set<Long> = emptySet(),
-        preserveInventoryEffects: Boolean = false
+        preserveInventoryEffects: Boolean = false,
+        allowReceiptOnlySale: Boolean = false
     ) {
         val isSale = invoice.type == "فروش"
         val isPurchase = invoice.type == "خرید"
@@ -1012,7 +1064,7 @@ class BusinessRepository(private val database: AppDatabase) {
         // Return invoices reverse settlement direction: sales returns pay customers;
         // purchase returns receive funds or cheques back from suppliers.
         val isIncomingSettlement = isSale || isReturnPurchase
-        val isReceiptOnlySale = isSale && invoice.id > 0L && items.isEmpty() && payments.isNotEmpty()
+        val isReceiptOnlySale = isSale && allowReceiptOnlySale && items.isEmpty() && payments.isNotEmpty()
         val settlementTransactionType = when {
             isSale -> "دریافت_از_مشتری"
             isReturnPurchase -> "دریافت_از_تأمین_کننده"
@@ -2566,6 +2618,12 @@ class BusinessRepository(private val database: AppDatabase) {
             "ثبت پرداخت مرحله‌ای فقط برای فاکتور قطعی مجاز است."
         }
 
+        require(payment.id == 0L) {
+            "پرداخت مرحله‌ای باید با شناسه جدید ثبت شود؛ شناسه پرداخت قبلی قابل استفاده مجدد نیست."
+        }
+        require(payment.chequeId == null || payment.method == PaymentMethod.RECEIVED_CHEQUE) {
+            "فقط پرداخت با چک دریافتی می‌تواند شناسه چک موجود داشته باشد."
+        }
         if (payment.amount <= 0) {
             throw IllegalArgumentException("مبلغ دریافت باید بزرگتر از صفر باشد.")
         }
@@ -2622,7 +2680,7 @@ class BusinessRepository(private val database: AppDatabase) {
             invoiceNumber = invoice.invoiceNumber,
             chequeId = linkedChequeId
         )
-        val paymentId = invoiceDao.insertInvoicePayment(paymentToInsert)
+        val paymentId = invoiceDao.insertInvoicePaymentStrict(paymentToInsert)
 
         // پردازش بر اساس روش دریافت
         when (payment.method) {
