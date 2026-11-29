@@ -897,14 +897,14 @@ object BackupHelper {
             data class LayerFact(
                 val id: Long, val productId: Long, val invoiceId: Long, val itemId: Long,
                 val original: java.math.BigDecimal, val returned: java.math.BigDecimal,
-                val open: java.math.BigDecimal
+                val open: java.math.BigDecimal, val provisionalCost: Long
             )
             val layerFacts = mutableMapOf<Long, LayerFact>()
             val layerIdBySourceItem = mutableMapOf<Long, Long>()
             (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).forEach {
                 layerFacts[it.id] = LayerFact(it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId,
                     decimal(it.originalQuantity, "originalQuantity"), decimal(it.returnedQuantity, "returnedQuantity"),
-                    decimal(it.openQuantity, "openQuantity"))
+                    decimal(it.openQuantity, "openQuantity"), it.provisionalUnitCost)
                 layerIdBySourceItem[it.sourceInvoiceItemId] = it.id
             }
             root.optJSONArray("negative_stock_shortage_layers")?.let { array ->
@@ -934,7 +934,10 @@ object BackupHelper {
                     require(item != null && item.invoiceId == invoiceId && item.productId == productId) {
                         "بازیابی متوقف شد: ردیف مبدأ لایه کسری با فاکتور یا کالا تطبیق ندارد."
                     }
-                    layerFacts[id] = LayerFact(id, productId, invoiceId, itemId, original, returned, open)
+                    layerFacts[id] = LayerFact(
+                        id, productId, invoiceId, itemId, original, returned, open,
+                        obj.optLong("provisionalUnitCost", -1L)
+                    )
                 }
             }
 
@@ -977,7 +980,9 @@ object BackupHelper {
                         "بازیابی متوقف شد: رکورد تخصیص بهای تمام‌شده ناقص است."
                     }
                     val layer = layerFacts[fact.layerId]
-                    require(layer != null && layer.invoiceId == fact.sourceInvoiceId && layer.itemId == fact.sourceItemId) {
+                    require(layer != null && layer.invoiceId == fact.sourceInvoiceId &&
+                        layer.itemId == fact.sourceItemId && layer.productId == fact.productId &&
+                        layer.provisionalCost == fact.provisionalCost) {
                         "بازیابی متوقف شد: تخصیص به لایه کسری یا ردیف فروش نادرست متصل است."
                     }
                     require(invoiceFacts[fact.purchaseInvoiceId] == ("خرید" to "قطعی")) {
@@ -1018,12 +1023,49 @@ object BackupHelper {
             val allocationById = entries.filter { it.type == "ALLOCATION" }.associateBy { it.id }
             val reversedByAllocation = entries.filter { it.type == "REVERSAL" }
                 .groupBy { it.reversesId }
+            val allocationPairs = HashSet<String>()
+            allocationById.values.forEach { allocation ->
+                val pairKey = allocation.purchaseItemId.toString() + ":" + allocation.layerId
+                require(allocationPairs.add(pairKey)) {
+                    "بازیابی متوقف شد: یک ردیف خرید بیش از یک بار به همان لایه کسری تخصیص یافته است."
+                }
+                val expectedAdjustment = java.math.BigDecimal.valueOf(allocation.actualCost)
+                    .subtract(java.math.BigDecimal.valueOf(allocation.provisionalCost))
+                    .multiply(allocation.quantity)
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                    .longValueExact()
+                require(allocation.adjustment == expectedAdjustment) {
+                    "بازیابی متوقف شد: تعدیل مبلغ تخصیص با اختلاف بهای واحد و مقدار تخصیص همخوانی ندارد."
+                }
+            }
+
             reversedByAllocation.forEach { (allocationId, reversals) ->
                 val original = allocationById[allocationId]
                     ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد معکوس‌سازی به تخصیص اولیه موجود متصل نیست.")
                 val reversed = reversals.fold(java.math.BigDecimal.ZERO) { total, entry -> total.add(entry.quantity) }
                 require(reversed <= original.quantity) {
                     "بازیابی متوقف شد: مقدار معکوس‌سازی از مقدار تخصیص اولیه بیشتر است."
+                }
+                require(reversals.all {
+                    it.layerId == original.layerId &&
+                        it.sourceInvoiceId == original.sourceInvoiceId &&
+                        it.sourceItemId == original.sourceItemId &&
+                        it.purchaseInvoiceId == original.purchaseInvoiceId &&
+                        it.purchaseItemId == original.purchaseItemId &&
+                        it.provisionalCost == original.provisionalCost &&
+                        it.actualCost == original.actualCost
+                }) {
+                    "بازیابی متوقف شد: رکورد معکوس‌سازی با تخصیص اولیه خود همخوانی ندارد."
+                }
+                val expectedCumulativeAdjustment = java.math.BigDecimal.valueOf(original.actualCost)
+                    .subtract(java.math.BigDecimal.valueOf(original.provisionalCost))
+                    .multiply(reversed)
+                    .setScale(0, java.math.RoundingMode.HALF_UP)
+                val actualReversalAdjustment = reversals.fold(java.math.BigDecimal.ZERO) { total, entry ->
+                    total.add(java.math.BigDecimal.valueOf(entry.adjustment))
+                }
+                require(actualReversalAdjustment.compareTo(expectedCumulativeAdjustment.negate()) == 0) {
+                    "بازیابی متوقف شد: مجموع تعدیل‌های معکوس با مقدار برگشت تخصیص همخوانی ندارد."
                 }
             }
 
