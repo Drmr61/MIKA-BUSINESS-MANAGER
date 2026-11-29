@@ -9636,7 +9636,7 @@ class V8IntegrationTest {
                 )
             )
             invoiceIds.add(invoiceId)
-            val cheque = db.chequeDao().getChequesForInvoice(invoiceNumber).first().single()
+            val cheque = db.chequeDao().getChequesForInvoiceDirect(invoiceNumber).single()
             chequeIds.add(cheque.id)
             assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
             assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isNotEmpty())
