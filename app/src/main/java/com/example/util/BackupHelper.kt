@@ -874,16 +874,20 @@ object BackupHelper {
                 }
             }
 
-            data class ItemFact(val invoiceId: Long, val productId: Long)
+            data class ItemFact(val invoiceId: Long, val productId: Long, val sourceInvoiceItemId: Long?)
             val itemFacts = mutableMapOf<Long, ItemFact>()
             (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).forEach {
-                itemFacts[it.id] = ItemFact(it.invoiceId, it.productId)
+                itemFacts[it.id] = ItemFact(it.invoiceId, it.productId, it.sourceInvoiceItemId)
             }
             root.optJSONArray("invoice_items")?.let { array ->
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
                     val id = obj.optLong("id", 0L)
-                    if (id > 0L) itemFacts[id] = ItemFact(obj.optLong("invoiceId", 0L), obj.optLong("productId", 0L))
+                    if (id > 0L) itemFacts[id] = ItemFact(
+                        obj.optLong("invoiceId", 0L),
+                        obj.optLong("productId", 0L),
+                        if (obj.has("sourceInvoiceItemId") && !obj.isNull("sourceInvoiceItemId")) obj.optLong("sourceInvoiceItemId") else null
+                    )
                 }
             }
 
@@ -1004,7 +1008,8 @@ object BackupHelper {
                                 "بازیابی متوقف شد: معکوس‌سازی به فاکتور برگشت فروش قطعی متصل نیست."
                             }
                             val returnItem = itemFacts[fact.returnItemId]
-                            require(returnItem != null && returnItem.invoiceId == fact.returnInvoiceId && returnItem.productId == layer.productId) {
+                            require(returnItem != null && returnItem.invoiceId == fact.returnInvoiceId &&
+                                returnItem.productId == layer.productId && returnItem.sourceInvoiceItemId == fact.sourceItemId) {
                                 "بازیابی متوقف شد: ردیف برگشت فروش با کالا یا فاکتور برگشت تطبیق ندارد."
                             }
                         }
