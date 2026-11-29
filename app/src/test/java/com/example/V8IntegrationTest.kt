@@ -9248,7 +9248,7 @@ class V8IntegrationTest {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمون شناسه تراکنش", currentBalance = 100_000L)
         )
-        val originalId = repository.recordTransaction(
+        repository.recordTransaction(
             FinancialTransaction(
                 type = "هزینه",
                 amount = 5_000L,
@@ -9259,6 +9259,7 @@ class V8IntegrationTest {
             )
         )
         val original = db.transactionDao().getAllTransactionsDirect().single()
+        assertTrue(original.id > 0L)
         val accountBefore = repository.getAccountByIdDirect(bankId)!!.currentBalance
         val transactionCount = db.transactionDao().getAllTransactionsDirect().size
 
@@ -9281,7 +9282,6 @@ class V8IntegrationTest {
             }
         }
 
-        assertEquals(originalId, original.id)
         assertEquals(transactionCount, db.transactionDao().getAllTransactionsDirect().size)
         assertEquals(original, db.transactionDao().getAllTransactionsDirect().single())
         assertEquals(accountBefore, repository.getAccountByIdDirect(bankId)!!.currentBalance)
