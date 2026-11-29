@@ -105,6 +105,9 @@ interface NegativeStockCostDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertShortageLayer(layer: NegativeStockShortageLayerEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertShortageLayers(layers: List<NegativeStockShortageLayerEntity>): List<Long>
+
     @Query("""
         UPDATE negative_stock_shortage_layers
         SET openQuantity = :newOpenQuantity
@@ -118,6 +121,9 @@ interface NegativeStockCostDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCostAllocation(entry: NegativeStockCostAllocationEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCostAllocations(entries: List<NegativeStockCostAllocationEntity>): List<Long>
 
     @Query("SELECT * FROM negative_stock_cost_allocations WHERE idempotencyKey = :key LIMIT 1")
     suspend fun getAllocationByIdempotencyKey(key: String): NegativeStockCostAllocationEntity?
