@@ -9594,4 +9594,98 @@ class V8IntegrationTest {
         assertNull(db.chequeDao().getChequeByIdDirect(99032L))
     }
 
+
+    @Test
+    fun test_pending_cheque_bounce_refund_and_void_reverse_party_balance_and_keep_nonposting_history() = runBlocking {
+        val cases = listOf(
+            ChequeStatus.BOUNCED to "برگشت_چک_وصول_نشده",
+            ChequeStatus.REFUNDED to "استرداد_چک_وصول_نشده",
+            ChequeStatus.VOIDED to "ابطال_چک_وصول_نشده"
+        )
+        val invoiceIds = mutableListOf<Long>()
+        val chequeIds = mutableListOf<Long>()
+        val customerIds = mutableListOf<Long>()
+
+        cases.forEachIndexed { index, (nextStatus, _) ->
+            val customerId = repository.saveCustomer(
+                Customer(name = "مشتری چک در انتظار $index", type = "مشتری")
+            )
+            customerIds.add(customerId)
+            val invoiceNumber = "PENDING-CHEQUE-LIFECYCLE-$index"
+            val invoiceId = repository.saveInvoiceWithItems(
+                Invoice(
+                    invoiceNumber = invoiceNumber,
+                    type = "فروش",
+                    customerId = customerId,
+                    customerName = "مشتری چک در انتظار $index",
+                    dateShamsi = "1405/09/20",
+                    subtotal = 100_000L,
+                    finalTotal = 100_000L,
+                    paidAmount = 40_000L,
+                    remainingBalance = 60_000L,
+                    status = "قطعی"
+                ),
+                emptyList(),
+                listOf(
+                    InvoicePayment(
+                        method = PaymentMethod.CHEQUE,
+                        amount = 40_000L,
+                        trackingNumber = "PENDING-CHEQUE-$index",
+                        notes = "سررسید: 1405/10/20"
+                    )
+                )
+            )
+            invoiceIds.add(invoiceId)
+            val cheque = db.chequeDao().getChequesForInvoice(invoiceNumber).first().single()
+            chequeIds.add(cheque.id)
+            assertEquals(60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+            assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isNotEmpty())
+            repository.updateChequeStatusWithFinancialEffect(
+                chequeId = cheque.id,
+                newStatus = nextStatus,
+                reasonOrNotes = "آزمون رویداد غیرنقدی"
+            )
+        }
+
+        cases.forEachIndexed { index, (nextStatus, expectedEventType) ->
+            val invoiceId = invoiceIds[index]
+            val invoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+            val cheque = db.chequeDao().getChequeByIdDirect(chequeIds[index])!!
+            val customer = db.customerDao().getCustomerByIdDirect(customerIds[index])!!
+            assertEquals(nextStatus, cheque.status)
+            assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+            assertEquals(100_000L, customer.currentBalance)
+            assertEquals(0L, invoice.paidAmount)
+            assertEquals(100_000L, invoice.remainingBalance)
+
+            val events = db.transactionDao().getTransactionsForInvoiceDirect(invoice.invoiceNumber)
+            assertEquals(1, events.size)
+            val event = events.single()
+            assertEquals(expectedEventType, event.type)
+            assertEquals(PaymentMethod.CHEQUE, event.paymentMethod)
+            assertEquals(cheque.chequeNumber, event.trackingNumber)
+            assertEquals(invoice.invoiceNumber, event.referenceInvoiceNumber)
+            assertNull(event.bankAccountId)
+            assertTrue(
+                BusinessRepository.filterInvoiceChequeHistoryTransactions(events)
+                    .any { it.id == event.id }
+            )
+        }
+
+        val allInvoices = db.invoiceDao().getAllInvoicesDirect()
+        val allTransactions = db.transactionDao().getAllTransactionsDirect()
+        val allCustomers = db.customerDao().getAllCustomersDirect()
+        val metrics = calculateDashboardFinancialMetrics(
+            invoices = allInvoices,
+            invoiceItems = db.invoiceDao().getAllInvoiceItemsDirect(),
+            products = db.productDao().getAllProductsDirect(),
+            transactions = allTransactions,
+            accounts = db.accountAndSettingsDao().getAllAccountsDirect(),
+            customers = allCustomers,
+            cheques = db.chequeDao().getAllChequesDirect()
+        )
+        assertEquals(0L, metrics.totalExpenses)
+        assertEquals(0L, metrics.totalOtherIncome)
+    }
+
 }
