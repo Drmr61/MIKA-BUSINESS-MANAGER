@@ -9287,4 +9287,52 @@ class V8IntegrationTest {
         assertEquals(accountBefore, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
+
+    @Test
+    fun test_deleting_invoice_payment_fails_atomically_when_multiple_ledger_rows_share_its_id() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری گردش تکراری", type = "مشتری")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب گردش تکراری", currentBalance = 300_000L)
+        )
+        val invoiceNumber = "DUPLICATE-PAYMENT-LEDGER-FAIL-CLOSED-01"
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                customerId = customerId,
+                finalTotal = 100_000L,
+                paidAmount = 40_000L,
+                remainingBalance = 60_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 40_000L,
+                    bankAccountId = bankId
+                )
+            )
+        )
+        val payment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val originalLedger = db.transactionDao().getTransactionsByInvoicePaymentIdDirect(payment.id).single()
+        db.transactionDao().insertTransaction(originalLedger.copy(id = 0L, description = "ردیف تکراری آزمایشی"))
+
+        val ledgerBefore = db.transactionDao().getTransactionsByInvoicePaymentIdDirect(payment.id)
+        val customerBefore = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val accountBefore = repository.getAccountByIdDirect(bankId)!!
+
+        assertEquals(2, ledgerBefore.size)
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(payment) }
+        }
+
+        assertEquals(payment, repository.getPaymentsForInvoiceDirect(invoiceId).single())
+        assertEquals(ledgerBefore, db.transactionDao().getTransactionsByInvoicePaymentIdDirect(payment.id))
+        assertEquals(customerBefore, db.customerDao().getCustomerByIdDirect(customerId))
+        assertEquals(accountBefore, repository.getAccountByIdDirect(bankId))
+    }
+
 }
