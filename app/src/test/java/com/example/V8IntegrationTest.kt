@@ -4573,33 +4573,34 @@ class V8IntegrationTest {
 
         val purchaseId = repository.saveInvoiceWithItems(
             Invoice(
-                invoiceNumber = "FIFO-INTEGRATION-PURCHASE",
+                invoiceNumber = "FIFO-INTEGRATION-PURCHASE-1",
                 type = "خرید",
                 dateShamsi = PersianDateHelper.getTodayPersianString(),
                 timestamp = 2_000L,
-                subtotal = 400L,
-                finalTotal = 400L,
+                subtotal = 160L,
+                finalTotal = 160L,
                 status = "قطعی"
             ),
             listOf(
                 InvoiceItem(
                     productId = productId,
                     productName = "کالای آزمون FIFO",
-                    quantity = 5.0,
+                    quantity = 2.0,
                     unitPrice = 80L,
-                    totalPrice = 400L
+                    totalPrice = 160L
                 )
             )
         )
         val purchaseItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
         val allocation = db.negativeStockCostDao().getEntriesForPurchaseItem(purchaseItem.id).single()
         assertEquals("ALLOCATION", allocation.entryType)
-        assertEquals("5", allocation.allocatedQuantity)
+        assertEquals("2", allocation.allocatedQuantity)
         assertEquals(60L, allocation.provisionalUnitCost)
         assertEquals(80L, allocation.actualUnitCost)
-        assertEquals(100L, allocation.adjustmentAmount)
-        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+        assertEquals(40L, allocation.adjustmentAmount)
+        assertEquals("3", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
 
+        // Even before a later inventory movement exists, an allocated purchase cannot be edited.
         val beforeFailedEdit = db.negativeStockCostDao().getAllCostAllocationsDirect()
         val purchaseWithItems = repository.getInvoiceWithItemsDirect(purchaseId)!!
         assertThrows(IllegalArgumentException::class.java) {
@@ -4607,14 +4608,41 @@ class V8IntegrationTest {
                 repository.saveInvoiceWithItems(
                     purchaseWithItems.invoice.copy(
                         notes = "تغییر مقدار نباید مجاز باشد",
-                        subtotal = 320L,
-                        finalTotal = 320L
+                        subtotal = 80L,
+                        finalTotal = 80L
                     ),
-                    purchaseWithItems.items.map { it.copy(quantity = 4.0, totalPrice = 320L) }
+                    purchaseWithItems.items.map { it.copy(quantity = 1.0, totalPrice = 80L) }
                 )
             }
         }
         assertEquals(beforeFailedEdit, db.negativeStockCostDao().getAllCostAllocationsDirect())
+        assertEquals("3", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+
+        val secondPurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-INTEGRATION-PURCHASE-2",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 3_000L,
+                subtotal = 300L,
+                finalTotal = 300L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون FIFO",
+                    quantity = 3.0,
+                    unitPrice = 100L,
+                    totalPrice = 300L
+                )
+            )
+        )
+        val secondPurchaseItem = repository.getInvoiceWithItemsDirect(secondPurchaseId)!!.items.single()
+        val secondAllocation = db.negativeStockCostDao().getEntriesForPurchaseItem(secondPurchaseItem.id).single()
+        assertEquals("3", secondAllocation.allocatedQuantity)
+        assertEquals(100L, secondAllocation.actualUnitCost)
+        assertEquals(120L, secondAllocation.adjustmentAmount)
         assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
 
         val returnId = repository.saveInvoiceWithItems(
@@ -4623,7 +4651,7 @@ class V8IntegrationTest {
                 type = "برگشت_فروش",
                 sourceInvoiceId = saleId,
                 dateShamsi = PersianDateHelper.getTodayPersianString(),
-                timestamp = 3_000L,
+                timestamp = 4_000L,
                 subtotal = 200L,
                 finalTotal = 200L,
                 status = "قطعی"
@@ -4643,7 +4671,9 @@ class V8IntegrationTest {
         val allEntries = db.negativeStockCostDao().getEntriesForSourceSaleItem(saleItem.id)
         val reversal = allEntries.single { it.entryType == "REVERSAL" }
         assertEquals(2.0, reversal.allocatedQuantity.toDouble(), 0.0001)
-        assertEquals(-40L, reversal.adjustmentAmount)
+        assertEquals(secondAllocation.id, reversal.reversesAllocationId)
+        assertEquals(-80L, reversal.adjustmentAmount)
+        assertEquals(3, allEntries.size)
         assertEquals(returnId, reversal.sourceReturnInvoiceId)
         val updatedLayer = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
         assertEquals("2", updatedLayer.returnedQuantity)
@@ -4651,10 +4681,10 @@ class V8IntegrationTest {
         val returnedStockProduct = db.productDao().getProductByIdDirect(productId)!!
         assertEquals(2.0, returnedStockProduct.currentStock, 0.0001)
         // Returned goods use the reconciled acquisition cost (80), not the provisional sale snapshot (60).
-        assertEquals(80L, returnedStockProduct.purchasePrice)
+        assertEquals(100L, returnedStockProduct.purchasePrice)
 
         assertEquals(
-            60L,
+            40L,
             calculateGrossProfit(
                 listOf(
                     repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
