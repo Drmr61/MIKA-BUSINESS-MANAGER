@@ -559,9 +559,18 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.chequeNumber != incoming.optString("chequeNumber") ||
-                old.amount != incoming.optLong("amount", 0L) ||
-                old.type != incoming.optString("type", ChequeType.RECEIVABLE)
+            old.chequeNumber != incoming.optString("chequeNumber", old.chequeNumber) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.bankName != incoming.optString("bankName", old.bankName) ||
+                old.status != incoming.optString("status", old.status) ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi", old.dueDateShamsi) ||
+                old.depositedBankAccountId != incoming.optLong("depositedBankAccountId", old.depositedBankAccountId ?: 0L)
+                    .takeIf { it > 0L } ||
+                old.clearedDateShamsi != incoming.optString("clearedDateShamsi", old.clearedDateShamsi) ||
+                old.transferredToName != incoming.optString("transferredToName", old.transferredToName) ||
+                old.transferredDateShamsi != incoming.optString("transferredDateShamsi", old.transferredDateShamsi) ||
+                old.transferNotes != incoming.optString("transferNotes", old.transferNotes)
         }
         @Suppress("UNCHECKED_CAST")
         check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
@@ -776,6 +785,8 @@ object BackupHelper {
                 val existingTransactionIds = existingTransactions.mapTo(HashSet()) { it.id }
                 val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
                 val existingChequeIds = existingCheques.mapTo(HashSet()) { it.id }
+                val existingChequeBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+                val existingChequeBookIds = existingChequeBooks.mapTo(HashSet()) { it.id }
                 val newInvoiceIdsForMerge = mutableSetOf<Long>()
                 val newInvoiceFinalizedById = mutableMapOf<Long, Boolean>()
 
@@ -847,6 +858,42 @@ object BackupHelper {
                         ) {
                             throw IllegalStateException(
                                 "بازیابی ادغامی متوقف شد: فاکتور جدید از چک موجود استفاده می‌کند و وضعیت/تاریخچه چک قابل ادغام امن نیست."
+                            )
+                        }
+                    }
+                }
+
+                root.optJSONArray("cheques")?.let { incomingCheques ->
+                    for (index in 0 until incomingCheques.length()) {
+                        val cheque = incomingCheques.optJSONObject(index) ?: continue
+                        val chequeId = cheque.optLong("id", 0L)
+                        val isNewCheque = chequeId <= 0L || chequeId !in existingChequeIds
+                        if (!isNewCheque) continue
+
+                        val incomingNumber = com.example.util.PersianDateHelper
+                            .toEnglishDigits(cheque.optString("chequeNumber")).trim()
+                        val incomingType = cheque.optString("type", ChequeType.RECEIVABLE)
+                        val incomingBank = cheque.optString("bankName").trim()
+                        val sameExistingCheque = existingCheques.any { existing ->
+                            existing.type == incomingType &&
+                                com.example.util.PersianDateHelper.toEnglishDigits(existing.chequeNumber).trim() == incomingNumber &&
+                                existing.bankName.trim().equals(incomingBank, ignoreCase = true)
+                        }
+                        if (sameExistingCheque) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: شماره و بانک این چک از قبل در دستگاه ثبت شده است؛ از ایجاد چک تکراری جلوگیری شد."
+                            )
+                        }
+
+                        val customerId = cheque.optLong("customerId", 0L)
+                        val bankAccountId = cheque.optLong("depositedBankAccountId", 0L)
+                        val chequeBookId = cheque.optLong("chequeBookId", 0L)
+                        if ((customerId > 0L && customerId in existingCustomerIds) ||
+                            (bankAccountId > 0L && bankAccountId in existingAccountIds) ||
+                            (chequeBookId > 0L && chequeBookId in existingChequeBookIds)
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: چک جدید به طرف‌حساب، حساب یا دسته‌چک موجود متصل است؛ شمارنده‌ها و سوابق چرخه چک بدون شناسه رویداد پایدار قابل ادغام امن نیستند."
                             )
                         }
                     }
