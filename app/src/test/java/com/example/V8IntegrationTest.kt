@@ -4529,6 +4529,126 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_negative_stock_sale_purchase_allocation_and_partial_sales_return_are_atomic() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون FIFO", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-INTEGRATION-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 1_000L,
+                subtotal = 500L,
+                finalTotal = 500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون FIFO",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L
+                )
+            )
+        )
+        val saleItem = repository.getInvoiceWithItemsDirect(saleId)!!.items.single()
+        assertTrue(saleItem.id > 0L)
+        val layer = db.negativeStockCostDao().getShortageLayerForSourceItem(saleItem.id)!!
+        assertEquals("5", layer.originalQuantity)
+        assertEquals("5", layer.openQuantity)
+        assertEquals("0", layer.returnedQuantity)
+
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-INTEGRATION-PURCHASE",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 2_000L,
+                subtotal = 400L,
+                finalTotal = 400L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون FIFO",
+                    quantity = 5.0,
+                    unitPrice = 80L,
+                    totalPrice = 400L
+                )
+            )
+        )
+        val purchaseItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+        val allocation = db.negativeStockCostDao().getEntriesForPurchaseItem(purchaseItem.id).single()
+        assertEquals("ALLOCATION", allocation.entryType)
+        assertEquals("5", allocation.allocatedQuantity)
+        assertEquals(60L, allocation.provisionalUnitCost)
+        assertEquals(80L, allocation.actualUnitCost)
+        assertEquals(100L, allocation.adjustmentAmount)
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-INTEGRATION-RETURN",
+                type = "برگشت_فروش",
+                sourceInvoiceId = saleId,
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 3_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون FIFO",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    sourceInvoiceItemId = saleItem.id
+                )
+            )
+        )
+        val returnItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+        val allEntries = db.negativeStockCostDao().getEntriesForSourceSaleItem(saleItem.id)
+        val reversal = allEntries.single { it.entryType == "REVERSAL" }
+        assertEquals(2.0, reversal.allocatedQuantity.toDouble(), 0.0001)
+        assertEquals(-40L, reversal.adjustmentAmount)
+        assertEquals(returnId, reversal.sourceReturnInvoiceId)
+        val updatedLayer = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
+        assertEquals("2", updatedLayer.returnedQuantity)
+        assertEquals("0", updatedLayer.openQuantity)
+
+        assertEquals(
+            60L,
+            calculateGrossProfit(
+                listOf(
+                    repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
+                    repository.getInvoiceWithItemsDirect(returnId)!!.invoice
+                ),
+                listOf(saleItem, returnItem),
+                listOf(db.productDao().getProductByIdDirect(productId)!!),
+                allEntries
+            )
+        )
+
+        val beforeFailedEdit = db.negativeStockCostDao().getAllCostAllocationsDirect()
+        val purchaseWithItems = repository.getInvoiceWithItemsDirect(purchaseId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    purchaseWithItems.invoice.copy(notes = "تغییر مقدار نباید مجاز باشد"),
+                    purchaseWithItems.items.map { it.copy(quantity = 4.0, totalPrice = 320L) }
+                )
+            }
+        }
+        assertEquals(beforeFailedEdit, db.negativeStockCostDao().getAllCostAllocationsDirect())
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+    }
+
+    @Test
     fun test_fifo_cost_adjustments_are_attributed_to_sale_and_return_periods() {
         val sale = Invoice(id = 1L, invoiceNumber = "FIFO-SALE", type = "فروش", finalTotal = 100L, status = "قطعی")
         val returned = Invoice(id = 2L, invoiceNumber = "FIFO-RETURN", type = "برگشت_فروش", finalTotal = 50L, status = "قطعی")
