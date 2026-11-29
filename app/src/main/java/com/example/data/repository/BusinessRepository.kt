@@ -1410,6 +1410,22 @@ class BusinessRepository(private val database: AppDatabase) {
                         dateShamsi = invoice.dateShamsi
                     )
                 )
+
+                // Cost ledger events are written in this same Room transaction as the
+                // stock movement and invoice rows.
+                when {
+                    isSale -> recordNegativeStockShortage(invoice, item, product, inventoryUnitCost)
+                    isPurchase -> allocatePurchaseToNegativeStockShortages(invoice, item, product, inventoryUnitCost)
+                    isReturnSale -> applySalesReturnToNegativeStockShortage(invoice, item)
+                    isReturnPurchase && item.sourceInvoiceItemId != null -> {
+                        require(
+                            database.negativeStockCostDao()
+                                .getEntriesForPurchaseItem(item.sourceInvoiceItemId).isEmpty()
+                        ) {
+                            "این خرید قبلاً برای پوشش کسری موجودی استفاده شده است؛ برگشت خرید تا زمان بازسازی زنجیره بهای تمام‌شده مجاز نیست."
+                        }
+                    }
+                }
             }
         }
         }
