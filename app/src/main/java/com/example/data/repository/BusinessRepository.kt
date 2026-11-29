@@ -879,6 +879,22 @@ class BusinessRepository(private val database: AppDatabase) {
         val purchaseUnitCosts = if (normalizedInvoice.type == "خرید") {
             calculatePurchaseUnitCosts(normalizedInvoice, items)
         } else emptyList()
+        // Legacy purchase rows may predate immutable unit-cost snapshots. For a
+        // linked supplier return, reconstruct only those missing snapshots from
+        // the original purchase header/lines (including allocated invoice discount).
+        val missingSourcePurchaseCosts = if (
+            normalizedInvoice.type == "برگشت_خرید" && items.isNotEmpty()
+        ) {
+            val sourceId = requireNotNull(normalizedInvoice.sourceInvoiceId)
+            val sourceInvoice = requireNotNull(invoiceDao.getInvoiceByIdDirect(sourceId))
+            val sourceLines = invoiceDao.getItemsForInvoiceDirect(sourceId)
+            val calculatedCosts = calculatePurchaseUnitCosts(sourceInvoice, sourceLines)
+            sourceLines.mapIndexedNotNull { sourceIndex, sourceLine ->
+                if (sourceLine.purchaseUnitCost == null) {
+                    sourceLine.id to calculatedCosts[sourceIndex]
+                } else null
+            }.toMap()
+        } else emptyMap()
         val mappedItems = items.mapIndexed { index, item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
             val product = productDao.getProductByIdDirect(item.productId)
@@ -895,7 +911,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 // A legacy source sale without a historical cost must remain unknown
                 // on its return line; using today's average would disguise an estimate
                 // as a historical snapshot in profit reports.
-                sourceItem != null -> sourceItem.purchaseUnitCost
+                sourceItem != null -> if (normalizedInvoice.type == "برگشت_خرید") {
+                    sourceItem.purchaseUnitCost ?: missingSourcePurchaseCosts[sourceItem.id]
+                } else sourceItem.purchaseUnitCost
                 normalizedInvoice.type == "خرید" -> purchaseUnitCosts[index]
                 normalizedInvoice.type == "فروش" ->
                     sameProductPreviousCost ?: product?.purchasePrice
