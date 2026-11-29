@@ -98,6 +98,9 @@ interface NegativeStockCostDao {
     @Query("SELECT * FROM negative_stock_cost_allocations WHERE sourceInvoiceId = :invoiceId ORDER BY id ASC")
     suspend fun getEntriesForSourceInvoice(invoiceId: Long): List<NegativeStockCostAllocationEntity>
 
+    @Query("SELECT * FROM negative_stock_cost_allocations WHERE purchaseInvoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getEntriesForPurchaseInvoice(invoiceId: Long): List<NegativeStockCostAllocationEntity>
+
     @Query("SELECT * FROM negative_stock_cost_allocations WHERE sourceReturnInvoiceId = :returnInvoiceId ORDER BY id ASC")
     suspend fun getEntriesForReturnInvoice(returnInvoiceId: Long): List<NegativeStockCostAllocationEntity>
 
