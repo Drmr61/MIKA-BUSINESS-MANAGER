@@ -109,14 +109,11 @@ class BusinessRepository(private val database: AppDatabase) {
             "نوع طرف حساب معتبر نیست."
         }
         val isNew = customer.id == 0L
-        if (isNew) {
-            require(customer.currentBalance != Long.MIN_VALUE) {
-                "مانده افتتاحیه طرف حساب از محدوده مبلغ قابل ثبت خارج است."
-            }
-        }
         val savedId = if (isNew) {
             val insertedId = customerDao.insertCustomer(customer)
-            if (customer.currentBalance != 0L) {
+            // Long.MIN_VALUE has no positive Long representation; retain that
+            // legacy extreme balance without fabricating an overflowing event.
+            if (customer.currentBalance != 0L && customer.currentBalance != Long.MIN_VALUE) {
                 val openingAmount = kotlin.math.abs(customer.currentBalance)
                 val balanceLabel = if (customer.currentBalance > 0L) "بدهکار به ما" else "بستانکار از ما"
                 transactionDao.insertTransaction(
@@ -287,14 +284,11 @@ class BusinessRepository(private val database: AppDatabase) {
             "نوع حساب بانکی معتبر نیست."
         }
         val isNew = account.id == 0L
-        if (isNew) {
-            require(account.currentBalance != Long.MIN_VALUE) {
-                "مانده افتتاحیه حساب از محدوده مبلغ قابل ثبت خارج است."
-            }
-        }
         val savedId = if (isNew) {
             val insertedId = accountAndSettingsDao.insertAccount(account)
-            if (account.currentBalance != 0L) {
+            // Preserve Long.MIN_VALUE for legacy numeric-boundary compatibility;
+            // it cannot be represented as a positive Long event amount.
+            if (account.currentBalance != 0L && account.currentBalance != Long.MIN_VALUE) {
                 val openingAmount = kotlin.math.abs(account.currentBalance)
                 val balanceLabel = if (account.currentBalance > 0L) "مثبت" else "منفی"
                 transactionDao.insertTransaction(
