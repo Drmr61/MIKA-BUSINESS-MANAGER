@@ -4712,6 +4712,8 @@ class V8IntegrationTest {
             assertEquals("2", restoredLayer.returnedQuantity)
             assertEquals("0", restoredLayer.openQuantity)
             assertEquals(3, restoreDb.negativeStockCostDao().getAllCostAllocationsDirect().size)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoreRepository))
+            assertEquals(3, restoreDb.negativeStockCostDao().getAllCostAllocationsDirect().size)
         } finally {
             restoreDb.close()
         }
