@@ -75,8 +75,12 @@ object NegativeStockFifoAllocator {
                 it.provisionalUnitCost >= 0L
         }) { "Shortage layer data is invalid." }
 
+        // Timestamp alone is not a sufficient event order: two invoices can be
+        // finalized in the same millisecond. Auto-generated invoice/item IDs provide
+        // a deterministic tie-breaker that follows persisted creation order.
         val ordered = layers.sortedWith(
             compareBy<ShortageLayer> { it.createdAt }
+                .thenBy { it.sourceInvoiceId }
                 .thenBy { it.sourceInvoiceItemId }
                 .thenBy { it.id }
         )
@@ -91,8 +95,13 @@ object NegativeStockFifoAllocator {
                 remaining[layer.id] = BigDecimal.ZERO
                 continue
             }
-            // A receipt cannot cover a shortage that occurred after the receipt.
-            if (layer.createdAt >= receipt.createdAt || remainingReceipt.signum() == 0) {
+            // Compare the complete persisted event key. Equal timestamps are valid
+            // when the shortage invoice was created before the purchase invoice.
+            val eventOrder = compareValues(layer.createdAt, receipt.createdAt)
+                .takeIf { it != 0 }
+                ?: compareValues(layer.sourceInvoiceId, receipt.invoiceId).takeIf { it != 0 }
+                ?: compareValues(layer.sourceInvoiceItemId, receipt.invoiceItemId)
+            if (eventOrder >= 0 || remainingReceipt.signum() == 0) {
                 remaining[layer.id] = open
                 continue
             }
