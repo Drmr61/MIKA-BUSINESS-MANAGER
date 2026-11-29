@@ -5332,6 +5332,37 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_direct_invoice_save_cannot_bypass_required_account_for_cash_settlement() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری مسیر مستقیم بدون حساب", type = "مشتری")
+        )
+        val beforeTransactions = db.transactionDao().getAllTransactionsDirect().size
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "DIRECT-PAYMENT-MISSING-ACCOUNT-01",
+                        type = "فروش",
+                        customerId = customerId,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        paidAmount = 100L,
+                        remainingBalance = 0L,
+                        paymentMethod = PaymentMethod.CASH,
+                        status = "قطعی"
+                    ),
+                    emptyList(),
+                    listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L))
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("DIRECT-PAYMENT-MISSING-ACCOUNT-01"))
+        assertTrue(db.invoiceDao().getAllInvoicePaymentsDirect().isEmpty())
+        assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
+    @Test
     fun test_immediate_invoice_payment_cannot_be_recorded_without_cash_or_bank_account() = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری بدون حساب تسویه", type = "مشتری")
