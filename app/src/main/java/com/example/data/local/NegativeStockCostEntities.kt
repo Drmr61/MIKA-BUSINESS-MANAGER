@@ -81,7 +81,7 @@ data class NegativeStockCostAllocationEntity(
 interface NegativeStockCostDao {
     @Query("""
         SELECT * FROM negative_stock_shortage_layers
-        WHERE productId = :productId AND CAST(openQuantity AS REAL) > 0
+        WHERE productId = :productId AND openQuantity != '0'
         ORDER BY createdAt ASC, sourceInvoiceId ASC, sourceInvoiceItemId ASC, id ASC
     """)
     suspend fun getOpenShortageLayers(productId: Long): List<NegativeStockShortageLayerEntity>
@@ -91,6 +91,16 @@ interface NegativeStockCostDao {
 
     @Query("SELECT * FROM negative_stock_shortage_layers WHERE id = :id LIMIT 1")
     suspend fun getShortageLayerById(id: Long): NegativeStockShortageLayerEntity?
+
+    @Query("SELECT * FROM negative_stock_shortage_layers WHERE sourceInvoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getShortageLayersForSourceInvoice(invoiceId: Long): List<NegativeStockShortageLayerEntity>
+
+    @Query("SELECT * FROM negative_stock_cost_allocations WHERE sourceInvoiceId = :invoiceId ORDER BY id ASC")
+    suspend fun getEntriesForSourceInvoice(invoiceId: Long): List<NegativeStockCostAllocationEntity>
+
+    @Query("SELECT * FROM negative_stock_cost_allocations WHERE sourceReturnInvoiceId = :returnInvoiceId ORDER BY id ASC")
+    suspend fun getEntriesForReturnInvoice(returnInvoiceId: Long): List<NegativeStockCostAllocationEntity>
+
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertShortageLayer(layer: NegativeStockShortageLayerEntity): Long
