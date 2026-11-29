@@ -4529,6 +4529,69 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_fifo_cost_adjustments_are_attributed_to_sale_and_return_periods() {
+        val sale = Invoice(id = 1L, invoiceNumber = "FIFO-SALE", type = "فروش", finalTotal = 100L, status = "قطعی")
+        val returned = Invoice(id = 2L, invoiceNumber = "FIFO-RETURN", type = "برگشت_فروش", finalTotal = 50L, status = "قطعی")
+        val purchase = Invoice(id = 3L, invoiceNumber = "FIFO-PURCHASE", type = "خرید", finalTotal = 80L, status = "قطعی")
+        val saleItem = InvoiceItem(
+            id = 11L, invoiceId = 1L, productId = 1L, quantity = 1.0,
+            unitPrice = 100L, totalPrice = 100L, purchaseUnitCost = 60L
+        )
+        val returnItem = InvoiceItem(
+            id = 21L, invoiceId = 2L, productId = 1L, quantity = 0.5,
+            unitPrice = 100L, totalPrice = 50L, purchaseUnitCost = 60L,
+            sourceInvoiceItemId = 11L
+        )
+        val allocation = NegativeStockCostAllocationEntity(
+            id = 1L,
+            idempotencyKey = "purchase-item-31:shortage-layer-10",
+            entryType = "ALLOCATION",
+            shortageLayerId = 10L,
+            productId = 1L,
+            sourceInvoiceId = 1L,
+            sourceInvoiceItemId = 11L,
+            purchaseInvoiceId = 3L,
+            purchaseInvoiceItemId = 31L,
+            allocatedQuantity = "1",
+            provisionalUnitCost = 60L,
+            actualUnitCost = 80L,
+            adjustmentAmount = 20L,
+            createdAt = 300L
+        )
+        val reversal = NegativeStockCostAllocationEntity(
+            id = 2L,
+            idempotencyKey = "return-item-21:allocation-1",
+            entryType = "REVERSAL",
+            shortageLayerId = 10L,
+            productId = 1L,
+            sourceInvoiceId = 1L,
+            sourceInvoiceItemId = 11L,
+            purchaseInvoiceId = 3L,
+            purchaseInvoiceItemId = 31L,
+            allocatedQuantity = "0.5",
+            provisionalUnitCost = 60L,
+            actualUnitCost = 80L,
+            adjustmentAmount = -10L,
+            createdAt = 400L,
+            reversesAllocationId = 1L,
+            sourceReturnInvoiceId = 2L,
+            sourceReturnInvoiceItemId = 21L
+        )
+
+        // The later purchase adjusts the original sale period by +20 COGS.
+        assertEquals(20L, calculateGrossProfit(listOf(sale), listOf(saleItem), emptyList(), listOf(allocation)))
+        // The later return period reverses only its returned half of that adjustment.
+        assertEquals(-10L, calculateGrossProfit(listOf(returned), listOf(returnItem), emptyList(), listOf(allocation, reversal)))
+        // Across both periods, net COGS is 40 and net sales are 50.
+        assertEquals(10L, calculateGrossProfit(
+            listOf(sale, returned),
+            listOf(saleItem, returnItem),
+            emptyList(),
+            listOf(allocation, reversal)
+        ))
+    }
+
+    @Test
     fun test_migration_14_15_adds_nullable_weighted_cost_snapshots_without_losing_movements() {
         val dbName = "migration_14_15_weighted_cost_test"
         val helper = FrameworkSQLiteOpenHelperFactory().create(
