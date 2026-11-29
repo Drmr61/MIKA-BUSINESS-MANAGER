@@ -1774,6 +1774,41 @@ class BusinessRepository(private val database: AppDatabase) {
         return String.format(java.util.Locale.US, "%04d/%02d/%02d", year, month, day)
     }
 
+
+    /**
+     * Receiving a standalone cheque from a known customer settles that customer's
+     * receivable immediately, just like an invoice cheque. Bank balance changes only
+     * when the cheque clears. Invoice-owned cheques are excluded because their invoice
+     * settlement has already applied the party-balance effect.
+     */
+    private suspend fun postStandaloneReceivableChequeReceipt(cheque: Cheque) {
+        if (cheque.type != ChequeType.RECEIVABLE ||
+            cheque.invoiceId != null ||
+            cheque.invoiceNumber.isNotBlank()
+        ) return
+        val customerId = cheque.customerId ?: return
+        val customer = customerDao.getCustomerByIdDirect(customerId)
+            ?: throw IllegalStateException("مشتری متصل به چک مستقل یافت نشد؛ ثبت دریافت متوقف شد.")
+        require(customer.type == "مشتری" || customer.type == "هر دو") {
+            "طرف حساب متصل به چک دریافتی مشتری معتبر نیست."
+        }
+        adjustCustomerBalanceChecked(customerId, -cheque.amount)
+        transactionDao.insertTransaction(
+            FinancialTransaction(
+                type = "دریافت_چک_از_مشتری",
+                amount = cheque.amount,
+                customerId = customerId,
+                customerName = customer.name,
+                category = "دریافت چک مستقل از مشتری",
+                paymentMethod = PaymentMethod.CHEQUE,
+                trackingNumber = cheque.chequeNumber,
+                description = "دریافت چک شماره ${cheque.chequeNumber} از مشتری ${customer.name}؛ وصول بانکی هنوز ثبت نشده است.",
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = cheque.dateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }
+            )
+        )
+    }
+
     suspend fun saveCheque(cheque: Cheque): Long = database.withTransaction {
         require(cheque.amount > 0L) { "مبلغ چک باید بزرگتر از صفر باشد." }
         require(cheque.chequeNumber.isNotBlank()) { "شماره یا شناسه صیادی چک الزامی است." }
@@ -1803,7 +1838,9 @@ class BusinessRepository(private val database: AppDatabase) {
             if (validatedCheque.chequeBookId != null) {
                 validateAndConsumeChequeBookLeaf(validatedCheque)
             }
-            chequeDao.insertCheque(validatedCheque)
+            val insertedId = chequeDao.insertCheque(validatedCheque)
+            postStandaloneReceivableChequeReceipt(validatedCheque.copy(id = insertedId))
+            insertedId
         } else {
             val existing = chequeDao.getChequeByIdDirect(validatedCheque.id)
                 ?: throw IllegalArgumentException("چک موردنظر یافت نشد.")
@@ -1832,6 +1869,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 "مشخصات مالی و هویتی چک پس از ثبت قابل ویرایش نیست؛ فقط اتصال اولیه چک مستقلِ در انتظار وصول به طرف حساب مجاز است."
             }
             chequeDao.updateCheque(validatedCheque)
+            if (existing.customerId == null && validatedCheque.customerId != null) {
+                postStandaloneReceivableChequeReceipt(validatedCheque)
+            }
             validatedCheque.id
         }
         insertAuditInCurrentTransaction(
@@ -1931,6 +1971,14 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: return@withTransaction
         require(current.status == ChequeStatus.PENDING) {
             "چک وصول‌شده، برگشتی، مستردشده یا خرج‌شده قابل حذف نیست؛ سوابق مالی باید حفظ شوند."
+        }
+        require(
+            !(current.type == ChequeType.RECEIVABLE &&
+                current.customerId != null &&
+                current.invoiceId == null &&
+                current.invoiceNumber.isBlank())
+        ) {
+            "چک مستقل متصل به مشتری را حذف مستقیم نکنید؛ برای بازگرداندن مانده مشتری، از مسیر ابطال یا برگشت چک استفاده کنید."
         }
         removeChequePaymentFromInvoice(current)
         if (current.chequeBookId != null) {
@@ -2121,7 +2169,7 @@ class BusinessRepository(private val database: AppDatabase) {
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
         adjustAccountBalanceChecked(accountId, -cheque.amount)
-        adjustStandaloneReceivableChequePartyBalance(cheque, cheque.amount)
+        reverseStandaloneReceivableChequeReceipt(cheque)
         transactionDao.insertTransaction(
             FinancialTransaction(
                 // A bounced/refunded incoming cheque reverses a receipt; it is
@@ -2184,6 +2232,7 @@ class BusinessRepository(private val database: AppDatabase) {
         reason: String,
         actionDateShamsi: String
     ) {
+        reverseStandaloneReceivableChequeReceipt(cheque)
         val eventType = when (newStatus) {
             ChequeStatus.BOUNCED -> "برگشت_چک_وصول_نشده"
             ChequeStatus.REFUNDED -> "استرداد_چک_وصول_نشده"
@@ -2224,10 +2273,7 @@ class BusinessRepository(private val database: AppDatabase) {
      * already affect the party balance through invoice settlement and must never be
      * adjusted a second time here.
      */
-    private suspend fun adjustStandaloneReceivableChequePartyBalance(
-        cheque: Cheque,
-        delta: Long
-    ) {
+    private suspend fun reverseStandaloneReceivableChequeReceipt(cheque: Cheque) {
         if (cheque.type != ChequeType.RECEIVABLE ||
             cheque.invoiceId != null ||
             cheque.invoiceNumber.isNotBlank()
@@ -2238,7 +2284,7 @@ class BusinessRepository(private val database: AppDatabase) {
         require(customer.type == "مشتری" || customer.type == "هر دو") {
             "طرف حساب متصل به چک دریافتی دیگر مشتری معتبر نیست؛ عملیات متوقف شد."
         }
-        adjustCustomerBalanceChecked(customerId, delta)
+        adjustCustomerBalanceChecked(customerId, cheque.amount)
     }
 
     /** All status and accounting effects are committed atomically. */
@@ -2322,7 +2368,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(account.isActive) { "حساب بانکی انتخاب‌شده غیرفعال است." }
 
                 val linkedInvoiceType = linkedInvoice?.type
+                val isStandaloneReceivableCheque = isReceivable &&
+                    cheque.invoiceId == null &&
+                    cheque.invoiceNumber.isBlank()
                 val clearedTransactionType = when {
+                    isStandaloneReceivableCheque && cheque.customerId != null -> "وصول_چک_دریافتی"
                     isReceivable && linkedInvoiceType == "برگشت_خرید" -> "دریافت_از_تأمین_کننده"
                     !isReceivable && linkedInvoiceType == "برگشت_فروش" -> "پرداخت_به_مشتری"
                     isReceivable -> "دریافت_از_مشتری"
@@ -2332,7 +2382,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 if (isReceivable) {
                     // چک دریافتی: موجودی بانک افزایش می‌یابد
                     adjustAccountBalanceChecked(accountId, cheque.amount)
-                    adjustStandaloneReceivableChequePartyBalance(cheque, -cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
                             type = clearedTransactionType,
