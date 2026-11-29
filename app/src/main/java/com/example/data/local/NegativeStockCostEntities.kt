@@ -9,6 +9,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
 
 /**
  * Immutable source record for a sale line that pushed a product below zero stock.
@@ -157,4 +158,7 @@ interface NegativeStockCostDao {
 
     @Query("SELECT * FROM negative_stock_cost_allocations ORDER BY id ASC")
     suspend fun getAllCostAllocationsDirect(): List<NegativeStockCostAllocationEntity>
+
+    @Query("SELECT * FROM negative_stock_cost_allocations ORDER BY id ASC")
+    fun observeAllCostAllocations(): Flow<List<NegativeStockCostAllocationEntity>>
 }
