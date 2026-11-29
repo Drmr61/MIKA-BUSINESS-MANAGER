@@ -9526,4 +9526,72 @@ class V8IntegrationTest {
         assertNull(db.chequeDao().getChequeByIdDirect(99032L))
     }
 
+
+    @Test
+    fun test_restore_rejects_cheque_lifecycle_changes_and_duplicate_number_on_existing_device() = runBlocking {
+        val existingChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RESTORE-CHEQUE-IDENTITY-99031",
+                amount = 80_000L,
+                bankName = "بانک آزمایشی چک",
+                drawerName = "صادرکننده آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE,
+                status = ChequeStatus.PENDING
+            )
+        )
+        val chequeBefore = db.chequeDao().getChequeByIdDirect(existingChequeId)!!
+        val chequeCountBefore = db.chequeDao().getAllChequesDirect().size
+
+        val changedLifecycleBackup = JSONObject()
+            .put(
+                "cheques",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", existingChequeId)
+                        .put("chequeNumber", chequeBefore.chequeNumber)
+                        .put("amount", chequeBefore.amount)
+                        .put("bankName", chequeBefore.bankName)
+                        .put("type", chequeBefore.type)
+                        .put("status", ChequeStatus.CLEARED)
+                        .put("dueDateShamsi", chequeBefore.dueDateShamsi)
+                        .put("clearedDateShamsi", "1405/10/20")
+                )
+            )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                changedLifecycleBackup.toString(),
+                repository
+            )
+        )
+        assertEquals(chequeBefore, db.chequeDao().getChequeByIdDirect(existingChequeId))
+        assertEquals(chequeCountBefore, db.chequeDao().getAllChequesDirect().size)
+
+        val duplicateNumberBackup = JSONObject()
+            .put(
+                "cheques",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 99032L)
+                        .put("chequeNumber", chequeBefore.chequeNumber)
+                        .put("amount", chequeBefore.amount)
+                        .put("bankName", chequeBefore.bankName)
+                        .put("type", chequeBefore.type)
+                        .put("status", ChequeStatus.PENDING)
+                        .put("dueDateShamsi", chequeBefore.dueDateShamsi)
+                )
+            )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                duplicateNumberBackup.toString(),
+                repository
+            )
+        )
+        assertEquals(chequeBefore, db.chequeDao().getChequeByIdDirect(existingChequeId))
+        assertEquals(chequeCountBefore, db.chequeDao().getAllChequesDirect().size)
+        assertNull(db.chequeDao().getChequeByIdDirect(99032L))
+    }
+
 }
