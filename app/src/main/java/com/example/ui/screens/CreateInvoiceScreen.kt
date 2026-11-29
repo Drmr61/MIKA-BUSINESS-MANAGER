@@ -628,7 +628,7 @@ fun CreateInvoiceScreen(
                     Button(
                         onClick = {
                             if (isReturnInvoice && selectedSourceInvoice == null) {
-                                if (selectedCustomer == null) errorMessage = "ابتدا مشتری را انتخاب کنید."
+                                if (selectedCustomer == null) errorMessage = if (isPurchaseReturn) "ابتدا تأمین‌کننده را انتخاب کنید." else "ابتدا مشتری را انتخاب کنید."
                                 else showSourceInvoicePicker = true
                             } else {
                                 showAddProductDialog = true
