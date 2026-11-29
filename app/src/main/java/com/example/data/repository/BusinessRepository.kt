@@ -1029,6 +1029,11 @@ class BusinessRepository(private val database: AppDatabase) {
             require(payments.all { it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) }) {
                 "یکی از روش‌های پرداخت فاکتور معتبر نیست."
             }
+            require(payments.filter {
+                it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)
+            }.all { it.bankAccountId != null }) {
+                "برای هر پرداخت نقدی، کارتخوان یا حواله، حساب صندوق یا بانک باید مشخص باشد."
+            }
             val paymentsTotal = sumLongExact(payments.map { it.amount }, "پرداخت‌های فاکتور")
             require(paymentsTotal == invoice.paidAmount) {
                 "مجموع روش‌های پرداخت ($paymentsTotal) با مبلغ پرداخت‌شده فاکتور (${invoice.paidAmount}) برابر نیست."
@@ -1327,6 +1332,9 @@ class BusinessRepository(private val database: AppDatabase) {
             // lifecycle metadata. Never post CHEQUE/RECEIVED_CHEQUE through this cash fallback.
             require(invoice.paymentMethod !in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE)) {
                 "برای ثبت پرداخت چکی، ردیف پرداخت با مشخصات کامل چک الزامی است؛ ثبت تک‌پرداختی بدون شناسه چک مجاز نیست."
+            }
+            require(invoice.bankAccountId != null) {
+                "برای تسویه تک‌پرداختی نقدی، کارتخوان یا حواله، حساب صندوق یا بانک باید مشخص باشد."
             }
             // Fallback for single payment mode (backward compatibility)
             val txType = settlementTransactionType
