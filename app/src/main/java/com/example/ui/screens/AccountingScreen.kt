@@ -1498,6 +1498,14 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         var bankName by remember(ch) { mutableStateOf(ch.bankName) }
         var branchName by remember(ch) { mutableStateOf(ch.branchName) }
         var drawerName by remember(ch) { mutableStateOf(ch.drawerName) }
+        var selectedChequeCustomerId by remember(ch) { mutableStateOf(ch.customerId) }
+        var chequeCustomerMenuExpanded by remember(ch) { mutableStateOf(false) }
+        val chequeCustomerOptions = remember(customers) {
+            customers.filter { it.type == "مشتری" || it.type == "هر دو" }.sortedBy { it.name }
+        }
+        val selectedChequeCustomer = chequeCustomerOptions.firstOrNull {
+            it.id == selectedChequeCustomerId
+        }
         var dueDateShamsi by remember(ch) { mutableStateOf(ch.dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
         var notes by remember(ch) { mutableStateOf(ch.notes) }
         var selectedChequeBookId by remember(ch) { mutableStateOf(ch.chequeBookId) }
@@ -1592,6 +1600,62 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                         modifier = Modifier.fillMaxWidth(),
                         singleLine = true
                     )
+                    if (ch.type == ChequeType.RECEIVABLE) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("اتصال اختیاری به مشتری:", style = MaterialTheme.typography.labelMedium)
+                            Box {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (ch.id == 0L || ch.customerId == null) {
+                                            chequeCustomerMenuExpanded = true
+                                        }
+                                    },
+                                    enabled = ch.id == 0L || ch.customerId == null,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(selectedChequeCustomer?.name ?: "بدون اتصال به مشتری")
+                                }
+                                DropdownMenu(
+                                    expanded = chequeCustomerMenuExpanded,
+                                    onDismissRequest = { chequeCustomerMenuExpanded = false },
+                                    modifier = Modifier.heightIn(max = 280.dp)
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("بدون اتصال به مشتری") },
+                                        onClick = {
+                                            selectedChequeCustomerId = null
+                                            chequeCustomerMenuExpanded = false
+                                        }
+                                    )
+                                    chequeCustomerOptions.forEach { party ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(party.name)
+                                                    if (party.phone.isNotBlank()) {
+                                                        Text(party.phone, style = MaterialTheme.typography.labelSmall)
+                                                    }
+                                                }
+                                            },
+                                            onClick = {
+                                                selectedChequeCustomerId = party.id
+                                                chequeCustomerMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                if (selectedChequeCustomer != null) {
+                                    "با وصول این چک مستقل، طلب همین مشتری کاهش می‌یابد؛ در صورت برگشت چک، طلب او دوباره افزایش پیدا می‌کند."
+                                } else {
+                                    "بدون انتخاب مشتری، وصول فقط در حساب بانکی ثبت می‌شود و مانده هیچ مشتری تغییر نمی‌کند."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                     OutlinedTextField(
                         value = dueDateShamsi,
                         onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
@@ -1622,6 +1686,8 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                     bankName = bankName.trim(),
                                     branchName = branchName.trim(),
                                     drawerName = drawerName.trim(),
+                                    customerId = if (ch.type == ChequeType.RECEIVABLE) selectedChequeCustomerId else ch.customerId,
+                                    customerName = selectedChequeCustomer?.name ?: ch.customerName,
                                     dueDateShamsi = dueDateShamsi.trim(),
                                     notes = notes.trim(),
                                     chequeBookId = selectedChequeBookId,
