@@ -9913,4 +9913,52 @@ class V8IntegrationTest {
         assertEquals(0L, metrics.netProfit)
     }
 
+
+    @Test
+    fun test_backup_restore_preserves_opening_balance_events_and_is_idempotent() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری افتتاحیه پشتیبان", type = "مشتری", currentBalance = 275_000L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب افتتاحیه پشتیبان", type = "بانک", currentBalance = 825_000L)
+        )
+        val backup = BackupHelper.createBackupJson(repository)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+            assertEquals(275_000L, restoredDb.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+            assertEquals(825_000L, restoredRepository.getAccountByIdDirect(accountId)!!.currentBalance)
+            assertEquals(
+                1,
+                restoredDb.transactionDao().getAllTransactionsDirect()
+                    .count { it.type == "مانده_افتتاحیه_طرف_حساب" && it.customerId == customerId }
+            )
+            assertEquals(
+                1,
+                restoredDb.transactionDao().getAllTransactionsDirect()
+                    .count { it.type == "مانده_افتتاحیه_حساب" && it.bankAccountId == accountId }
+            )
+
+            assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+            assertEquals(275_000L, restoredDb.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+            assertEquals(825_000L, restoredRepository.getAccountByIdDirect(accountId)!!.currentBalance)
+            assertEquals(
+                1,
+                restoredDb.transactionDao().getAllTransactionsDirect()
+                    .count { it.type == "مانده_افتتاحیه_طرف_حساب" && it.customerId == customerId }
+            )
+            assertEquals(
+                1,
+                restoredDb.transactionDao().getAllTransactionsDirect()
+                    .count { it.type == "مانده_افتتاحیه_حساب" && it.bankAccountId == accountId }
+            )
+        } finally {
+            restoredDb.close()
+        }
+    }
+
 }
