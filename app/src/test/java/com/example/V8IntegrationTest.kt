@@ -10017,7 +10017,10 @@ class V8IntegrationTest {
             customerId,
             db.chequeDao().getChequeByIdDirect(chequeId)!!.customerId
         )
-
+        assertEquals(
+            110_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveCheque(
@@ -10030,6 +10033,14 @@ class V8IntegrationTest {
             db.chequeDao().getChequeByIdDirect(chequeId)!!.customerId
         )
 
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteCheque(db.chequeDao().getChequeByIdDirect(chequeId)!!) }
+        }
+        assertEquals(
+            110_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+
         repository.clearCheque(chequeId, bankId, "1405/10/20")
         assertEquals(
             110_000L,
@@ -10038,9 +10049,13 @@ class V8IntegrationTest {
         assertEquals(570_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val receipt = db.transactionDao().getAllTransactionsDirect()
-            .single { it.type == "دریافت_از_مشتری" && it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
+            .single { it.type == "دریافت_چک_از_مشتری" && it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
         assertEquals(customerId, receipt.customerId)
-        assertNull(receipt.referenceInvoiceNumber.takeIf { it.isBlank() }?.let { 1L })
+        assertEquals("", receipt.referenceInvoiceNumber)
+        val bankClearance = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "وصول_چک_دریافتی" && it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
+        assertEquals(customerId, bankClearance.customerId)
+        assertNull(bankClearance.toBankAccountId)
 
         repository.bounceCheque(chequeId, "برگشت چک مستقل پس از وصول")
         assertEquals(
@@ -10052,11 +10067,48 @@ class V8IntegrationTest {
 
         val chequeHistory = db.transactionDao().getAllTransactionsDirect()
             .filter { it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
-        assertEquals(2, chequeHistory.size)
-        assertEquals(1, chequeHistory.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(3, chequeHistory.size)
+        assertEquals(1, chequeHistory.count { it.type == "دریافت_چک_از_مشتری" })
+        assertEquals(1, chequeHistory.count { it.type == "وصول_چک_دریافتی" })
         assertEquals(1, chequeHistory.count { it.type == "برگشت_وصول_چک" })
         assertTrue(chequeHistory.all { it.customerId == customerId })
         assertTrue(chequeHistory.all { it.referenceInvoiceNumber.isBlank() })
+
+        val pendingChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "STANDALONE-PENDING-CUSTOMER-BOUNCE-03",
+                amount = 20_000L,
+                bankName = "بانک صادرکننده",
+                drawerName = "صاحب چک در انتظار",
+                dueDateShamsi = "1405/10/22",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری چک مستقل"
+            )
+        )
+        assertEquals(
+            90_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+        val bankBeforePendingBounce = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        repository.bounceCheque(pendingChequeId, "برگشت پیش از وصول بانکی")
+        assertEquals(
+            110_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+        assertEquals(bankBeforePendingBounce, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertTrue(
+            db.transactionDao().getAllTransactionsDirect().any {
+                it.trackingNumber == "STANDALONE-PENDING-CUSTOMER-BOUNCE-03" &&
+                    it.type == "دریافت_چک_از_مشتری"
+            }
+        )
+        assertTrue(
+            db.transactionDao().getAllTransactionsDirect().any {
+                it.trackingNumber == "STANDALONE-PENDING-CUSTOMER-BOUNCE-03" &&
+                    it.type == "برگشت_چک_وصول_نشده"
+            }
+        )
     }
 
     @Test
