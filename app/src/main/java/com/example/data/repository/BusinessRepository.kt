@@ -77,6 +77,8 @@ class BusinessRepository(private val database: AppDatabase) {
     val allPayments: Flow<List<InvoicePayment>> = invoiceDao.getAllInvoicePayments()
     val businessSettings: Flow<BusinessSettings?> = accountAndSettingsDao.getSettings()
     val allStockMovements: Flow<List<StockMovement>> = stockDao.getAllMovements()
+    val allNegativeStockCostAllocations: Flow<List<NegativeStockCostAllocationEntity>> =
+        database.negativeStockCostDao().observeAllCostAllocations()
     val allCheques: Flow<List<Cheque>> = chequeDao.getAllCheques()
     val receivableCheques: Flow<List<Cheque>> = chequeDao.getChequesByType(ChequeType.RECEIVABLE)
     val payableCheques: Flow<List<Cheque>> = chequeDao.getChequesByType(ChequeType.PAYABLE)
