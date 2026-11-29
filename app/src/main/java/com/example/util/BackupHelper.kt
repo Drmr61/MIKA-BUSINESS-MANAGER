@@ -863,14 +863,19 @@ object BackupHelper {
         // and each layer's open quantity must reconcile to its append-only ledger.
         run {
             val invoiceFacts = mutableMapOf<Long, Pair<String, String>>()
+            val invoiceTimestamps = mutableMapOf<Long, Long>()
             (currentData["invoices"] as? List<Invoice> ?: emptyList()).forEach {
                 invoiceFacts[it.id] = it.type to it.status
+                invoiceTimestamps[it.id] = it.timestamp
             }
             root.optJSONArray("invoices")?.let { array ->
                 for (i in 0 until array.length()) {
                     val obj = array.optJSONObject(i) ?: continue
                     val id = obj.optLong("id", 0L)
-                    if (id > 0L) invoiceFacts[id] = obj.optString("type") to obj.optString("status", "قطعی")
+                    if (id > 0L) {
+                        invoiceFacts[id] = obj.optString("type") to obj.optString("status", "قطعی")
+                        invoiceTimestamps[id] = obj.optLong("timestamp", 0L)
+                    }
                 }
             }
 
@@ -900,15 +905,18 @@ object BackupHelper {
 
             data class LayerFact(
                 val id: Long, val productId: Long, val invoiceId: Long, val itemId: Long,
-                val original: java.math.BigDecimal, val returned: java.math.BigDecimal,
-                val open: java.math.BigDecimal, val provisionalCost: Long
+                val createdAt: Long, val original: java.math.BigDecimal,
+                val returned: java.math.BigDecimal, val open: java.math.BigDecimal,
+                val provisionalCost: Long
             )
             val layerFacts = mutableMapOf<Long, LayerFact>()
             val layerIdBySourceItem = mutableMapOf<Long, Long>()
             (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).forEach {
-                layerFacts[it.id] = LayerFact(it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId,
+                layerFacts[it.id] = LayerFact(
+                    it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId, it.createdAt,
                     decimal(it.originalQuantity, "originalQuantity"), decimal(it.returnedQuantity, "returnedQuantity"),
-                    decimal(it.openQuantity, "openQuantity"), it.provisionalUnitCost)
+                    decimal(it.openQuantity, "openQuantity"), it.provisionalUnitCost
+                )
                 layerIdBySourceItem[it.sourceInvoiceItemId] = it.id
             }
             root.optJSONArray("negative_stock_shortage_layers")?.let { array ->
@@ -918,6 +926,7 @@ object BackupHelper {
                     val productId = obj.optLong("productId", 0L)
                     val invoiceId = obj.optLong("sourceInvoiceId", 0L)
                     val itemId = obj.optLong("sourceInvoiceItemId", 0L)
+                    val createdAt = obj.optLong("createdAt", 0L)
                     val original = decimal(obj.optString("originalQuantity"), "originalQuantity")
                     val returned = decimal(obj.optString("returnedQuantity", "0"), "returnedQuantity")
                     val open = decimal(obj.optString("openQuantity"), "openQuantity")
@@ -931,15 +940,16 @@ object BackupHelper {
                         "بازیابی متوقف شد: برای یک ردیف فروش بیش از یک لایه کسری ثبت شده است."
                     }
                     layerIdBySourceItem[itemId] = id
-                    require(invoiceFacts[invoiceId] == ("فروش" to "قطعی")) {
-                        "بازیابی متوقف شد: لایه کسری به فاکتور فروش قطعی متصل نیست."
+                    require(invoiceFacts[invoiceId] == ("فروش" to "قطعی") &&
+                        invoiceTimestamps[invoiceId] == createdAt) {
+                        "بازیابی متوقف شد: لایه کسری به فاکتور فروش قطعی یا زمان ثبت نادرست متصل است."
                     }
                     val item = itemFacts[itemId]
                     require(item != null && item.invoiceId == invoiceId && item.productId == productId) {
                         "بازیابی متوقف شد: ردیف مبدأ لایه کسری با فاکتور یا کالا تطبیق ندارد."
                     }
                     layerFacts[id] = LayerFact(
-                        id, productId, invoiceId, itemId, original, returned, open,
+                        id, productId, invoiceId, itemId, createdAt, original, returned, open,
                         obj.optLong("provisionalUnitCost", -1L)
                     )
                 }
@@ -989,8 +999,16 @@ object BackupHelper {
                         layer.provisionalCost == fact.provisionalCost) {
                         "بازیابی متوقف شد: تخصیص به لایه کسری یا ردیف فروش نادرست متصل است."
                     }
-                    require(invoiceFacts[fact.purchaseInvoiceId] == ("خرید" to "قطعی")) {
-                        "بازیابی متوقف شد: تخصیص به فاکتور خرید قطعی متصل نیست."
+                    require(invoiceFacts[fact.purchaseInvoiceId] == ("خرید" to "قطعی") &&
+                        invoiceTimestamps[fact.purchaseInvoiceId] == fact.createdAt) {
+                        "بازیابی متوقف شد: تخصیص به فاکتور خرید قطعی یا زمان ثبت نادرست متصل است."
+                    }
+                    val eventOrder = compareValues(layer.createdAt, fact.createdAt)
+                        .takeIf { it != 0 }
+                        ?: compareValues(layer.invoiceId, fact.purchaseInvoiceId).takeIf { it != 0 }
+                        ?: compareValues(layer.itemId, fact.purchaseItemId)
+                    require(eventOrder < 0) {
+                        "بازیابی متوقف شد: خرید تخصیص‌دهنده پیش از لایه کسری ثبت شده است."
                     }
                     val purchaseItem = itemFacts[fact.purchaseItemId]
                     require(purchaseItem != null && purchaseItem.invoiceId == fact.purchaseInvoiceId && purchaseItem.productId == layer.productId) {
@@ -1004,8 +1022,16 @@ object BackupHelper {
                             require(fact.reversesId != null && fact.returnInvoiceId != null && fact.returnItemId != null) {
                                 "بازیابی متوقف شد: رکورد معکوس‌سازی تخصیص فاقد پیوند برگشت فروش است."
                             }
-                            require(invoiceFacts[fact.returnInvoiceId] == ("برگشت_فروش" to "قطعی")) {
-                                "بازیابی متوقف شد: معکوس‌سازی به فاکتور برگشت فروش قطعی متصل نیست."
+                            require(invoiceFacts[fact.returnInvoiceId] == ("برگشت_فروش" to "قطعی") &&
+                                invoiceTimestamps[fact.returnInvoiceId] == fact.createdAt) {
+                                "بازیابی متوقف شد: معکوس‌سازی به فاکتور برگشت فروش قطعی یا زمان ثبت نادرست متصل است."
+                            }
+                            val returnEventOrder = compareValues(layer.createdAt, fact.createdAt)
+                                .takeIf { it != 0 }
+                                ?: compareValues(layer.invoiceId, fact.returnInvoiceId).takeIf { it != 0 }
+                                ?: compareValues(layer.itemId, fact.returnItemId!!)
+                            require(returnEventOrder < 0) {
+                                "بازیابی متوقف شد: برگشت فروش پیش از فاکتور مبدأ ثبت شده است."
                             }
                             val returnItem = itemFacts[fact.returnItemId]
                             require(returnItem != null && returnItem.invoiceId == fact.returnInvoiceId &&
