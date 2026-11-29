@@ -460,6 +460,19 @@ class BusinessRepository(private val database: AppDatabase) {
         require(linkedChequeIds.all { it > 0L } && linkedChequeIds.distinct().size == linkedChequeIds.size) {
             "هر چک فقط یک بار و با شناسه معتبر می‌تواند در پرداخت‌های یک فاکتور استفاده شود."
         }
+        payments.forEach { payment ->
+            when (payment.method) {
+                PaymentMethod.RECEIVED_CHEQUE -> require(payment.chequeId != null) {
+                    "برای پرداخت با چک دریافتی باید شناسه چک مشخص باشد."
+                }
+                PaymentMethod.CHEQUE -> require(payment.id > 0L || payment.chequeId == null) {
+                    "چک جدید باید از مسیر ساخت چک فاکتور ایجاد شود و شناسه چک قبلی نگیرد."
+                }
+                else -> require(payment.chequeId == null) {
+                    "روش پرداخت انتخاب‌شده نباید شناسه چک داشته باشد."
+                }
+            }
+        }
         require(normalizedInvoice.customerId >= 0L) { "شناسه طرف حساب معتبر نیست." }
         if (normalizedInvoice.customerId > 0L) {
             val party = customerDao.getCustomerByIdDirect(normalizedInvoice.customerId)
@@ -2372,6 +2385,15 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
+        require(transaction.id == 0L) {
+            "تراکنش مستقل فقط به‌صورت رویداد جدید ثبت می‌شود؛ شناسه تراکنش قبلی قابل استفاده مجدد نیست."
+        }
+        require(transaction.invoicePaymentId == null) {
+            "تراکنش مستقل نمی‌تواند به شناسه پرداخت فاکتور دیگری متصل شود."
+        }
+        require(transaction.toBankAccountId == null) {
+            "انتقال بین حساب‌ها باید از مسیر اختصاصی انتقال وجه ثبت شود."
+        }
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
         require(transaction.type in setOf(
             "هزینه",
@@ -2641,6 +2663,9 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         require(payment.method != PaymentMethod.RECEIVED_CHEQUE || invoice.type == "خرید") {
             "چک دریافتی از مشتری فقط برای تسویه فاکتور خرید قابل استفاده است."
+        }
+        require(payment.method != PaymentMethod.RECEIVED_CHEQUE || payment.chequeId != null) {
+            "برای پرداخت با چک دریافتی باید شناسه چک مشخص باشد."
         }
         if (payment.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
             requireNotNull(payment.bankAccountId) {
