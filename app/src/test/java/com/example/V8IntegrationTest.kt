@@ -4680,7 +4680,7 @@ class V8IntegrationTest {
         assertEquals("0", updatedLayer.openQuantity)
         val returnedStockProduct = db.productDao().getProductByIdDirect(productId)!!
         assertEquals(2.0, returnedStockProduct.currentStock, 0.0001)
-        // Returned goods use the reconciled acquisition cost (80), not the provisional sale snapshot (60).
+        // Returned goods use the reconciled latest FIFO acquisition cost (100), not the provisional sale snapshot (60).
         assertEquals(100L, returnedStockProduct.purchasePrice)
 
         assertEquals(
