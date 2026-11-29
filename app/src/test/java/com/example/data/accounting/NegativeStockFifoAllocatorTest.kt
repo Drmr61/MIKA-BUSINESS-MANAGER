@@ -117,6 +117,24 @@ class NegativeStockFifoAllocatorTest {
     }
 
     @Test
+    fun equal_timestamps_use_persisted_invoice_order_to_resolve_event_sequence() {
+        val result = NegativeStockFifoAllocator.allocate(
+            7L,
+            listOf(
+                layer(1L, 10L, 100L, "2").copy(sourceInvoiceId = 40L),
+                layer(2L, 20L, 100L, "3").copy(sourceInvoiceId = 60L)
+            ),
+            receipt("4", 150L, at = 100L).copy(invoiceId = 50L)
+        )
+
+        // Invoice 40 predates purchase invoice 50; invoice 60 does not.
+        assertEquals(listOf(1L), result.allocations.map { it.shortageLayerId })
+        assertEquals("2", result.allocations.single().quantity.toPlainString())
+        assertEquals("3", result.remainingOpenQuantities[2L]!!.toPlainString())
+        assertEquals("2", result.unallocatedReceiptQuantity.toPlainString())
+    }
+
+    @Test
     fun rejects_duplicate_layer_ids() {
         assertThrows(IllegalArgumentException::class.java) {
             NegativeStockFifoAllocator.allocate(
