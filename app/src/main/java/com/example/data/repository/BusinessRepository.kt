@@ -1781,12 +1781,27 @@ class BusinessRepository(private val database: AppDatabase) {
      * when the cheque clears. Invoice-owned cheques are excluded because their invoice
      * settlement has already applied the party-balance effect.
      */
+    private fun standaloneChequeReceiptCategory(chequeId: Long): String =
+        "دریافت چک مستقل از مشتری (شناسه چک: $chequeId)"
+
+    private suspend fun hasStandaloneReceivableChequeReceipt(cheque: Cheque): Boolean {
+        if (cheque.id <= 0L) return false
+        val expectedCategory = standaloneChequeReceiptCategory(cheque.id)
+        return transactionDao.getAllTransactionsDirect().any {
+            it.type == "دریافت_چک_از_مشتری" &&
+                it.customerId == cheque.customerId &&
+                it.trackingNumber == cheque.chequeNumber &&
+                it.category == expectedCategory
+        }
+    }
+
     private suspend fun postStandaloneReceivableChequeReceipt(cheque: Cheque) {
         if (cheque.type != ChequeType.RECEIVABLE ||
             cheque.invoiceId != null ||
             cheque.invoiceNumber.isNotBlank()
         ) return
         val customerId = cheque.customerId ?: return
+        if (hasStandaloneReceivableChequeReceipt(cheque)) return
         val customer = customerDao.getCustomerByIdDirect(customerId)
             ?: throw IllegalStateException("مشتری متصل به چک مستقل یافت نشد؛ ثبت دریافت متوقف شد.")
         require(customer.type == "مشتری" || customer.type == "هر دو") {
@@ -1799,7 +1814,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 amount = cheque.amount,
                 customerId = customerId,
                 customerName = customer.name,
-                category = "دریافت چک مستقل از مشتری",
+                category = standaloneChequeReceiptCategory(cheque.id),
                 paymentMethod = PaymentMethod.CHEQUE,
                 trackingNumber = cheque.chequeNumber,
                 description = "دریافت چک شماره ${cheque.chequeNumber} از مشتری ${customer.name}؛ وصول بانکی هنوز ثبت نشده است.",
@@ -2279,6 +2294,7 @@ class BusinessRepository(private val database: AppDatabase) {
             cheque.invoiceNumber.isNotBlank()
         ) return
         val customerId = cheque.customerId ?: return
+        if (!hasStandaloneReceivableChequeReceipt(cheque)) return
         val customer = customerDao.getCustomerByIdDirect(customerId)
             ?: throw IllegalStateException("مشتری متصل به چک مستقل یافت نشد؛ عملیات مالی متوقف شد.")
         require(customer.type == "مشتری" || customer.type == "هر دو") {
@@ -2380,6 +2396,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
 
                 if (isReceivable) {
+                    // Ensure legacy standalone customer-linked cheques are posted once.
+                    // New cheques already carry this receipt event from their save step.
+                    postStandaloneReceivableChequeReceipt(cheque)
                     // چک دریافتی: موجودی بانک افزایش می‌یابد
                     adjustAccountBalanceChecked(accountId, cheque.amount)
                     transactionDao.insertTransaction(
