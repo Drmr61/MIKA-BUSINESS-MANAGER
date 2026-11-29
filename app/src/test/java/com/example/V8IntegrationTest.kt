@@ -10916,4 +10916,111 @@ class V8IntegrationTest {
         assertEquals(120L, returnMovement.newPurchaseUnitCost)
     }
 
+
+    @Test
+    fun test_purchase_return_rejects_negative_remaining_inventory_value_atomically_63() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون ارزش موجودی", type = "تأمین‌کننده")
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون ارزش موجودی", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون ارزش موجودی",
+                purchasePrice = 100L,
+                salePrice = 300L,
+                currentStock = 100.0
+            )
+        )
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-VALUE-SOURCE-63",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون ارزش موجودی",
+                dateShamsi = "1405/10/28",
+                subtotal = 20_000L,
+                finalTotal = 20_000L,
+                remainingBalance = 20_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ارزش موجودی",
+                    quantity = 100.0,
+                    unitPrice = 200L,
+                    totalPrice = 20_000L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!.items.single()
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-BEFORE-PURCHASE-RETURN-63",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری آزمون ارزش موجودی",
+                dateShamsi = "1405/10/28",
+                subtotal = 29_700L,
+                finalTotal = 29_700L,
+                remainingBalance = 29_700L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ارزش موجودی",
+                    quantity = 99.0,
+                    unitPrice = 300L,
+                    totalPrice = 29_700L
+                )
+            )
+        )
+
+        val beforeReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(101.0, beforeReturn.currentStock, 0.001)
+        assertEquals(150L, beforeReturn.purchasePrice)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-RETURN-NEGATIVE-VALUE-63",
+                        type = "برگشت_خرید",
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده آزمون ارزش موجودی",
+                        dateShamsi = "1405/10/28",
+                        subtotal = 20_000L,
+                        finalTotal = 20_000L,
+                        remainingBalance = 20_000L,
+                        sourceInvoiceId = sourcePurchaseId,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون ارزش موجودی",
+                            quantity = 100.0,
+                            unitPrice = 200L,
+                            totalPrice = 20_000L,
+                            sourceInvoiceItemId = sourceItem.id
+                        )
+                    )
+                )
+            }
+        }
+
+        val afterRejectedReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(beforeReturn.currentStock, afterRejectedReturn.currentStock, 0.001)
+        assertEquals(beforeReturn.purchasePrice, afterRejectedReturn.purchasePrice)
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-NEGATIVE-VALUE-63"))
+        assertTrue(
+            db.stockDao().getAllMovementsDirect().none {
+                it.referenceInvoiceNumber == "PURCHASE-RETURN-NEGATIVE-VALUE-63"
+            }
+        )
+    }
+
 }
