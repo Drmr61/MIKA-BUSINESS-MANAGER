@@ -4721,6 +4721,107 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_sales_return_before_later_purchase_reduces_shortage_without_reopening_it() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای برگشتی پیش از خرید", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-EARLY-RETURN-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 10_000L,
+                subtotal = 500L,
+                finalTotal = 500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی پیش از خرید",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L
+                )
+            )
+        )
+        val saleItem = repository.getInvoiceWithItemsDirect(saleId)!!.items.single()
+        val layer = db.negativeStockCostDao().getShortageLayerForSourceItem(saleItem.id)!!
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-EARLY-RETURN",
+                type = "برگشت_فروش",
+                sourceInvoiceId = saleId,
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 11_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی پیش از خرید",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L,
+                    sourceInvoiceItemId = saleItem.id
+                )
+            )
+        )
+        val afterReturn = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
+        assertEquals("2", afterReturn.returnedQuantity)
+        assertEquals("3", afterReturn.openQuantity)
+        assertTrue(db.negativeStockCostDao().getEntriesForSourceSaleItem(saleItem.id).isEmpty())
+
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-EARLY-RETURN-PURCHASE",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 12_000L,
+                subtotal = 240L,
+                finalTotal = 240L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی پیش از خرید",
+                    quantity = 3.0,
+                    unitPrice = 80L,
+                    totalPrice = 240L
+                )
+            )
+        )
+        val purchaseItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+        val allocation = db.negativeStockCostDao().getEntriesForPurchaseItem(purchaseItem.id).single()
+        assertEquals("3", allocation.allocatedQuantity)
+        assertEquals(60L, allocation.adjustmentAmount)
+        val finalLayer = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
+        assertEquals("2", finalLayer.returnedQuantity)
+        assertEquals("0", finalLayer.openQuantity)
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+
+        assertEquals(
+            60L,
+            calculateGrossProfit(
+                listOf(
+                    repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
+                    repository.getInvoiceWithItemsDirect(returnId)!!.invoice
+                ),
+                listOf(
+                    saleItem,
+                    repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+                ),
+                listOf(db.productDao().getProductByIdDirect(productId)!!),
+                listOf(allocation)
+            )
+        )
+    }
+
+    @Test
     fun test_fifo_cost_adjustments_are_attributed_to_sale_and_return_periods() {
         val sale = Invoice(id = 1L, invoiceNumber = "FIFO-SALE", type = "فروش", finalTotal = 100L, status = "قطعی")
         val returned = Invoice(id = 2L, invoiceNumber = "FIFO-RETURN", type = "برگشت_فروش", finalTotal = 50L, status = "قطعی")
