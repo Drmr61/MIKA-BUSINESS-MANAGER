@@ -1830,13 +1830,16 @@ class V8IntegrationTest {
         assertTrue(spent.transferNotes.contains("تعمیرات"))
         assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
-        val expense = db.transactionDao().getAllTransactionsDirect().single()
-        assertEquals("هزینه", expense.type)
+        val expense = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "هزینه" && it.trackingNumber == "RCV-EXPENSE-001" }
         assertEquals("تعمیرات", expense.category)
         assertEquals(PaymentMethod.RECEIVED_CHEQUE, expense.paymentMethod)
-        assertEquals("RCV-EXPENSE-001", expense.trackingNumber)
         assertEquals(275_000L, expense.amount)
         assertNull(expense.bankAccountId)
+        assertTrue(
+            db.transactionDao().getAllTransactionsDirect()
+                .any { it.type == "مانده_افتتاحیه_حساب" }
+        )
 
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
