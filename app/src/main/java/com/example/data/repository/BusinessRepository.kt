@@ -3611,6 +3611,13 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun insertLoansDirect(items: List<Loan>) { loanDao.insertLoans(items) }
     suspend fun insertLoanInstallmentsDirect(items: List<LoanInstallment>) { loanDao.insertInstallments(items) }
     suspend fun insertAuditLogsDirect(items: List<AuditLog>) { auditLogDao.insertAll(items) }
+    suspend fun insertNegativeStockShortageLayersDirect(items: List<NegativeStockShortageLayerEntity>) {
+        if (items.isNotEmpty()) database.negativeStockCostDao().insertShortageLayers(items)
+    }
+    suspend fun insertNegativeStockCostAllocationsDirect(items: List<NegativeStockCostAllocationEntity>) {
+        if (items.isNotEmpty()) database.negativeStockCostDao().insertCostAllocations(items)
+    }
+
 
     suspend fun getAllDataForBackup(): Map<String, Any> =
         database.withTransaction { getAllDataForBackupSnapshot() }
@@ -3632,6 +3639,8 @@ class BusinessRepository(private val database: AppDatabase) {
             "invoices" to invoiceDao.getAllInvoicesDirect(),
             "invoice_items" to invoiceDao.getAllInvoiceItemsDirect(),
             "stock_movements" to stockDao.getAllMovementsDirect(),
+            "negative_stock_shortage_layers" to database.negativeStockCostDao().getAllShortageLayersDirect(),
+            "negative_stock_cost_allocations" to database.negativeStockCostDao().getAllCostAllocationsDirect(),
             "transactions" to transactionDao.getAllTransactionsDirect(),
             "accounts" to accountAndSettingsDao.getAllAccountsDirect(),
             "settings" to sanitizedSettings,
