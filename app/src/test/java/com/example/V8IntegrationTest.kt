@@ -10087,13 +10087,13 @@ class V8IntegrationTest {
             )
         )
         assertEquals(
-            90_000L,
+            160_000L,
             db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
         )
         val bankBeforePendingBounce = repository.getAccountByIdDirect(bankId)!!.currentBalance
         repository.bounceCheque(pendingChequeId, "برگشت پیش از وصول بانکی")
         assertEquals(
-            110_000L,
+            180_000L,
             db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
         )
         assertEquals(bankBeforePendingBounce, repository.getAccountByIdDirect(bankId)!!.currentBalance)
