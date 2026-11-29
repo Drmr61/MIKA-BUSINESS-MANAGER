@@ -10055,6 +10055,7 @@ class V8IntegrationTest {
         val bankClearance = db.transactionDao().getAllTransactionsDirect()
             .single { it.type == "وصول_چک_دریافتی" && it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
         assertEquals(customerId, bankClearance.customerId)
+        assertEquals(bankId, bankClearance.bankAccountId)
         assertNull(bankClearance.toBankAccountId)
 
         repository.bounceCheque(chequeId, "برگشت چک مستقل پس از وصول")
