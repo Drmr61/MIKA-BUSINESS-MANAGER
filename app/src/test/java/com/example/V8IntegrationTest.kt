@@ -4648,6 +4648,10 @@ class V8IntegrationTest {
         val updatedLayer = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
         assertEquals("2", updatedLayer.returnedQuantity)
         assertEquals("0", updatedLayer.openQuantity)
+        val returnedStockProduct = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(2.0, returnedStockProduct.currentStock, 0.0001)
+        // Returned goods use the reconciled acquisition cost (80), not the provisional sale snapshot (60).
+        assertEquals(80L, returnedStockProduct.purchasePrice)
 
         assertEquals(
             60L,
