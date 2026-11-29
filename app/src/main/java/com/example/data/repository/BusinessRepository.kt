@@ -2912,9 +2912,13 @@ class BusinessRepository(private val database: AppDatabase) {
                 "برگشت_فروش" -> "پرداخت_به_مشتری"
                 else -> "تسویه_فاکتور"
             }
-            val exactLinkedTransaction = if (paymentToDelete.id > 0L) {
-                transactionDao.getTransactionByInvoicePaymentIdDirect(paymentToDelete.id)
-            } else null
+            val exactLinkedTransactions = if (paymentToDelete.id > 0L) {
+                transactionDao.getTransactionsByInvoicePaymentIdDirect(paymentToDelete.id)
+            } else emptyList()
+            check(exactLinkedTransactions.size <= 1) {
+                "بیش از یک گردش مالی به این پرداخت متصل است؛ برای جلوگیری از باقی‌ماندن گردش یتیم، حذف پرداخت متوقف شد."
+            }
+            val exactLinkedTransaction = exactLinkedTransactions.singleOrNull()
             if (exactLinkedTransaction != null) {
                 // The payment ID is the primary link, but validate the row before
                 // deleting it so a corrupt/stale cross-invoice link cannot erase
