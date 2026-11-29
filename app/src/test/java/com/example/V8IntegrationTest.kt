@@ -5332,6 +5332,52 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_immediate_invoice_payment_cannot_be_recorded_without_cash_or_bank_account() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری بدون حساب تسویه", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای بدون حساب تسویه", purchasePrice = 20L, currentStock = 5.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PAYMENT-MISSING-ACCOUNT-01",
+                type = "فروش",
+                customerId = customerId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای بدون حساب تسویه",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val beforeCustomer = db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        val beforeTransactions = db.transactionDao().getAllTransactionsDirect().size
+
+        listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER).forEachIndexed { index, method ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.addPaymentToInvoice(
+                        invoiceId,
+                        InvoicePayment(method = method, amount = 100L)
+                    )
+                }
+            }
+            assertTrue(db.invoiceDao().getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+            assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+            assertEquals(beforeCustomer, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+            assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
+        }
+    }
+
+    @Test
     fun test_payment_rows_that_overflow_long_cannot_match_invoice_paid_amount_by_wrapping() = runBlocking {
         val invoiceNumber = "PAYMENT-SUM-OVERFLOW-01"
         val transactionCount = db.transactionDao().getAllTransactionsDirect().size
