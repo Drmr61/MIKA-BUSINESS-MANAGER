@@ -690,14 +690,33 @@ fun CustomerLedgerDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(tx.type.replace("_", " "), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    val transactionTitle = when (tx.type) {
+                                        "مانده_افتتاحیه_طرف_حساب" -> "مانده افتتاحیه طرف حساب"
+                                        "واگذاری_چک_دریافتی" -> "واگذاری فیزیکی چک به شخص ثالث"
+                                        "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
+                                        "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
+                                        "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
+                                        else -> tx.type.replace("_", " ")
+                                    }
+                                    Text(transactionTitle, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("${PersianDateHelper.toPersianDigits(tx.dateShamsi)} • ${tx.description}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(
                                     CurrencyFormatter.formatAmount(tx.amount, currency),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    color = if (tx.type.startsWith("دریافت")) EmeraldSuccess else RoseExpense
+                                    color = when {
+                                        tx.type.startsWith("دریافت") -> EmeraldSuccess
+                                        tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                            tx.description.contains("بدهکار به ما") -> EmeraldSuccess
+                                        tx.type in setOf(
+                                            "واگذاری_چک_دریافتی",
+                                            "برگشت_چک_وصول_نشده",
+                                            "استرداد_چک_وصول_نشده",
+                                            "ابطال_چک_وصول_نشده"
+                                        ) -> MaterialTheme.colorScheme.primary
+                                        else -> RoseExpense
+                                    }
                                 )
                             }
                         }
