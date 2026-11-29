@@ -555,6 +555,7 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                         "کارتخوان" -> "کارتخوان ${payment.bankAccountTitle}"
                         "حواله_بانکی" -> "حواله بانکی ${payment.bankAccountTitle}"
                         "چک" -> "چک ${PersianDateHelper.toPersianDigits(payment.trackingNumber)}"
+                        PaymentMethod.RECEIVED_CHEQUE -> "چک دریافتی"
                         else -> payment.method
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -573,7 +574,7 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
             if (chequeHistory.isNotEmpty()) {
                 Divider()
                 Text(
-                    "تاریخچه وصول و برگشت چک‌ها (رویدادهای بانکی):",
+                    "تاریخچه رویدادهای چرخه چک (وصول، برگشت، استرداد و ابطال):",
                     fontWeight = FontWeight.SemiBold,
                     fontSize = 11.sp
                 )
@@ -584,7 +585,13 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                         verticalAlignment = Alignment.Top
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text(event.type.replace("_", " "), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            val eventTitle = when (event.type) {
+                                "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
+                                "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
+                                "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
+                                else -> event.type.replace("_", " ")
+                            }
+                            Text(eventTitle, fontSize = 10.sp, fontWeight = FontWeight.Medium)
                             Text(
                                 "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • ${event.description}",
                                 fontSize = 9.sp,
