@@ -1258,6 +1258,13 @@ class BusinessRepository(private val database: AppDatabase) {
 
             for (allocation in allocations) {
                 if (quantityToReverse.signum() <= 0) break
+                val eventOrder = compareValues(allocation.createdAt, invoice.timestamp)
+                    .takeIf { it != 0 }
+                    ?: compareValues(allocation.purchaseInvoiceId, invoice.id).takeIf { it != 0 }
+                    ?: compareValues(allocation.purchaseInvoiceItemId, item.id)
+                require(eventOrder < 0) {
+                    "تاریخ برگشت فروش نمی‌تواند پیش از خریدی باشد که بهای کسری این کالا را پوشش داده است؛ تاریخ سند برگشت را اصلاح کنید."
+                }
                 val priorReversals = reversals.filter { it.reversesAllocationId == allocation.id }
                 val alreadyReversedQuantity = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
                     total.add(reversal.allocatedQuantity.toBigDecimal())
