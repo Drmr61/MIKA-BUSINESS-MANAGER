@@ -1588,7 +1588,7 @@ fun CreateInvoiceScreen(
 
     // Multi-Payment Dialog (Cash, POS, Transfer, Cheque)
     if (showAddPaymentDialog) {
-        val isSale = invoiceType == "فروش"
+        val isSale = isIncomingSettlement
         var paymentMethodChoice by remember { mutableStateOf("نقدی") }
         var paymentAmountInput by remember { mutableStateOf(CurrencyFormatter.formatInput(remainingBalance.toString())) }
         var selectedBankAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
