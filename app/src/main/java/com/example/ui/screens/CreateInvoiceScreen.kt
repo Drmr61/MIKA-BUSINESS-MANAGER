@@ -247,7 +247,7 @@ fun CreateInvoiceScreen(
         (it.subtotal - it.discountAmount).coerceAtLeast(0L)
     } ?: 0L
     val taxAmount = if (
-        invoiceType == "برگشت_فروش" &&
+        isReturnInvoice &&
         selectedSourceInvoice != null &&
         sourceNetBeforeTax > 0L
     ) {
@@ -1444,7 +1444,7 @@ fun CreateInvoiceScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            readOnly = invoiceType == "برگشت_فروش"
+                            readOnly = isReturnInvoice
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
