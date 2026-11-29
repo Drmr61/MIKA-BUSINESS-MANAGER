@@ -590,7 +590,7 @@ fun CreateInvoiceScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             if (selectedCustomer == null) {
-                                errorMessage = "ابتدا مشتری را انتخاب کنید."
+                                errorMessage = if (isPurchaseReturn) "ابتدا تأمین‌کننده را انتخاب کنید." else "ابتدا مشتری را انتخاب کنید."
                             } else {
                                 showSourceInvoicePicker = true
                             }
@@ -1164,7 +1164,7 @@ fun CreateInvoiceScreen(
                 roleMatches && searchMatches
             }.sortedWith(
                 compareBy<Customer> {
-                    if (invoiceType == "خرید" &&
+                    if (invoiceType in listOf("خرید", "برگشت_خرید") &&
                         normalizeFa(it.type) in setOf("تأمینکننده", "تامینکننده", "تأمینکنده")) 0 else 1
                 }.thenBy { it.name }
             )
