@@ -9335,4 +9335,127 @@ class V8IntegrationTest {
         assertEquals(accountBefore, repository.getAccountByIdDirect(bankId))
     }
 
+
+    @Test
+    fun test_restore_fails_closed_for_new_transaction_linked_to_existing_party_or_account() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری موجود برای کنترل Restore", type = "مشتری", currentBalance = 75_000L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب موجود برای کنترل Restore", type = "بانک", currentBalance = 250_000L)
+        )
+        val customerBefore = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val accountBefore = repository.getAccountByIdDirect(accountId)!!
+        val transactionCountBefore = db.transactionDao().getAllTransactionsDirect().size
+
+        val backupWithNewLinkedTransaction = JSONObject()
+            .put(
+                "transactions",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 99001L)
+                        .put("type", "دریافت_از_مشتری")
+                        .put("amount", 10_000L)
+                        .put("customerId", customerId)
+                        .put("customerName", customerBefore.name)
+                        .put("bankAccountId", accountId)
+                        .put("bankAccountName", accountBefore.title)
+                        .put("paymentMethod", PaymentMethod.CASH)
+                        .put("description", "تراکنش جدید از دستگاه دیگر")
+                )
+            )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                backupWithNewLinkedTransaction.toString(),
+                repository
+            )
+        )
+        assertEquals(customerBefore, db.customerDao().getCustomerByIdDirect(customerId))
+        assertEquals(accountBefore, repository.getAccountByIdDirect(accountId))
+        assertEquals(transactionCountBefore, db.transactionDao().getAllTransactionsDirect().size)
+        assertFalse(
+            db.transactionDao().getAllTransactionsDirect().any { it.id == 99001L }
+        )
+    }
+
+    @Test
+    fun test_restore_fails_closed_for_new_stock_movement_on_existing_product() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای موجود برای کنترل Restore", currentStock = 12.0, purchasePrice = 400L)
+        )
+        val productBefore = db.productDao().getProductByIdDirect(productId)!!
+        val movementsBefore = db.stockDao().getAllMovementsDirect()
+
+        val backupWithNewMovement = JSONObject()
+            .put(
+                "stock_movements",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 99011L)
+                        .put("productId", productId)
+                        .put("productName", productBefore.name)
+                        .put("type", "ورود_خرید")
+                        .put("quantity", 5.0)
+                        .put("previousStock", 12.0)
+                        .put("newStock", 17.0)
+                        .put("unitPrice", 450L)
+                        .put("previousPurchaseUnitCost", 400L)
+                        .put("newPurchaseUnitCost", 415L)
+                        .put("referenceInvoiceNumber", "REMOTE-NEW-STOCK-EVENT-99011")
+                )
+            )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                backupWithNewMovement.toString(),
+                repository
+            )
+        )
+        assertEquals(productBefore, db.productDao().getProductByIdDirect(productId))
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect())
+        assertFalse(
+            db.stockDao().getAllMovementsDirect().any { it.id == 99011L }
+        )
+    }
+
+    @Test
+    fun test_restore_fails_closed_for_new_finalized_invoice_linked_to_existing_customer() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "طرف حساب موجود برای فاکتور Restore", type = "مشتری", currentBalance = 125_000L)
+        )
+        val customerBefore = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val invoiceCountBefore = db.invoiceDao().getAllInvoicesDirect().size
+
+        val backupWithNewInvoice = JSONObject()
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 99021L)
+                        .put("invoiceNumber", "REMOTE-NEW-INVOICE-99021")
+                        .put("type", "فروش")
+                        .put("customerId", customerId)
+                        .put("customerName", customerBefore.name)
+                        .put("dateShamsi", "1405/09/09")
+                        .put("subtotal", 200_000L)
+                        .put("finalTotal", 200_000L)
+                        .put("paidAmount", 0L)
+                        .put("remainingBalance", 200_000L)
+                        .put("status", "قطعی")
+                )
+            )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                backupWithNewInvoice.toString(),
+                repository
+            )
+        )
+        assertNull(db.invoiceDao().getInvoiceByIdDirect(99021L))
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("REMOTE-NEW-INVOICE-99021"))
+        assertEquals(invoiceCountBefore, db.invoiceDao().getAllInvoicesDirect().size)
+        assertEquals(customerBefore, db.customerDao().getCustomerByIdDirect(customerId))
+    }
+
 }
