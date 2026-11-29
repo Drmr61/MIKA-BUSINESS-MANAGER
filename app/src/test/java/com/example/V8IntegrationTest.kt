@@ -10817,4 +10817,103 @@ class V8IntegrationTest {
         assertNull(transaction.customerId)
     }
 
+
+    @Test
+    fun test_purchase_return_recalculates_remaining_moving_average_from_source_purchase_cost_62() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون میانگین برگشت", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون میانگین برگشت",
+                purchasePrice = 100L,
+                salePrice = 250L,
+                currentStock = 10.0
+            )
+        )
+
+        val expensivePurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-AVG-EXPENSIVE-62",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون میانگین برگشت",
+                dateShamsi = "1405/10/28",
+                subtotal = 2_000L,
+                finalTotal = 2_000L,
+                remainingBalance = 2_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون میانگین برگشت",
+                    quantity = 10.0,
+                    unitPrice = 200L,
+                    totalPrice = 2_000L
+                )
+            )
+        )
+        val expensivePurchaseItem = repository.getInvoiceWithItemsDirect(expensivePurchaseId)!!.items.single()
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-AVG-CHEAP-62",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون میانگین برگشت",
+                dateShamsi = "1405/10/28",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون میانگین برگشت",
+                    quantity = 10.0,
+                    unitPrice = 100L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+
+        assertEquals(30.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(133L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-AVG-62",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون میانگین برگشت",
+                dateShamsi = "1405/10/28",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                sourceInvoiceId = expensivePurchaseId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون میانگین برگشت",
+                    quantity = 5.0,
+                    unitPrice = 200L,
+                    totalPrice = 1_000L,
+                    sourceInvoiceItemId = expensivePurchaseItem.id
+                )
+            )
+        )
+
+        val productAfterReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(25.0, productAfterReturn.currentStock, 0.001)
+        assertEquals(120L, productAfterReturn.purchasePrice)
+        val returnMovement = db.stockDao().getAllMovementsDirect()
+            .single { it.referenceInvoiceNumber == "PURCHASE-RETURN-AVG-62" }
+        assertEquals(133L, returnMovement.previousPurchaseUnitCost)
+        assertEquals(120L, returnMovement.newPurchaseUnitCost)
+    }
+
 }
