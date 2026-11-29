@@ -957,7 +957,7 @@ object BackupHelper {
 
             data class EntryFact(
                 val id: Long, val key: String, val type: String, val layerId: Long,
-                val sourceInvoiceId: Long, val sourceItemId: Long,
+                val productId: Long, val sourceInvoiceId: Long, val sourceItemId: Long,
                 val purchaseInvoiceId: Long, val purchaseItemId: Long,
                 val quantity: java.math.BigDecimal, val provisionalCost: Long, val actualCost: Long,
                 val adjustment: Long, val reversesId: Long?, val returnInvoiceId: Long?,
@@ -967,7 +967,7 @@ object BackupHelper {
             (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()).forEach {
                 entriesByKey[it.idempotencyKey] = EntryFact(
                     it.id, it.idempotencyKey, it.entryType, it.shortageLayerId,
-                    it.sourceInvoiceId, it.sourceInvoiceItemId, it.purchaseInvoiceId, it.purchaseInvoiceItemId,
+                    it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId, it.purchaseInvoiceId, it.purchaseInvoiceItemId,
                     decimal(it.allocatedQuantity, "allocatedQuantity"), it.provisionalUnitCost,
                     it.actualUnitCost, it.adjustmentAmount, it.reversesAllocationId,
                     it.sourceReturnInvoiceId, it.sourceReturnInvoiceItemId, it.createdAt
@@ -978,8 +978,9 @@ object BackupHelper {
                     val obj = array.optJSONObject(i) ?: continue
                     val fact = EntryFact(
                         obj.optLong("id", 0L), obj.optString("idempotencyKey"), obj.optString("entryType"),
-                        obj.optLong("shortageLayerId", 0L), obj.optLong("sourceInvoiceId", 0L),
-                        obj.optLong("sourceInvoiceItemId", 0L), obj.optLong("purchaseInvoiceId", 0L),
+                        obj.optLong("shortageLayerId", 0L), obj.optLong("productId", 0L),
+                        obj.optLong("sourceInvoiceId", 0L), obj.optLong("sourceInvoiceItemId", 0L),
+                        obj.optLong("purchaseInvoiceId", 0L),
                         obj.optLong("purchaseInvoiceItemId", 0L),
                         decimal(obj.optString("allocatedQuantity"), "allocatedQuantity"),
                         obj.optLong("provisionalUnitCost", -1L), obj.optLong("actualUnitCost", -1L),
