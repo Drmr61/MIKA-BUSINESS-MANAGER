@@ -942,16 +942,18 @@ object BackupHelper {
                 val id: Long, val key: String, val type: String, val layerId: Long,
                 val sourceInvoiceId: Long, val sourceItemId: Long,
                 val purchaseInvoiceId: Long, val purchaseItemId: Long,
-                val quantity: java.math.BigDecimal, val reversesId: Long?,
-                val returnInvoiceId: Long?, val returnItemId: Long?
+                val quantity: java.math.BigDecimal, val provisionalCost: Long, val actualCost: Long,
+                val adjustment: Long, val reversesId: Long?, val returnInvoiceId: Long?,
+                val returnItemId: Long?, val createdAt: Long
             )
             val entriesByKey = linkedMapOf<String, EntryFact>()
             (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()).forEach {
                 entriesByKey[it.idempotencyKey] = EntryFact(
                     it.id, it.idempotencyKey, it.entryType, it.shortageLayerId,
                     it.sourceInvoiceId, it.sourceInvoiceItemId, it.purchaseInvoiceId, it.purchaseInvoiceItemId,
-                    decimal(it.allocatedQuantity, "allocatedQuantity"), it.reversesAllocationId,
-                    it.sourceReturnInvoiceId, it.sourceReturnInvoiceItemId
+                    decimal(it.allocatedQuantity, "allocatedQuantity"), it.provisionalUnitCost,
+                    it.actualUnitCost, it.adjustmentAmount, it.reversesAllocationId,
+                    it.sourceReturnInvoiceId, it.sourceReturnInvoiceItemId, it.createdAt
                 )
             }
             root.optJSONArray("negative_stock_cost_allocations")?.let { array ->
@@ -963,11 +965,15 @@ object BackupHelper {
                         obj.optLong("sourceInvoiceItemId", 0L), obj.optLong("purchaseInvoiceId", 0L),
                         obj.optLong("purchaseInvoiceItemId", 0L),
                         decimal(obj.optString("allocatedQuantity"), "allocatedQuantity"),
+                        obj.optLong("provisionalUnitCost", -1L), obj.optLong("actualUnitCost", -1L),
+                        obj.optLong("adjustmentAmount", 0L),
                         if (obj.has("reversesAllocationId") && !obj.isNull("reversesAllocationId")) obj.optLong("reversesAllocationId") else null,
                         if (obj.has("sourceReturnInvoiceId") && !obj.isNull("sourceReturnInvoiceId")) obj.optLong("sourceReturnInvoiceId") else null,
-                        if (obj.has("sourceReturnInvoiceItemId") && !obj.isNull("sourceReturnInvoiceItemId")) obj.optLong("sourceReturnInvoiceItemId") else null
+                        if (obj.has("sourceReturnInvoiceItemId") && !obj.isNull("sourceReturnInvoiceItemId")) obj.optLong("sourceReturnInvoiceItemId") else null,
+                        obj.optLong("createdAt", 0L)
                     )
-                    require(fact.id > 0L && fact.key.isNotBlank() && fact.quantity.signum() > 0) {
+                    require(fact.id > 0L && fact.key.isNotBlank() && fact.quantity.signum() > 0 &&
+                        fact.provisionalCost >= 0L && fact.actualCost >= 0L) {
                         "بازیابی متوقف شد: رکورد تخصیص بهای تمام‌شده ناقص است."
                     }
                     val layer = layerFacts[fact.layerId]
