@@ -9961,4 +9961,131 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_standalone_receivable_cheque_updates_linked_customer_on_clear_and_restores_on_bounce() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(
+                name = "مشتری چک مستقل",
+                type = "مشتری",
+                currentBalance = 180_000L
+            )
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده نامعتبر برای چک دریافتی", type = "تأمین‌کننده")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(
+                title = "حساب وصول چک مستقل",
+                type = "بانک",
+                currentBalance = 500_000L
+            )
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "STANDALONE-RECEIVABLE-CUSTOMER-01",
+                amount = 70_000L,
+                bankName = "بانک صادرکننده مشتری",
+                drawerName = "صاحب چک مستقل",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE,
+                customerName = "صاحب چک مستقل"
+            )
+        )
+        val pendingCustomerBalance = db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        val pendingBankBalance = repository.getAccountByIdDirect(bankId)!!.currentBalance
+
+        assertEquals(180_000L, pendingCustomerBalance)
+        assertEquals(500_000L, pendingBankBalance)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    db.chequeDao().getChequeByIdDirect(chequeId)!!.copy(customerId = supplierId)
+                )
+            }
+        }
+        assertNull(db.chequeDao().getChequeByIdDirect(chequeId)!!.customerId)
+
+        repository.saveCheque(
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.copy(
+                customerId = customerId,
+                customerName = "مشتری چک مستقل"
+            )
+        )
+        assertEquals(
+            customerId,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.customerId
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveCheque(
+                    db.chequeDao().getChequeByIdDirect(chequeId)!!.copy(customerId = supplierId)
+                )
+            }
+        }
+        assertEquals(
+            customerId,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.customerId
+        )
+
+        repository.clearCheque(chequeId, bankId, "1405/10/20")
+        assertEquals(
+            110_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+        assertEquals(570_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val receipt = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "دریافت_از_مشتری" && it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
+        assertEquals(customerId, receipt.customerId)
+        assertNull(receipt.referenceInvoiceNumber.takeIf { it.isBlank() }?.let { 1L })
+
+        repository.bounceCheque(chequeId, "برگشت چک مستقل پس از وصول")
+        assertEquals(
+            180_000L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+        assertEquals(500_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+
+        val chequeHistory = db.transactionDao().getAllTransactionsDirect()
+            .filter { it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
+        assertEquals(2, chequeHistory.size)
+        assertEquals(1, chequeHistory.count { it.type == "دریافت_از_مشتری" })
+        assertEquals(1, chequeHistory.count { it.type == "برگشت_وصول_چک" })
+        assertTrue(chequeHistory.all { it.customerId == customerId })
+        assertTrue(chequeHistory.all { it.referenceInvoiceNumber.isBlank() })
+    }
+
+    @Test
+    fun test_standalone_receivable_cheque_without_customer_does_not_change_any_party_balance() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری بدون ارتباط با چک", type = "مشتری", currentBalance = 95_000L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب چک بدون طرف حساب", currentBalance = 20_000L)
+        )
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "STANDALONE-RECEIVABLE-UNLINKED-02",
+                amount = 15_000L,
+                bankName = "بانک صادرکننده",
+                drawerName = "صاحب چک نامرتبط",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        repository.clearCheque(chequeId, accountId, "1405/10/20")
+
+        assertEquals(95_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(35_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        val transaction = db.transactionDao().getAllTransactionsDirect()
+            .single { it.trackingNumber == "STANDALONE-RECEIVABLE-UNLINKED-02" }
+        assertEquals("دریافت_از_مشتری", transaction.type)
+        assertNull(transaction.customerId)
+    }
+
 }
