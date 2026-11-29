@@ -701,8 +701,22 @@ fun CustomerLedgerDialog(
                                     Text(transactionTitle, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("${PersianDateHelper.toPersianDigits(tx.dateShamsi)} • ${tx.description}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                val amountPrefix = when {
+                                    tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                        tx.description.contains("بستانکار از ما") -> "- "
+                                    tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                        tx.description.contains("بدهکار به ما") -> "+ "
+                                    tx.type.startsWith("دریافت") -> "+ "
+                                    tx.type in setOf(
+                                        "واگذاری_چک_دریافتی",
+                                        "برگشت_چک_وصول_نشده",
+                                        "استرداد_چک_وصول_نشده",
+                                        "ابطال_چک_وصول_نشده"
+                                    ) -> ""
+                                    else -> "- "
+                                }
                                 Text(
-                                    CurrencyFormatter.formatAmount(tx.amount, currency),
+                                    amountPrefix + CurrencyFormatter.formatAmount(tx.amount, currency),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
                                     color = when {
