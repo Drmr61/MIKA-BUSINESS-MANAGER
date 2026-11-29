@@ -4571,6 +4571,21 @@ class V8IntegrationTest {
         assertEquals("5", layer.openQuantity)
         assertEquals("0", layer.returnedQuantity)
 
+        // A caller cannot silently rewrite the historical cost snapshot of a sale
+        // that already owns a negative-stock layer.
+        val beforeSnapshotEdit = db.negativeStockCostDao().getAllShortageLayersDirect()
+        val saleWithItems = repository.getInvoiceWithItemsDirect(saleId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    saleWithItems.invoice.copy(notes = "تغییر غیرمجاز بهای تاریخی"),
+                    saleWithItems.items.map { it.copy(purchaseUnitCost = 999L) }
+                )
+            }
+        }
+        assertEquals(beforeSnapshotEdit, db.negativeStockCostDao().getAllShortageLayersDirect())
+        assertEquals(60L, repository.getInvoiceWithItemsDirect(saleId)!!.items.single().purchaseUnitCost)
+
         val purchaseId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "FIFO-INTEGRATION-PURCHASE-1",
@@ -4682,6 +4697,18 @@ class V8IntegrationTest {
         assertEquals(2.0, returnedStockProduct.currentStock, 0.0001)
         // Returned goods use the reconciled latest FIFO acquisition cost (100), not the provisional sale snapshot (60).
         assertEquals(100L, returnedStockProduct.purchasePrice)
+
+        // A return tied to a costing ledger cannot be detached from its source sale.
+        val returnWithItems = repository.getInvoiceWithItemsDirect(returnId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    returnWithItems.invoice.copy(sourceInvoiceId = secondPurchaseId),
+                    returnWithItems.items
+                )
+            }
+        }
+        assertEquals(returnId, repository.getInvoiceWithItemsDirect(returnId)!!.invoice.sourceInvoiceId)
 
         assertEquals(
             40L,
