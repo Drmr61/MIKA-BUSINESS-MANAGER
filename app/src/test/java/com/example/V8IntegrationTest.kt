@@ -2201,8 +2201,11 @@ class V8IntegrationTest {
         assertEquals(200_000L, updatedInvoice.paidAmount)
         assertEquals(300_000L, updatedInvoice.remainingBalance)
         assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(1, db.transactionDao().getAllTransactionsDirect().size)
-        assertEquals(PaymentMethod.RECEIVED_CHEQUE, db.transactionDao().getAllTransactionsDirect().single().paymentMethod)
+        val settlementTransactions = db.transactionDao().getAllTransactionsDirect()
+            .filter { it.type == "پرداخت_به_تأمین_کننده" && it.referenceInvoiceNumber == "ADD-RCV-CHEQUE-SETTLE-01" }
+        assertEquals(1, settlementTransactions.size)
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, settlementTransactions.single().paymentMethod)
+        assertTrue(db.transactionDao().getAllTransactionsDirect().any { it.type == "مانده_افتتاحیه_حساب" })
 
         // The exact repeated payment is rejected by the duplicate-payment guard.
         assertThrows(IllegalStateException::class.java) {
@@ -2845,11 +2848,15 @@ class V8IntegrationTest {
 
         val sourceLedger = db.transactionDao().getTransactionsForAccountDirect(sourceId)
         val destinationLedger = db.transactionDao().getTransactionsForAccountDirect(destinationId)
-        assertEquals(1, sourceLedger.size)
-        assertEquals(1, destinationLedger.size)
-        assertEquals(sourceLedger.single().id, destinationLedger.single().id)
-        assertEquals(sourceId, sourceLedger.single().bankAccountId)
-        assertEquals(destinationId, destinationLedger.single().toBankAccountId)
+        assertEquals(1, sourceLedger.count { it.type == "انتقال_حساب" })
+        assertEquals(1, destinationLedger.count { it.type == "انتقال_حساب" })
+        val sourceTransfer = sourceLedger.single { it.type == "انتقال_حساب" }
+        val destinationTransfer = destinationLedger.single { it.type == "انتقال_حساب" }
+        assertEquals(sourceTransfer.id, destinationTransfer.id)
+        assertEquals(sourceId, sourceTransfer.bankAccountId)
+        assertEquals(destinationId, sourceTransfer.toBankAccountId)
+        assertTrue(sourceLedger.any { it.type == "مانده_افتتاحیه_حساب" })
+        assertTrue(destinationLedger.any { it.type == "مانده_افتتاحیه_حساب" })
 
         val globalTransfers = repository.allTransactions.first().filter { it.type == "انتقال_حساب" }
         assertEquals("فهرست کلی باید فقط یک ردیف انتقال داشته باشد", 1, globalTransfers.size)
@@ -2915,7 +2922,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.CLEARED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
         val ledger = repository.getTransactionsForAccountDirect(bankId)
         assertEquals(1, ledger.count { it.trackingNumber == "OVERDRAFT-PAYABLE-47" })
-        assertEquals("پرداخت_به_تأمین_کننده", ledger.single().type)
+        assertEquals("پرداخت_به_تأمین_کننده", ledger.single { it.trackingNumber == "OVERDRAFT-PAYABLE-47" }.type)
     }
 
     @Test
@@ -2976,8 +2983,9 @@ class V8IntegrationTest {
             val restoredTransfer = restoredDb.transactionDao().getAllTransactionsDirect().single { it.type == "انتقال_حساب" }
             assertEquals(sourceId, restoredTransfer.bankAccountId)
             assertEquals(destinationId, restoredTransfer.toBankAccountId)
-            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(sourceId).size)
-            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(destinationId).size)
+            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(sourceId).count { it.type == "انتقال_حساب" })
+            assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(destinationId).count { it.type == "انتقال_حساب" })
+            assertTrue(restoredDb.transactionDao().getTransactionsForAccountDirect(sourceId).any { it.type == "مانده_افتتاحیه_حساب" })
 
             val legacyTransactionBackup = JSONObject().put(
                 "transactions",
@@ -6892,14 +6900,15 @@ class V8IntegrationTest {
         repository.refundCheque(incomingChequeId, "استرداد آزمایشی چک دریافتی")
         assertEquals(100L, repository.getAccountByIdDirect(incomingAccountId)!!.currentBalance)
         val incomingHistory = repository.getTransactionsForAccountDirect(incomingAccountId)
-        assertEquals(2, incomingHistory.size)
+        assertEquals(2, incomingHistory.count { it.trackingNumber == "REFUND-RECEIVABLE-50" })
+        assertTrue(incomingHistory.any { it.type == "مانده_افتتاحیه_حساب" })
         assertEquals(1, incomingHistory.count { it.type == "دریافت_از_مشتری" })
         assertEquals(1, incomingHistory.count { it.type == "برگشت_وصول_چک" })
 
         // Repeating the same terminal transition must not apply the reversal twice.
         repository.refundCheque(incomingChequeId, "تکرار درخواست")
         assertEquals(100L, repository.getAccountByIdDirect(incomingAccountId)!!.currentBalance)
-        assertEquals(2, repository.getTransactionsForAccountDirect(incomingAccountId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(incomingAccountId).count { it.trackingNumber == "REFUND-RECEIVABLE-50" })
 
         val outgoingAccountId = repository.saveAccount(
             BankAccount(title = "حساب ابطال چک پرداختی", type = "بانک", currentBalance = 1_000L)
@@ -6920,13 +6929,14 @@ class V8IntegrationTest {
         repository.voidCheque(outgoingChequeId, "ابطال آزمایشی چک پرداختی")
         assertEquals(1_000L, repository.getAccountByIdDirect(outgoingAccountId)!!.currentBalance)
         val outgoingHistory = repository.getTransactionsForAccountDirect(outgoingAccountId)
-        assertEquals(2, outgoingHistory.size)
+        assertEquals(2, outgoingHistory.count { it.trackingNumber == "VOID-PAYABLE-50" })
+        assertTrue(outgoingHistory.any { it.type == "مانده_افتتاحیه_حساب" })
         assertEquals(1, outgoingHistory.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, outgoingHistory.count { it.type == "برگشت_پرداخت_چک" })
 
         repository.voidCheque(outgoingChequeId, "تکرار درخواست")
         assertEquals(1_000L, repository.getAccountByIdDirect(outgoingAccountId)!!.currentBalance)
-        assertEquals(2, repository.getTransactionsForAccountDirect(outgoingAccountId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(outgoingAccountId).count { it.trackingNumber == "VOID-PAYABLE-50" })
     }
 
 
@@ -7021,12 +7031,12 @@ class V8IntegrationTest {
         }
         assertEquals(originalClearingTransaction.id, retainedClearingTransaction.id)
         assertEquals(bankId, retainedClearingTransaction.bankAccountId)
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         // Repeating the refund is idempotent: no second bank reversal or ledger event.
         repository.refundCheque(cheque.id, "تکرار استرداد")
         assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         // Editing the invoice after refund must not reverse the already-reversed
         // cheque a second time or erase either the original settlement or reversal history.
@@ -7046,7 +7056,7 @@ class V8IntegrationTest {
             .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
         assertEquals(1, historyAfterEdit.count { it.type == "دریافت_از_مشتری" })
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_وصول_چک" })
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         // A sale invoice is never cancelled through the ordinary cancellation path,
         // even after its cleared cheque has been refunded.
@@ -7065,7 +7075,7 @@ class V8IntegrationTest {
             .getTransactionsForInvoiceDirect("SALE-REFUND-CLEARED-CHEQUE-51")
         assertEquals(1, historyAfterCancelAttempt.count { it.type == "دریافت_از_مشتری" })
         assertEquals(1, historyAfterCancelAttempt.count { it.type == "برگشت_وصول_چک" })
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
     }
 
 
@@ -7117,7 +7127,7 @@ class V8IntegrationTest {
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
         assertEquals(1, historyAfterBounce.size)
         assertEquals("برگشت_پرداخت_چک", historyAfterBounce.single().type)
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         val bouncedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
         repository.saveInvoiceWithItems(
@@ -7136,7 +7146,7 @@ class V8IntegrationTest {
         val historyAfterEdit = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_پرداخت_چک" })
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         repository.cancelInvoice(editedInvoice)
         assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
@@ -7146,7 +7156,7 @@ class V8IntegrationTest {
         val historyAfterCancel = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
         assertEquals(1, historyAfterCancel.count { it.type == "برگشت_پرداخت_چک" })
-        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
     }
 
 
@@ -8588,9 +8598,10 @@ class V8IntegrationTest {
         assertEquals(550L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_250L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
         val customerTransactions = repository.getTransactionsForCustomer(customerId).first()
-        assertEquals(1, customerTransactions.size)
-        assertEquals("مشتری دریافت مستقیم", customerTransactions.single().customerName)
-        assertEquals(250L, customerTransactions.single().amount)
+        val receiptTransaction = customerTransactions.single { it.type == "دریافت_از_مشتری" }
+        assertEquals("مشتری دریافت مستقیم", receiptTransaction.customerName)
+        assertEquals(250L, receiptTransaction.amount)
+        assertEquals(1, customerTransactions.count { it.type == "مانده_افتتاحیه_طرف_حساب" })
     }
 
     @Test
@@ -9769,7 +9780,7 @@ class V8IntegrationTest {
     @Test
     fun test_generic_account_deposits_and_withdrawals_do_not_change_profit_by_default() = runBlocking {
         val accountId = repository.saveAccount(
-            BankAccount(title = "حساب آزمون ماهیت واریز و برداشت", type = "بانک", currentBalance = 100_000L)
+            BankAccount(title = "حساب آزمون ماهیت واریز و برداشت", type = "بانک", currentBalance = 0L)
         )
 
         repository.recordAccountDeposit(
@@ -9789,8 +9800,90 @@ class V8IntegrationTest {
         assertEquals(2, transactions.size)
         assertTrue(transactions.any { it.type == "واریز_غیرعملیاتی" })
         assertTrue(transactions.any { it.type == "برداشت_غیرعملیاتی" })
-        assertEquals(115_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals(15_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
 
+        val metrics = calculateDashboardFinancialMetrics(
+            invoices = db.invoiceDao().getAllInvoicesDirect(),
+            invoiceItems = db.invoiceDao().getAllInvoiceItemsDirect(),
+            products = db.productDao().getAllProductsDirect(),
+            transactions = transactions,
+            accounts = db.accountAndSettingsDao().getAllAccountsDirect(),
+            customers = db.customerDao().getAllCustomersDirect(),
+            cheques = db.chequeDao().getAllChequesDirect()
+        )
+        assertEquals(0L, metrics.totalExpenses)
+        assertEquals(0L, metrics.totalOtherIncome)
+        assertEquals(0L, metrics.netProfit)
+    }
+
+
+    @Test
+    fun test_opening_balances_create_nonposting_history_without_double_adjusting_snapshots() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری مانده افتتاحیه", type = "مشتری", currentBalance = 350_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده مانده افتتاحیه", type = "تأمین‌کننده", currentBalance = -200_000L)
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب مثبت افتتاحیه", type = "بانک", currentBalance = 1_000_000L)
+        )
+        val cashId = repository.saveAccount(
+            BankAccount(title = "صندوق منفی افتتاحیه", type = "صندوق", currentBalance = -50_000L)
+        )
+
+        assertEquals(350_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(-200_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-50_000L, repository.getAccountByIdDirect(cashId)!!.currentBalance)
+
+        val customerOpening = repository.getTransactionsForCustomer(customerId).first()
+            .single { it.type == "مانده_افتتاحیه_طرف_حساب" }
+        val supplierOpening = repository.getTransactionsForCustomer(supplierId).first()
+            .single { it.type == "مانده_افتتاحیه_طرف_حساب" }
+        assertEquals(350_000L, customerOpening.amount)
+        assertTrue(customerOpening.description.contains("بدهکار به ما"))
+        assertEquals(200_000L, supplierOpening.amount)
+        assertTrue(supplierOpening.description.contains("بستانکار از ما"))
+
+        val bankOpening = repository.getTransactionsForAccountDirect(bankId)
+            .single { it.type == "مانده_افتتاحیه_حساب" }
+        val cashOpening = repository.getTransactionsForAccountDirect(cashId)
+            .single { it.type == "مانده_افتتاحیه_حساب" }
+        assertEquals(1_000_000L, bankOpening.amount)
+        assertTrue(bankOpening.description.contains("مثبت"))
+        assertEquals(50_000L, cashOpening.amount)
+        assertTrue(cashOpening.description.contains("منفی"))
+
+        val staleCustomer = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val staleAccount = repository.getAccountByIdDirect(bankId)!!
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 25_000L,
+                customerId = customerId,
+                bankAccountId = bankId,
+                paymentMethod = PaymentMethod.CASH,
+                description = "دریافت پس از مانده افتتاحیه"
+            )
+        )
+        repository.saveCustomer(staleCustomer.copy(name = "مشتری پس از ویرایش"))
+        repository.saveAccount(staleAccount.copy(title = "حساب پس از ویرایش"))
+
+        assertEquals(325_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1_025_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            1,
+            repository.getTransactionsForCustomer(customerId).first()
+                .count { it.type == "مانده_افتتاحیه_طرف_حساب" }
+        )
+        assertEquals(
+            1,
+            repository.getTransactionsForAccountDirect(bankId)
+                .count { it.type == "مانده_افتتاحیه_حساب" }
+        )
+
+        val transactions = db.transactionDao().getAllTransactionsDirect()
         val metrics = calculateDashboardFinancialMetrics(
             invoices = db.invoiceDao().getAllInvoicesDirect(),
             invoiceItems = db.invoiceDao().getAllInvoiceItemsDirect(),
