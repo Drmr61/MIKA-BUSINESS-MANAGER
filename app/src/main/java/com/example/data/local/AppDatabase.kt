@@ -547,7 +547,8 @@ abstract class AppDatabase : RoomDatabase() {
                         `sourceInvoiceId` INTEGER NOT NULL,
                         `sourceInvoiceItemId` INTEGER NOT NULL,
                         `createdAt` INTEGER NOT NULL,
-                        `originalQuantity` TEXT NOT NULL,
+`originalQuantity` TEXT NOT NULL,
+                        `returnedQuantity` TEXT NOT NULL DEFAULT '0',
                         `openQuantity` TEXT NOT NULL,
                         `provisionalUnitCost` INTEGER NOT NULL
                     )
