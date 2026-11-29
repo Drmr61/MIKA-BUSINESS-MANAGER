@@ -898,9 +898,11 @@ object BackupHelper {
                 val original: java.math.BigDecimal, val open: java.math.BigDecimal
             )
             val layerFacts = mutableMapOf<Long, LayerFact>()
+            val layerIdBySourceItem = mutableMapOf<Long, Long>()
             (currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()).forEach {
                 layerFacts[it.id] = LayerFact(it.id, it.productId, it.sourceInvoiceId, it.sourceInvoiceItemId,
                     decimal(it.originalQuantity, "originalQuantity"), decimal(it.openQuantity, "openQuantity"))
+                layerIdBySourceItem[it.sourceInvoiceItemId] = it.id
             }
             root.optJSONArray("negative_stock_shortage_layers")?.let { array ->
                 for (i in 0 until array.length()) {
@@ -911,9 +913,15 @@ object BackupHelper {
                     val itemId = obj.optLong("sourceInvoiceItemId", 0L)
                     val original = decimal(obj.optString("originalQuantity"), "originalQuantity")
                     val open = decimal(obj.optString("openQuantity"), "openQuantity")
-                    require(id > 0L && productId > 0L && original.signum() > 0 && open <= original) {
+                    require(id > 0L && productId > 0L && original.signum() > 0 && open <= original &&
+                        obj.optLong("provisionalUnitCost", -1L) >= 0L) {
                         "بازیابی متوقف شد: اطلاعات لایه کسری ناقص یا ناسازگار است."
                     }
+                    val priorLayerId = layerIdBySourceItem[itemId]
+                    require(priorLayerId == null || priorLayerId == id) {
+                        "بازیابی متوقف شد: برای یک ردیف فروش بیش از یک لایه کسری ثبت شده است."
+                    }
+                    layerIdBySourceItem[itemId] = id
                     require(invoiceFacts[invoiceId] == ("فروش" to "قطعی")) {
                         "بازیابی متوقف شد: لایه کسری به فاکتور فروش قطعی متصل نیست."
                     }
