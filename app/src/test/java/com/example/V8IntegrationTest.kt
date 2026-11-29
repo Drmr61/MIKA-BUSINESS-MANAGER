@@ -4780,6 +4780,109 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_partial_sales_return_consumes_open_shortage_then_reverses_latest_covered_cost() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت ترکیبی", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-MIXED-RETURN-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 20_000L,
+                subtotal = 500L,
+                finalTotal = 500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت ترکیبی",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L
+                )
+            )
+        )
+        val saleItem = repository.getInvoiceWithItemsDirect(saleId)!!.items.single()
+        val layer = db.negativeStockCostDao().getShortageLayerForSourceItem(saleItem.id)!!
+
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-MIXED-RETURN-PURCHASE",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 21_000L,
+                subtotal = 160L,
+                finalTotal = 160L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت ترکیبی",
+                    quantity = 2.0,
+                    unitPrice = 80L,
+                    totalPrice = 160L
+                )
+            )
+        )
+        val purchaseItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+        val allocation = db.negativeStockCostDao().getEntriesForPurchaseItem(purchaseItem.id).single()
+        assertEquals("2", allocation.allocatedQuantity)
+        assertEquals("3", db.negativeStockCostDao().getShortageLayerById(layer.id)!!.openQuantity)
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-MIXED-RETURN",
+                type = "برگشت_فروش",
+                sourceInvoiceId = saleId,
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 22_000L,
+                subtotal = 400L,
+                finalTotal = 400L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت ترکیبی",
+                    quantity = 4.0,
+                    unitPrice = 100L,
+                    totalPrice = 400L,
+                    sourceInvoiceItemId = saleItem.id
+                )
+            )
+        )
+        val returnItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+        val reversal = db.negativeStockCostDao()
+            .getEntriesForSourceSaleItem(saleItem.id).single { it.entryType == "REVERSAL" }
+        assertEquals("1", reversal.allocatedQuantity)
+        assertEquals(-20L, reversal.adjustmentAmount)
+        val updatedLayer = db.negativeStockCostDao().getShortageLayerById(layer.id)!!
+        assertEquals("4", updatedLayer.returnedQuantity)
+        assertEquals("0", updatedLayer.openQuantity)
+
+        val product = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(1.0, product.currentStock, 0.0001)
+        // Three returned units still had provisional cost 60; one came from the
+        // later purchase at actual cost 80. Their weighted return cost is 65.
+        assertEquals(65L, product.purchasePrice)
+        assertEquals(
+            20L,
+            calculateGrossProfit(
+                listOf(
+                    repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
+                    repository.getInvoiceWithItemsDirect(returnId)!!.invoice
+                ),
+                listOf(saleItem, returnItem),
+                listOf(product),
+                db.negativeStockCostDao().getAllCostAllocationsDirect()
+            )
+        )
+    }
+
+    @Test
     fun test_sales_return_before_later_purchase_reduces_shortage_without_reopening_it() : Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای برگشتی پیش از خرید", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
