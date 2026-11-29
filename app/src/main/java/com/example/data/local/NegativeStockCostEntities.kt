@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
     tableName = "negative_stock_shortage_layers",
     indices = [
         Index(value = ["productId", "createdAt", "sourceInvoiceId", "sourceInvoiceItemId"]),
+        Index(value = ["sourceInvoiceId"]),
         Index(value = ["sourceInvoiceItemId"], unique = true)
     ]
 )
@@ -56,7 +57,10 @@ data class NegativeStockShortageLayerEntity(
         Index(value = ["idempotencyKey"], unique = true),
         Index(value = ["shortageLayerId", "id"]),
         Index(value = ["purchaseInvoiceItemId"]),
+        Index(value = ["sourceInvoiceId"]),
+        Index(value = ["purchaseInvoiceId"]),
         Index(value = ["sourceInvoiceItemId"]),
+        Index(value = ["sourceReturnInvoiceId"]),
         Index(value = ["sourceReturnInvoiceItemId"])
     ]
 )
