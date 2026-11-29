@@ -29,6 +29,7 @@ data class NegativeStockShortageLayerEntity(
     val sourceInvoiceItemId: Long,
     val createdAt: Long,
     val originalQuantity: String,
+    val returnedQuantity: String = "0",
     val openQuantity: String,
     val provisionalUnitCost: Long
 )
@@ -113,13 +114,17 @@ interface NegativeStockCostDao {
 
     @Query("""
         UPDATE negative_stock_shortage_layers
-        SET openQuantity = :newOpenQuantity
-        WHERE id = :id AND openQuantity = :expectedOpenQuantity
+        SET openQuantity = :newOpenQuantity, returnedQuantity = :newReturnedQuantity
+        WHERE id = :id
+          AND openQuantity = :expectedOpenQuantity
+          AND returnedQuantity = :expectedReturnedQuantity
     """)
-    suspend fun updateOpenQuantityIfUnchanged(
+    suspend fun updateReturnAndOpenQuantitiesIfUnchanged(
         id: Long,
         expectedOpenQuantity: String,
-        newOpenQuantity: String
+        newOpenQuantity: String,
+        expectedReturnedQuantity: String,
+        newReturnedQuantity: String
     ): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
