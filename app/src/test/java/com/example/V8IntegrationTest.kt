@@ -46,6 +46,46 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_stock_movement_duplicate_id_cannot_replace_existing_history(): Unit = runBlocking {
+        val productId = repository.saveProduct(Product(name = "کالای آزمون تاریخچه تغییرناپذیر"))
+        val originalId = db.stockDao().insertMovement(
+            StockMovement(
+                productId = productId,
+                productName = "کالای آزمون تاریخچه تغییرناپذیر",
+                type = "ورود_دستی",
+                quantity = 1.0,
+                previousStock = 0.0,
+                newStock = 1.0,
+                unitPrice = 100L,
+                reason = "رویداد اصلی"
+            )
+        )
+
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            runBlocking {
+                db.stockDao().insertMovement(
+                    StockMovement(
+                        id = originalId,
+                        productId = productId,
+                        productName = "کالای آزمون تاریخچه تغییرناپذیر",
+                        type = "اصلاح_موجودی",
+                        quantity = 99.0,
+                        previousStock = 1.0,
+                        newStock = 100.0,
+                        unitPrice = 999L,
+                        reason = "نباید جایگزین شود"
+                    )
+                )
+            }
+        }
+
+        val persisted = db.stockDao().getAllMovementsDirect().single { it.id == originalId }
+        assertEquals("رویداد اصلی", persisted.reason)
+        assertEquals(1.0, persisted.quantity, 0.001)
+        assertEquals(100L, persisted.unitPrice)
+    }
+
+    @Test
     fun test_new_product_rejects_negative_opening_stock_without_partial_writes(): Unit = runBlocking {
         val productName = "کالای با موجودی افتتاحیه منفی"
 
