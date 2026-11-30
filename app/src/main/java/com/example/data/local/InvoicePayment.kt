@@ -11,6 +11,8 @@ object PaymentMethod {
     const val TRANSFER = "حواله_بانکی"
     const val CHEQUE = "چک"
     const val RECEIVED_CHEQUE = "چک_دریافتی"
+    // Used only for non-cash accounting events such as inventory write-offs; not an invoice payment option.
+    const val NON_CASH = "غیرنقدی"
 }
 
 @Entity(
