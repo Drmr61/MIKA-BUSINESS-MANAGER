@@ -255,4 +255,22 @@ class NegativeStockFifoAllocatorTest {
     }
 
 
+
+    @Test
+    fun one_purchase_receipt_keeps_rounding_carries_independent_per_shortage_layer() {
+        val result = NegativeStockFifoAllocator.allocate(
+            productId = 7L,
+            layers = listOf(
+                layer(1L, 10L, 10L, "0.5", provisionalCost = 100L),
+                layer(2L, 20L, 20L, "0.5", provisionalCost = 100L)
+            ),
+            receipt = receipt("1", 101L, at = 100L)
+        )
+
+        assertEquals(listOf(1L, 2L), result.allocations.map { it.shortageLayerId })
+        assertEquals(listOf(1L, 1L), result.allocations.map { it.adjustmentAmount })
+        assertEquals("0", result.unallocatedReceiptQuantity.toPlainString())
+    }
+
+
 }
