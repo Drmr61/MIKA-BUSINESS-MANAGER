@@ -38,6 +38,7 @@ import com.example.util.PersianDateHelper
 fun DashboardScreen(viewModel: BusinessViewModel) {
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
+    val customDateRange by viewModel.customDateRange.collectAsStateWithLifecycle()
     val recentInvoices by viewModel.recentInvoices.collectAsStateWithLifecycle()
     val lowStockProducts by viewModel.lowStockProducts.collectAsStateWithLifecycle()
     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
@@ -204,6 +205,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                         } else null
                     )
                 }
+            }
+            if (dateFilter == DateFilter.CUSTOM) {
+                Text(
+                    text = "بازه فعال: ${PersianDateHelper.toPersianDigits(customDateRange.startDate)} تا ${PersianDateHelper.toPersianDigits(customDateRange.endDate)}؛ برای تغییر تاریخ‌ها به بخش گزارش‌ها بروید.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
