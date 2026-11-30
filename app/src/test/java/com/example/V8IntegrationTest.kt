@@ -46,6 +46,22 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_new_product_rejects_negative_opening_stock_without_partial_writes(): Unit = runBlocking {
+        val productName = "کالای با موجودی افتتاحیه منفی"
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(
+                    Product(name = productName, purchasePrice = 100L, currentStock = -2.0)
+                )
+            }
+        }
+
+        assertFalse(db.productDao().getAllProductsDirect().any { it.name == productName })
+        assertTrue(db.stockDao().getAllMovementsDirect().isEmpty())
+    }
+
+    @Test
     fun test_product_edit_cannot_overwrite_stock_and_initial_stock_creates_movement(): Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای محافظت موجودی", currentStock = 5.5)
