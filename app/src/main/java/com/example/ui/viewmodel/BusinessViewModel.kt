@@ -335,11 +335,13 @@ private fun calculateInventoryValuationExact(
     // An open costing layer without a corresponding negative physical balance is
     // also a reconciliation exception (for example, damaged or legacy stock history).
     layersByProduct.forEach { (productId, layers) ->
-        val hasOpenQuantity = layers.any { layer ->
-            runCatching { java.math.BigDecimal(layer.openQuantity).signum() > 0 }.getOrDefault(false)
+        val hasNonZeroOrInvalidQuantity = layers.any { layer ->
+            runCatching { java.math.BigDecimal(layer.openQuantity).signum() != 0 }.getOrDefault(true)
         }
         val product = productsById[productId]
-        if (hasOpenQuantity && (product == null || !product.currentStock.isFinite() || product.currentStock >= 0.0)) {
+        if (hasNonZeroOrInvalidQuantity &&
+            (product == null || !product.currentStock.isFinite() || product.currentStock >= 0.0)
+        ) {
             unreconciledProductIds.add(productId)
         }
     }
