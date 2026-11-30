@@ -44,10 +44,10 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE remainingBalance > 0 AND status = 'قطعی' ORDER BY timestamp DESC")
     fun getUnpaidInvoices(): Flow<List<Invoice>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoice(invoice: Invoice): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoices(invoices: List<Invoice>)
 
     @Update
@@ -69,7 +69,7 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
     suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoiceItems(items: List<InvoiceItem>)
 
     // Strict insertion for repository-controlled invoice edits. Existing identities
@@ -99,13 +99,13 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId LIMIT 1")
     suspend fun getPaymentByChequeIdDirect(chequeId: Long): InvoicePayment?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoicePayment(payment: InvoicePayment): Long
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoicePaymentStrict(payment: InvoicePayment): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoicePayments(payments: List<InvoicePayment>): List<Long>
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
@@ -230,10 +230,10 @@ interface AccountAndSettingsDao {
     @Query("SELECT * FROM bank_accounts WHERE id = :id")
     suspend fun getAccountByIdDirect(id: Long): BankAccount?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccount(account: BankAccount): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccounts(accounts: List<BankAccount>)
 
     @Update
