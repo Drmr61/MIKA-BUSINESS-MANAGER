@@ -376,6 +376,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     modifier = Modifier.weight(1f)
                 )
             }
+            if (metrics.unreconciledShortageProductCount > 0) {
+                Text(
+                    text = "${CurrencyFormatter.formatInput(metrics.unreconciledShortageProductCount.toString())} کالا با لایه‌های کسری FIFO تطبیق کامل ندارند؛ ارزش این موارد بر اساس بهای خرید فعلی برآورد شده است.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RoseExpense
+                )
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
