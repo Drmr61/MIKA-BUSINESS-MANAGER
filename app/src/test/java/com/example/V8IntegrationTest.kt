@@ -225,6 +225,30 @@ class V8IntegrationTest {
             movement.previousStock + movement.quantity,
             0.000000001
         )
+
+        val returnInvoiceWithItems = repository.getInvoiceWithItemsDirect(returnId)!!
+        repository.saveInvoiceWithItems(
+            returnInvoiceWithItems.invoice.copy(subtotal = 30L, finalTotal = 30L, remainingBalance = 30L),
+            returnInvoiceWithItems.items.map { it.copy(quantity = 0.3, totalPrice = 30L) }
+        )
+        val correctedMovement = db.stockDao().getAllMovementsDirect()
+            .filter { it.referenceInvoiceNumber == "RETURN-ROUNDING-PURCHASE-RETURN" }
+            .maxBy { it.id }
+        val correctionMovement = db.stockDao().getAllMovementsDirect()
+            .filter {
+                it.referenceInvoiceNumber == "RETURN-ROUNDING-PURCHASE-RETURN" &&
+                    it.type == "اصلاح_فاکتور"
+            }
+            .maxBy { it.id }
+        assertEquals(0.3, correctionMovement.quantity, 0.000000001)
+        assertEquals(0.0, correctedMovement.newStock, 0.000000001)
+        assertEquals(-0.3, correctedMovement.quantity, 0.000000001)
+        assertEquals(
+            correctedMovement.newStock,
+            correctedMovement.previousStock + correctedMovement.quantity,
+            0.000000001
+        )
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000000001)
     }
 
     @Test
