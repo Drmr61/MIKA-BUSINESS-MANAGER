@@ -171,30 +171,28 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold
                         )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
-                                value = customStartDate,
-                                onValueChange = {
-                                    customStartDate = PersianDateHelper.formatDateInput(it)
-                                    customRangeError = null
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("از تاریخ") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                            OutlinedTextField(
-                                value = customEndDate,
-                                onValueChange = {
-                                    customEndDate = PersianDateHelper.formatDateInput(it)
-                                    customRangeError = null
-                                },
-                                modifier = Modifier.weight(1f),
-                                label = { Text("تا تاریخ") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                            )
-                        }
+                        OutlinedTextField(
+                            value = customStartDate,
+                            onValueChange = {
+                                customStartDate = PersianDateHelper.formatDateInput(it)
+                                customRangeError = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("از تاریخ (شمسی)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
+                        OutlinedTextField(
+                            value = customEndDate,
+                            onValueChange = {
+                                customEndDate = PersianDateHelper.formatDateInput(it)
+                                customRangeError = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("تا تاریخ (شمسی)") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                        )
                         Button(
                             onClick = {
                                 val result = viewModel.setCustomDateRange(customStartDate, customEndDate)
