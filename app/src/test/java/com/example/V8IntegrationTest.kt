@@ -46,6 +46,32 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_manual_stock_rounding_keeps_movement_consistent_with_zero_stock() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون تلرانس موجودی", purchasePrice = 100L, currentStock = 0.3)
+        )
+
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = -0.300000005,
+            type = "خروج_دستی",
+            reason = "بستن اختلاف اعشاری کوچک"
+        )
+
+        val product = db.productDao().getProductByIdDirect(productId)!!
+        val movement = db.stockDao().getMovementsForProductDirect(productId).last()
+        assertEquals(0.0, product.currentStock, 0.000000001)
+        assertEquals(0.0, movement.newStock, 0.000000001)
+        assertEquals(-0.3, movement.quantity, 0.0000001)
+        assertEquals(
+            movement.newStock,
+            movement.previousStock + movement.quantity,
+            0.000000001
+        )
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+    }
+
+    @Test
     fun test_empty_product_cost_remains_editable_before_first_stock_movement() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای خالی برای اصلاح بهای خرید", purchasePrice = 100L)
