@@ -6376,6 +6376,25 @@ class V8IntegrationTest {
         assertEquals(listOf("1", "1"), openLayers.map { it.openQuantity })
         assertEquals(listOf(60L, 80L), openLayers.map { it.provisionalUnitCost })
 
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = productId,
+                    quantityDelta = 1.0,
+                    type = "ورود_دستی",
+                    reason = "تست جلوگیری از شکستن لایه FIFO"
+                )
+            }
+        }
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals(
+            listOf("1", "1"),
+            db.negativeStockCostDao().getAllShortageLayersDirect()
+                .filter { it.openQuantity.toBigDecimal().signum() > 0 }
+                .sortedBy { it.createdAt }
+                .map { it.openQuantity }
+        )
+
         val valuation = calculateInventoryValuation(listOf(product), openLayers)
         assertEquals(140L, valuation.shortfallCost)
         assertEquals(1, valuation.negativeStockProductCount)
