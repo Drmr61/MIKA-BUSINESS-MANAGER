@@ -46,6 +46,46 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_inventory_write_off_posts_non_cash_expense_without_changing_bank_balance() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمایشی ضایعات",
+                purchasePrice = 100L,
+                currentStock = 5.0
+            )
+        )
+        val accountBalancesBefore = repository.getActiveAccountsDirect()
+            .associate { it.id to it.currentBalance }
+
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = -2.0,
+            type = "ضایعات",
+            reason = "کالای آسیب‌دیده"
+        )
+
+        val productAfter = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(3.0, productAfter.currentStock, 0.001)
+
+        val movements = db.stockDao().getMovementsForProductDirect(productId)
+        val writeOffMovement = movements.single { it.type == "ضایعات" }
+        assertEquals(-2.0, writeOffMovement.quantity, 0.001)
+        assertEquals(100L, writeOffMovement.unitPrice)
+
+        val expense = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "هزینه" && it.category == "ضایعات انبار" }
+        assertEquals(200L, expense.amount)
+        assertNull(expense.bankAccountId)
+        assertEquals("غیرنقدی", expense.paymentMethod)
+        assertTrue(expense.trackingNumber.startsWith("STOCK-MOVEMENT:"))
+        assertTrue(expense.description.contains("کالای آسیب‌دیده"))
+
+        val accountBalancesAfter = repository.getActiveAccountsDirect()
+            .associate { it.id to it.currentBalance }
+        assertEquals(accountBalancesBefore, accountBalancesAfter)
+    }
+
+    @Test
     fun test_restore_rejects_conflicting_content_for_existing_stock_movement_id(): Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای تعارض گردش پشتیبان", purchasePrice = 400L, currentStock = 2.0)
