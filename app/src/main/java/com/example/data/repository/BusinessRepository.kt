@@ -286,6 +286,11 @@ class BusinessRepository(private val database: AppDatabase) {
             "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
         }
         val isNew = product.id == 0L
+        if (isNew && !product.isService) {
+            require(product.currentStock >= 0.0) {
+                "موجودی اولیه کالا نمی‌تواند منفی باشد؛ موجودی منفی فقط از طریق فاکتور فروش ثبت می‌شود."
+            }
+        }
         val savedId = if (isNew) {
             val initialStock = if (product.isService) 0.0 else product.currentStock
             val normalizedProduct = product.copy(currentStock = initialStock)
