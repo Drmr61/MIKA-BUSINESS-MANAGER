@@ -1382,18 +1382,25 @@ class BusinessRepository(private val database: AppDatabase) {
      * The earliest active movement for each product stores that prior snapshot;
      * the latest movement must still match the Product table's live average.
      */
-    private suspend fun getPreviousAverageCostsForInvoice(invoice: Invoice): Map<Long, Long> {
+    private suspend fun getActiveStockMovementsForInvoice(invoice: Invoice): List<StockMovement> {
         val linkedMovements = stockDao.getAllMovementsDirect()
             .filter { it.referenceInvoiceNumber == invoice.invoiceNumber }
-        if (linkedMovements.isEmpty()) return emptyMap()
+        if (linkedMovements.isEmpty()) return emptyList()
         val lastCorrectionId = linkedMovements
             .filter { it.type == "اصلاح_فاکتور" }
             .maxOfOrNull { it.id } ?: 0L
-        val activeMovements = linkedMovements.filter {
+        return linkedMovements.filter {
             it.id > lastCorrectionId &&
                 it.type != "اصلاح_فاکتور" &&
                 it.type != "ابطال_فاکتور"
         }
+    }
+
+    private suspend fun getPreviousAverageCostsForInvoice(
+        invoice: Invoice,
+        activeMovements: List<StockMovement> = getActiveStockMovementsForInvoice(invoice)
+    ): Map<Long, Long> {
+        if (activeMovements.isEmpty()) return emptyMap()
         return activeMovements.groupBy { it.productId }.mapValues { (productId, movements) ->
             val first = movements.minBy { it.id }
             val last = movements.maxBy { it.id }
@@ -2199,7 +2206,8 @@ class BusinessRepository(private val database: AppDatabase) {
         // Reverse inventory history only if stock-affecting fields changed.
         if (!preserveInventoryEffects) {
             ensureNoLaterInventoryMovementsForInvoice(invoice, items)
-            val previousAverageCosts = getPreviousAverageCostsForInvoice(invoice)
+            val activeInventoryMovements = getActiveStockMovementsForInvoice(invoice)
+            val previousAverageCosts = getPreviousAverageCostsForInvoice(invoice, activeInventoryMovements)
             val goodsProductIds = items.mapNotNull { item ->
                 productDao.getProductByIdDirect(item.productId)
                     ?.takeIf { !it.isService }
@@ -2208,18 +2216,31 @@ class BusinessRepository(private val database: AppDatabase) {
             require(previousAverageCosts.keys.containsAll(goodsProductIds)) {
                 "تصویر بهای تمام‌شده یکی از کالاهای این فاکتور موجود نیست؛ اصلاح امن انجام نشد."
             }
+            // Reverse the movement quantity actually persisted, not the requested
+            // invoice quantity. This matters when an allowed floating-point tolerance
+            // normalized a purchase return to an exact zero stock balance.
+            val reverseDeltaByProduct = activeInventoryMovements
+                .groupBy { it.productId }
+                .mapValues { (_, movements) ->
+                    val recordedDelta = movements.fold(BigDecimal.ZERO) { total, movement ->
+                        total.add(BigDecimal.valueOf(movement.quantity))
+                    }
+                    val reverseDelta = recordedDelta.negate().toDouble()
+                    require(reverseDelta.isFinite()) {
+                        "مقدار گردش انبار برای اصلاح فاکتور از محدوده معتبر خارج است."
+                    }
+                    reverseDelta
+                }
+            val reversedProductIds = mutableSetOf<Long>()
 
             // 1. Reverse Inventory Changes
             for (item in items) {
             val product = productDao.getProductByIdDirect(item.productId)
             if (product != null && !product.isService) {
-                val reverseDelta = when {
-                    isSale -> item.quantity
-                    isPurchase -> -item.quantity
-                    isReturnSale -> -item.quantity
-                    isReturnPurchase -> item.quantity
-                    else -> 0.0
-                }
+                val reverseDelta = if (reversedProductIds.add(product.id)) {
+                    reverseDeltaByProduct[product.id]
+                        ?: throw IllegalStateException("گردش انبار متناظر با فاکتور برای کالا یافت نشد؛ اصلاح متوقف شد.")
+                } else 0.0
                 val newStock = product.currentStock + reverseDelta
                 require(newStock.isFinite()) { "موجودی جدید کالا هنگام اصلاح فاکتور از محدوده عددی معتبر خارج است." }
                 val inventoryUnitCost = item.purchaseUnitCost ?: product.purchasePrice
