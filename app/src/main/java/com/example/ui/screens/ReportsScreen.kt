@@ -1,6 +1,7 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ui.theme.EmeraldSuccess
@@ -22,50 +24,90 @@ import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.calculateSafeLongSum
 import com.example.ui.viewmodel.calculateSafeLongDifference
 import com.example.ui.viewmodel.calculateSafeProductValue
+import com.example.ui.viewmodel.calculateInvoiceGrossProfit
 import com.example.util.CurrencyFormatter
+import com.example.util.PersianDateHelper
 
 @Composable
 fun ReportsScreen(viewModel: BusinessViewModel) {
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
+    val customDateRange by viewModel.customDateRange.collectAsStateWithLifecycle()
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
     val invoiceItems by viewModel.invoiceItems.collectAsStateWithLifecycle()
+    val costAllocations by viewModel.negativeStockCostAllocations.collectAsStateWithLifecycle()
     val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
     val products by viewModel.products.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
+    var customStartDate by remember(customDateRange.startDate) {
+        mutableStateOf(PersianDateHelper.toPersianDigits(customDateRange.startDate))
+    }
+    var customEndDate by remember(customDateRange.endDate) {
+        mutableStateOf(PersianDateHelper.toPersianDigits(customDateRange.endDate))
+    }
+    var customRangeError by remember { mutableStateOf<String?>(null) }
+
+    val invoiceProfitRows = remember(
+        invoices, invoiceItems, products, costAllocations, dateFilter, customDateRange
+    ) {
+        val now = System.currentTimeMillis()
+        invoices.asSequence()
+            .filter {
+                it.status == "قطعی" &&
+                    it.type in listOf("فروش", "برگشت_فروش") &&
+                    dateFilter.includes(it.dateShamsi, it.timestamp, now, customDateRange)
+            }
+            .sortedByDescending { it.timestamp }
+            .map { invoice ->
+                invoice to calculateInvoiceGrossProfit(
+                    invoice = invoice,
+                    invoiceItems = invoiceItems,
+                    products = products,
+                    costAllocations = costAllocations
+                )
+            }
+            .toList()
+    }
+
+    val reportRangeTitle = if (dateFilter == DateFilter.CUSTOM) {
+        "${PersianDateHelper.toPersianDigits(customDateRange.startDate)} تا ${PersianDateHelper.toPersianDigits(customDateRange.endDate)}"
+    } else dateFilter.title
 
     val debtors = remember(customers) {
         customers.filter { it.currentBalance > 0 }.sortedByDescending { it.currentBalance }
     }
 
-    val expenseTransactions = remember(transactions, dateFilter) {
+    val expenseTransactions = remember(transactions, dateFilter, customDateRange) {
         val now = System.currentTimeMillis()
         transactions.filter { tx ->
-            tx.type == "هزینه" && dateFilter.includes(tx.timestamp, now)
+            tx.type == "هزینه" &&
+                dateFilter.includes(tx.dateShamsi, tx.timestamp, now, customDateRange)
         }
     }
     val negativeStockProducts = remember(products) {
         products.filter { !it.isService && it.currentStock < 0.0 }
             .sortedBy { it.currentStock }
     }
-    val legacyCostSnapshotCount = remember(invoices, invoiceItems, dateFilter) {
+    val legacyCostSnapshotCount = remember(invoices, invoiceItems, dateFilter, customDateRange) {
+        val now = System.currentTimeMillis()
         val reportInvoiceIds = invoices.asSequence()
             .filter {
                 it.status == "قطعی" &&
                     it.type in listOf("فروش", "برگشت_فروش") &&
-                    dateFilter.includes(it.timestamp, System.currentTimeMillis())
+                    dateFilter.includes(it.dateShamsi, it.timestamp, now, customDateRange)
             }
             .map { it.id }
             .toSet()
         invoiceItems.count { it.invoiceId in reportInvoiceIds && it.purchaseUnitCost == null }
     }
-    val negativeStockSaleMovementCount = remember(stockMovements, dateFilter) {
+    val negativeStockSaleMovementCount = remember(stockMovements, dateFilter, customDateRange) {
         val now = System.currentTimeMillis()
         stockMovements.count {
-            it.type == "خروج_فروش" && it.newStock < 0.0 && dateFilter.includes(it.timestamp, now)
+            it.type == "خروج_فروش" && it.newStock < 0.0 &&
+                dateFilter.includes(it.dateShamsi, it.timestamp, now, customDateRange)
         }
     }
 
@@ -102,9 +144,72 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 items(DateFilter.values()) { filter ->
                     FilterChip(
                         selected = dateFilter == filter,
-                        onClick = { viewModel.setDateFilter(filter) },
+                        onClick = {
+                            customRangeError = null
+                            viewModel.setDateFilter(filter)
+                        },
                         label = { Text(filter.title) }
                     )
+                }
+            }
+            if (dateFilter == DateFilter.CUSTOM) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "بازه دلخواه شمسی",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = customStartDate,
+                                onValueChange = {
+                                    customStartDate = PersianDateHelper.formatDateInput(it)
+                                    customRangeError = null
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = { Text("از تاریخ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            OutlinedTextField(
+                                value = customEndDate,
+                                onValueChange = {
+                                    customEndDate = PersianDateHelper.formatDateInput(it)
+                                    customRangeError = null
+                                },
+                                modifier = Modifier.weight(1f),
+                                label = { Text("تا تاریخ") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val result = viewModel.setCustomDateRange(customStartDate, customEndDate)
+                                customRangeError = if (result.first) null else result.second
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("اعمال بازه گزارش")
+                        }
+                        Text(
+                            "برای سود یک روز، تاریخ شروع و پایان را یکسان وارد کنید؛ برای یک ماه یا سال مشخص، ابتدا و انتهای همان دوره را وارد کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        customRangeError?.let {
+                            Text(it, color = RoseExpense, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                 }
             }
         }
@@ -123,7 +228,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "صورت سود و زیان بر اساس بهای خرید کالا (${dateFilter.title})",
+                            text = "صورت سود و زیان بر اساس بهای خرید کالا ($reportRangeTitle)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -173,6 +278,86 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         isBold = true,
                         color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
                     )
+                }
+            }
+        }
+
+        // Profit contribution from each finalized sales invoice and sales return.
+        if (invoiceProfitRows.isNotEmpty()) {
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Text(
+                            "سود ناخالص هر فاکتور در بازه انتخابی",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            "سود هر فاکتور از مبلغ فروش بدون مالیات، پس از کسر بهای تمام‌شده و تعدیلات FIFO محاسبه می‌شود. برگشت از فروش به‌صورت اثر منفی سود نمایش داده می‌شود. هزینه‌های عمومی فقط در سود خالص دوره محاسبه می‌شوند و به فاکتور خاصی تخصیص نمی‌یابند.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            "تعداد اسناد فروش و برگشت: ${invoiceProfitRows.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        invoiceProfitRows.take(100).forEachIndexed { index, (invoice, profit) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "فاکتور ${invoice.invoiceNumber}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        "${if (invoice.type == "برگشت_فروش") "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(invoice.dateShamsi)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    CurrencyFormatter.formatAmount(profit.value, currency),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = when {
+                                        profit.overflowed -> RoseExpense
+                                        profit.value >= 0L -> EmeraldSuccess
+                                        else -> RoseExpense
+                                    }
+                                )
+                            }
+                            if (index < minOf(invoiceProfitRows.size, 100) - 1) {
+                                Divider(color = MaterialTheme.colorScheme.outlineVariant)
+                            }
+                        }
+                        if (invoiceProfitRows.size > 100) {
+                            Text(
+                                "برای خوانایی، ۱۰۰ سند آخر نمایش داده شده‌اند.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (invoiceProfitRows.any { it.second.overflowed }) {
+                            Text(
+                                "هشدار: سود حداقل یک فاکتور از محدوده عددی قابل نمایش خارج شده است.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = RoseExpense
+                            )
+                        }
+                    }
                 }
             }
         }
