@@ -6290,6 +6290,103 @@ class V8IntegrationTest {
         assertEquals(transferTransactionCount, db.transactionDao().getAllTransactionsDirect().size)
     }
 
+
+    @Test
+    fun test_open_negative_stock_layers_reconcile_to_physical_quantity_and_distinct_provisional_costs() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون تطبیق لایه‌های کسری",
+                purchasePrice = 60L,
+                salePrice = 100L,
+                currentStock = 0.0
+            )
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SHORTFALL-LAYER-SALE-ONE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 10_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تطبیق لایه‌های کسری",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SHORTFALL-LAYER-PURCHASE-PARTIAL",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 20_000L,
+                subtotal = 80L,
+                finalTotal = 80L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تطبیق لایه‌های کسری",
+                    quantity = 1.0,
+                    unitPrice = 80L,
+                    totalPrice = 80L
+                )
+            )
+        )
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SHORTFALL-LAYER-SALE-TWO",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 30_000L,
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تطبیق لایه‌های کسری",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+
+        val product = db.productDao().getProductByIdDirect(productId)!!
+        val openLayers = db.negativeStockCostDao().getAllShortageLayersDirect()
+            .filter { it.openQuantity.toBigDecimal().signum() > 0 }
+            .sortedBy { it.createdAt }
+
+        assertEquals(-2.0, product.currentStock, 0.0001)
+        assertEquals(80L, product.purchasePrice)
+        assertEquals(2, openLayers.size)
+        assertEquals(listOf("1", "1"), openLayers.map { it.openQuantity })
+        assertEquals(listOf(60L, 80L), openLayers.map { it.provisionalUnitCost })
+
+        val valuation = calculateInventoryValuation(listOf(product), openLayers)
+        assertEquals(140L, valuation.shortfallCost)
+        assertEquals(1, valuation.negativeStockProductCount)
+        assertEquals(0, valuation.unreconciledShortageProductCount)
+
+        // The old product-average-only calculation would value both units at 80.
+        val legacyFallback = calculateInventoryValuation(listOf(product))
+        assertEquals(160L, legacyFallback.shortfallCost)
+        assertEquals(1, legacyFallback.unreconciledShortageProductCount)
+    }
+
     @Test
     fun test_purchase_after_negative_stock_resets_live_average_without_rewriting_past_sale_cost() = runBlocking {
         val productId = repository.saveProduct(
