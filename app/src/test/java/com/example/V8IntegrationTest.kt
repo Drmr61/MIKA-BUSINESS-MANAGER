@@ -381,6 +381,29 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_manual_stock_adjustment_rejects_quantity_that_normalizes_to_zero() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون تغییر صفر", purchasePrice = 100L, currentStock = 0.0)
+        )
+        val before = db.productDao().getProductByIdDirect(productId)!!
+        val movementsBefore = db.stockDao().getMovementsForProductDirect(productId)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = productId,
+                    quantityDelta = -0.000000005,
+                    type = "خروج_دستی",
+                    reason = "مقدار کوچک‌تر از تلرانس"
+                )
+            }
+        }
+
+        assertEquals(before, db.productDao().getProductByIdDirect(productId))
+        assertEquals(movementsBefore, db.stockDao().getMovementsForProductDirect(productId))
+    }
+
+    @Test
     fun test_manual_stock_rounding_keeps_movement_consistent_with_zero_stock() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون تلرانس موجودی", purchasePrice = 100L, currentStock = 0.3)
