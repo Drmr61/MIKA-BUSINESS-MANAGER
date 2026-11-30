@@ -16,7 +16,7 @@ data class StockMovement(
     val id: Long = 0,
     val productId: Long,
     val productName: String,
-    val type: String, // ورود_خرید, خروج_فروش, برگشت_خرید, برگشت_فروش, ورود_دستی, خروج_دستی, ضایعات, اصلاح_موجودی
+    val type: String, // ورود_خرید, خروج_فروش, برگشت_خرید, برگشت_فروش, ورود_دستی, خروج_دستی, ضایعات, اصلاح_موجودی, اصلاح_بهای_افتتاحیه
     val quantity: Double, // مقدار تغییر یافته (مثبت برای ورود، منفی برای خروج)
     val previousStock: Double,
     val newStock: Double,
