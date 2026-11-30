@@ -1325,6 +1325,31 @@ class BusinessRepository(private val database: AppDatabase) {
         if (storedLayers.isEmpty()) return
 
         val layers = storedLayers.map { layer ->
+            val priorEntries = dao.getEntriesForSourceSaleItem(layer.sourceInvoiceItemId)
+            require(priorEntries.all { it.shortageLayerId == layer.id }) {
+                "دفتر تعدیلات یک ردیف فروش به بیش از یک لایه کسری متصل است؛ تخصیص جدید متوقف شد."
+            }
+            val priorAllocations = priorEntries.filter { it.entryType == "ALLOCATION" }
+            val priorReversals = priorEntries.filter { it.entryType == "REVERSAL" }
+            var priorExactAdjustment = BigDecimal.ZERO
+            priorAllocations.forEach { priorAllocation ->
+                val reversedQuantity = priorReversals.asSequence()
+                    .filter { it.reversesAllocationId == priorAllocation.id }
+                    .fold(BigDecimal.ZERO) { total, reversal ->
+                        total.add(reversal.allocatedQuantity.toBigDecimal())
+                    }
+                val outstandingQuantity = priorAllocation.allocatedQuantity.toBigDecimal()
+                    .subtract(reversedQuantity)
+                    .max(BigDecimal.ZERO)
+                val unitDifference = BigDecimal.valueOf(priorAllocation.actualUnitCost)
+                    .subtract(BigDecimal.valueOf(priorAllocation.provisionalUnitCost))
+                priorExactAdjustment = priorExactAdjustment.add(
+                    unitDifference.multiply(outstandingQuantity)
+                )
+            }
+            val priorPostedAdjustment = priorEntries.fold(BigDecimal.ZERO) { total, entry ->
+                total.add(BigDecimal.valueOf(entry.adjustmentAmount))
+            }
             NegativeStockFifoAllocator.ShortageLayer(
                 id = layer.id,
                 productId = layer.productId,
@@ -1332,7 +1357,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = layer.sourceInvoiceItemId,
                 createdAt = layer.createdAt,
                 openQuantity = layer.openQuantity.toBigDecimal(),
-                provisionalUnitCost = layer.provisionalUnitCost
+                provisionalUnitCost = layer.provisionalUnitCost,
+                priorNetExactAdjustment = priorExactAdjustment,
+                priorNetPostedAdjustment = priorPostedAdjustment
             )
         }
         val receipt = NegativeStockFifoAllocator.PurchaseReceipt(
