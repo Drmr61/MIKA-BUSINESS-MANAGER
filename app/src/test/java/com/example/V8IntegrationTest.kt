@@ -11431,6 +11431,27 @@ class V8IntegrationTest {
             )
         )
         assertEquals(396L, saleProfit.value + returnProfit.value)
+
+        // The backup validator must accept the cumulative-per-layer ledger and
+        // preserve every append-only adjustment through restore.
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val restoreDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoreRepository = BusinessRepository(restoreDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoreRepository))
+            val restoredEntries = restoreDb.negativeStockCostDao()
+                .getEntriesForSourceSaleItem(saleItem.id)
+            assertEquals(entries.size, restoredEntries.size)
+            assertEquals(4L, restoredEntries.sumOf { it.adjustmentAmount })
+            assertEquals(
+                entries.map { it.idempotencyKey to it.adjustmentAmount }.toSet(),
+                restoredEntries.map { it.idempotencyKey to it.adjustmentAmount }.toSet()
+            )
+        } finally {
+            restoreDb.close()
+        }
     }
 
 
