@@ -163,6 +163,14 @@ class V8IntegrationTest {
         repository.saveProduct(legacyProduct.copy(purchasePrice = 125L))
         assertEquals(125L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
         assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        val correctionMovements = db.stockDao().getMovementsForProductDirect(productId)
+            .filter { it.type == "اصلاح_بهای_افتتاحیه" }
+        assertEquals(1, correctionMovements.size)
+        assertEquals(0.0, correctionMovements.single().quantity, 0.001)
+        assertEquals(2.0, correctionMovements.single().previousStock, 0.001)
+        assertEquals(2.0, correctionMovements.single().newStock, 0.001)
+        assertEquals(100L, correctionMovements.single().previousPurchaseUnitCost)
+        assertEquals(125L, correctionMovements.single().newPurchaseUnitCost)
 
         repository.saveInvoiceWithItems(
             Invoice(
