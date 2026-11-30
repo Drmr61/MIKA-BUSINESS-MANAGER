@@ -46,6 +46,55 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_restore_rejects_customer_type_conflict_for_existing_id(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(
+                name = "طرف حساب آزمون نوع",
+                phone = "09120000000",
+                code = "PARTY-TYPE-01",
+                type = "مشتری"
+            )
+        )
+        val backupRoot = JSONObject(BackupHelper.createBackupJson(repository))
+        val customerArray = backupRoot.getJSONArray("customers")
+        val backupCustomer = (0 until customerArray.length())
+            .map { customerArray.getJSONObject(it) }
+            .single { it.getLong("id") == customerId }
+        backupCustomer.put("type", "تأمین‌کننده")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backupRoot.toString(), repository))
+        assertEquals("مشتری", db.customerDao().getCustomerByIdDirect(customerId)!!.type)
+    }
+
+    @Test
+    fun test_restore_rejects_cheque_drawer_conflict_for_existing_id(): Unit = runBlocking {
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "1234567890",
+                amount = 500_000L,
+                bankName = "بانک آزمون",
+                branchName = "شعبه مرکزی",
+                drawerName = "صادرکننده اصلی",
+                dueDateShamsi = "1405/10/15",
+                type = ChequeType.RECEIVABLE,
+                customerName = "مشتری آزمون"
+            )
+        )
+        val backupRoot = JSONObject(BackupHelper.createBackupJson(repository))
+        val chequeArray = backupRoot.getJSONArray("cheques")
+        val backupCheque = (0 until chequeArray.length())
+            .map { chequeArray.getJSONObject(it) }
+            .single { it.getLong("id") == chequeId }
+        backupCheque.put("drawerName", "صادرکننده متفاوت")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backupRoot.toString(), repository))
+        assertEquals(
+            "صادرکننده اصلی",
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.drawerName
+        )
+    }
+
+    @Test
     fun test_bulk_product_insert_cannot_replace_existing_product_id(): Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای اصلی برای آزمون درج گروهی", code = "ORIGINAL-PRD")
