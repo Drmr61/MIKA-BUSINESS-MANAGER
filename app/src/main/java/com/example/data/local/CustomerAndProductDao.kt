@@ -22,10 +22,10 @@ interface CustomerDao {
     @Query("SELECT * FROM customers ORDER BY id ASC")
     suspend fun getAllCustomersDirect(): List<Customer>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCustomer(customer: Customer): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCustomers(customers: List<Customer>)
 
     @Update
@@ -58,10 +58,10 @@ interface ProductDao {
     @Query("SELECT * FROM products WHERE id = :id")
     suspend fun getProductByIdDirect(id: Long): Product?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProduct(product: Product): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertProducts(products: List<Product>)
 
     @Update
