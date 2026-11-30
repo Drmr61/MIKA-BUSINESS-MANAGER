@@ -172,6 +172,15 @@ class V8IntegrationTest {
         assertEquals(100L, correctionMovements.single().previousPurchaseUnitCost)
         assertEquals(125L, correctionMovements.single().newPurchaseUnitCost)
 
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(
+                    db.productDao().getProductByIdDirect(productId)!!.copy(purchasePrice = 126L)
+                )
+            }
+        }
+        assertEquals(125L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+
         repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "LEGACY-OPENING-COST-FIRST-PURCHASE",
