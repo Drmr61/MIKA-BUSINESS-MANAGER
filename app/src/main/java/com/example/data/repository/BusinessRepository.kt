@@ -47,6 +47,76 @@ class BusinessRepository(private val database: AppDatabase) {
         return total
     }
 
+    private data class FifoAdjustmentState(
+        val exactNetAdjustment: BigDecimal,
+        val postedNetAdjustment: BigDecimal
+    )
+
+    /**
+     * Rebuilds the exact outstanding adjustment and its posted integer ledger total
+     * from the append-only layer entries. Fails closed on broken reversal links or
+     * quantities instead of silently compensating corrupt history.
+     */
+    private fun calculateFifoAdjustmentState(
+        entries: List<NegativeStockCostAllocationEntity>
+    ): FifoAdjustmentState {
+        require(entries.all { it.entryType == "ALLOCATION" || it.entryType == "REVERSAL" }) {
+            "نوع رکورد ناشناخته در دفتر تعدیلات FIFO وجود دارد."
+        }
+        require(entries.all {
+            it.allocatedQuantity.toBigDecimal().signum() > 0 &&
+                it.provisionalUnitCost >= 0L && it.actualUnitCost >= 0L
+        }) {
+            "مقدار یا بهای یک رکورد در دفتر تعدیلات FIFO معتبر نیست."
+        }
+
+        val allocations = entries.filter { it.entryType == "ALLOCATION" }
+        val allocationById = allocations.associateBy { it.id }
+        require(allocationById.size == allocations.size) {
+            "شناسه تخصیص در دفتر FIFO تکراری است."
+        }
+        val reversals = entries.filter { it.entryType == "REVERSAL" }
+        reversals.forEach { reversal ->
+            val allocationId = reversal.reversesAllocationId
+                ?: throw IllegalStateException("رکورد معکوس‌سازی فاقد پیوند تخصیص اولیه است.")
+            val original = allocationById[allocationId]
+                ?: throw IllegalStateException("رکورد معکوس‌سازی به تخصیص اولیه موجود متصل نیست.")
+            require(
+                reversal.shortageLayerId == original.shortageLayerId &&
+                    reversal.productId == original.productId &&
+                    reversal.sourceInvoiceId == original.sourceInvoiceId &&
+                    reversal.sourceInvoiceItemId == original.sourceInvoiceItemId &&
+                    reversal.purchaseInvoiceId == original.purchaseInvoiceId &&
+                    reversal.purchaseInvoiceItemId == original.purchaseInvoiceItemId &&
+                    reversal.provisionalUnitCost == original.provisionalUnitCost &&
+                    reversal.actualUnitCost == original.actualUnitCost
+            ) {
+                "رکورد معکوس‌سازی با تخصیص اولیه خود همخوانی ندارد."
+            }
+        }
+
+        var exactNetAdjustment = BigDecimal.ZERO
+        allocations.forEach { allocation ->
+            val allocatedQuantity = allocation.allocatedQuantity.toBigDecimal()
+            val reversedQuantity = reversals.asSequence()
+                .filter { it.reversesAllocationId == allocation.id }
+                .fold(BigDecimal.ZERO) { total, reversal ->
+                    total.add(reversal.allocatedQuantity.toBigDecimal())
+                }
+            require(reversedQuantity <= allocatedQuantity) {
+                "مقدار معکوس‌سازی از مقدار تخصیص اولیه بیشتر است."
+            }
+            val outstandingQuantity = allocatedQuantity.subtract(reversedQuantity)
+            val unitDifference = BigDecimal.valueOf(allocation.actualUnitCost)
+                .subtract(BigDecimal.valueOf(allocation.provisionalUnitCost))
+            exactNetAdjustment = exactNetAdjustment.add(unitDifference.multiply(outstandingQuantity))
+        }
+        val postedNetAdjustment = entries.fold(BigDecimal.ZERO) { total, entry ->
+            total.add(BigDecimal.valueOf(entry.adjustmentAmount))
+        }
+        return FifoAdjustmentState(exactNetAdjustment, postedNetAdjustment)
+    }
+
     private suspend fun adjustCustomerBalanceChecked(customerId: Long, delta: Long) {
         if (delta == 0L) return
         val customer = customerDao.getCustomerByIdDirect(customerId)
@@ -1329,27 +1399,7 @@ class BusinessRepository(private val database: AppDatabase) {
             require(priorEntries.all { it.shortageLayerId == layer.id }) {
                 "دفتر تعدیلات یک ردیف فروش به بیش از یک لایه کسری متصل است؛ تخصیص جدید متوقف شد."
             }
-            val priorAllocations = priorEntries.filter { it.entryType == "ALLOCATION" }
-            val priorReversals = priorEntries.filter { it.entryType == "REVERSAL" }
-            var priorExactAdjustment = BigDecimal.ZERO
-            priorAllocations.forEach { priorAllocation ->
-                val reversedQuantity = priorReversals.asSequence()
-                    .filter { it.reversesAllocationId == priorAllocation.id }
-                    .fold(BigDecimal.ZERO) { total, reversal ->
-                        total.add(reversal.allocatedQuantity.toBigDecimal())
-                    }
-                val outstandingQuantity = priorAllocation.allocatedQuantity.toBigDecimal()
-                    .subtract(reversedQuantity)
-                    .max(BigDecimal.ZERO)
-                val unitDifference = BigDecimal.valueOf(priorAllocation.actualUnitCost)
-                    .subtract(BigDecimal.valueOf(priorAllocation.provisionalUnitCost))
-                priorExactAdjustment = priorExactAdjustment.add(
-                    unitDifference.multiply(outstandingQuantity)
-                )
-            }
-            val priorPostedAdjustment = priorEntries.fold(BigDecimal.ZERO) { total, entry ->
-                total.add(BigDecimal.valueOf(entry.adjustmentAmount))
-            }
+            val priorState = calculateFifoAdjustmentState(priorEntries)
             NegativeStockFifoAllocator.ShortageLayer(
                 id = layer.id,
                 productId = layer.productId,
@@ -1358,8 +1408,8 @@ class BusinessRepository(private val database: AppDatabase) {
                 createdAt = layer.createdAt,
                 openQuantity = layer.openQuantity.toBigDecimal(),
                 provisionalUnitCost = layer.provisionalUnitCost,
-                priorNetExactAdjustment = priorExactAdjustment,
-                priorNetPostedAdjustment = priorPostedAdjustment
+                priorNetExactAdjustment = priorState.exactNetAdjustment,
+                priorNetPostedAdjustment = priorState.postedNetAdjustment
             )
         }
         val receipt = NegativeStockFifoAllocator.PurchaseReceipt(
@@ -1447,30 +1497,11 @@ class BusinessRepository(private val database: AppDatabase) {
 
         if (quantityToReverse.signum() > 0) {
             val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
-            require(entries.all { it.entryType in setOf("ALLOCATION", "REVERSAL") }) {
-                "نوع رکورد ناشناخته در دفتر تعدیلات FIFO وجود دارد؛ برگشت فروش متوقف شد."
-            }
-            val reversals = entries.filter { it.entryType == "REVERSAL" }.toMutableList()
+            val adjustmentState = calculateFifoAdjustmentState(entries)
+            val reversals = entries.filter { it.entryType == "REVERSAL" }
             val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
-            var netExactAdjustment = BigDecimal.ZERO
-            allocations.forEach { existingAllocation ->
-                val reversedQuantity = reversals.asSequence()
-                    .filter { it.reversesAllocationId == existingAllocation.id }
-                    .fold(BigDecimal.ZERO) { total, reversal ->
-                        total.add(reversal.allocatedQuantity.toBigDecimal())
-                    }
-                val outstandingQuantity = existingAllocation.allocatedQuantity.toBigDecimal()
-                    .subtract(reversedQuantity)
-                    .max(BigDecimal.ZERO)
-                val difference = BigDecimal.valueOf(existingAllocation.actualUnitCost)
-                    .subtract(BigDecimal.valueOf(existingAllocation.provisionalUnitCost))
-                netExactAdjustment = netExactAdjustment.add(
-                    difference.multiply(outstandingQuantity)
-                )
-            }
-            var postedNetAdjustment = entries.fold(BigDecimal.ZERO) { total, entry ->
-                total.add(BigDecimal.valueOf(entry.adjustmentAmount))
-            }
+            var netExactAdjustment = adjustmentState.exactNetAdjustment
+            var postedNetAdjustment = adjustmentState.postedNetAdjustment
 
             for (allocation in allocations) {
                 if (quantityToReverse.signum() <= 0) break
@@ -1481,16 +1512,16 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(eventOrder < 0) {
                     "تاریخ برگشت فروش نمی‌تواند پیش از خریدی باشد که بهای کسری این کالا را پوشش داده است؛ تاریخ سند برگشت را اصلاح کنید."
                 }
-                val priorReversals = reversals.filter { it.reversesAllocationId == allocation.id }
-                val alreadyReversedQuantity = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
-                    total.add(reversal.allocatedQuantity.toBigDecimal())
-                }
+                val alreadyReversedQuantity = reversals.asSequence()
+                    .filter { it.reversesAllocationId == allocation.id }
+                    .fold(BigDecimal.ZERO) { total, reversal ->
+                        total.add(reversal.allocatedQuantity.toBigDecimal())
+                    }
                 val available = allocation.allocatedQuantity.toBigDecimal()
                     .subtract(alreadyReversedQuantity).max(BigDecimal.ZERO)
                 if (available.signum() <= 0) continue
 
                 val take = available.min(quantityToReverse).stripTrailingZeros()
-                val cumulativeReversed = alreadyReversedQuantity.add(take)
                 val unitDifference = BigDecimal.valueOf(allocation.actualUnitCost)
                     .subtract(BigDecimal.valueOf(allocation.provisionalUnitCost))
                 val exactNetAfterReversal = netExactAdjustment.subtract(
