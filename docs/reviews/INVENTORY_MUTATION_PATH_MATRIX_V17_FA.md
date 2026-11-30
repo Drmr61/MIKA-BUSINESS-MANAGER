@@ -411,3 +411,28 @@ commitها:
 - اصلاح گردش برگشت خرید: `7c3f3e917527f590615e8732b6c65c558dc84917`
 - آزمون برگشت خرید: `319fc22515812de905072544f7a04c440ad82792`
 
+
+
+### 26) سخت‌سازی تاریخچه تراکنش مالی
+
+در `TransactionDao` دو درج `insertTransaction` و `insertTransactions` از `OnConflictStrategy.REPLACE` استفاده می‌کردند؛ یعنی درج یک رویداد با شناسه موجود می‌توانست ردیف مالی قبلی را جایگزین کند. همچنین `deleteTransactionsForInvoice` در فایل DAO تعریف شده بود اما در مسیرهای فعلی repository، UI و آزمون‌های بررسی‌شده هیچ فراخوانی نداشت.
+
+اصلاح:
+- درج تکی و گروهی تراکنش‌های مالی به `OnConflictStrategy.ABORT` تغییر یافت.
+- API حذف گروهی بلااستفاده برداشته شد.
+- API `deleteTransaction` باقی ماند چون مسیرهای کنترل‌شده اصلاح/ابطال فاکتور و چرخه چک از حذف انتخابی تراکنش متناظر استفاده می‌کنند؛ هیچ دکمه عمومی حذف تراکنش مستقل در BusinessViewModel/AccountingScreen پیدا نشد.
+- تعارض شناسه تراکنش در BackupHelper علاوه بر محتوای مالی، `timestamp` و `dateShamsi` را نیز کنترل می‌کند.
+- متن توضیح هزینه ضایعات در صورت نرمال‌سازی مقدار، حالا مقدار واقعاً اعمال‌شده را نشان می‌دهد.
+
+آزمون‌ها:
+- `test_financial_transaction_duplicate_id_cannot_replace_existing_history`: درج با ID موجود باید `SQLiteConstraintException` بدهد و نوع/مبلغ/trackingNumber/description رویداد اصلی حفظ شود.
+- `test_restore_rejects_transaction_date_conflict_for_existing_id`: فایل پشتیبان با همان transaction ID و تاریخ متفاوت باید رد شود و تاریخ/زمان رویداد فعلی تغییر نکند.
+
+commitها:
+- توضیح مقدار واقعی ضایعات: `a9024ba741d1bb51f7c12b675201cbf161e2ba34`
+- کنترل تاریخ و زمان تراکنش در Backup: `21a6c999a18411f369e0340c871064f65338e1dc`
+- آزمون تعارض تاریخ تراکنش: `a82a995a08e0942b599e4fcd8924d80434366dcb`
+- درج append-only تراکنش مالی: `6b061a5dccb41086285e51a230807af05effd9bf`
+- آزمون جلوگیری از جایگزینی تراکنش: `5dfa71d455855efbc44768a2f59c0b6c3731dc53`
+
+این تغییرات کد/آزمون ثبت شده‌اند؛ اجرای Gradle همچنان تأیید نشده است.
