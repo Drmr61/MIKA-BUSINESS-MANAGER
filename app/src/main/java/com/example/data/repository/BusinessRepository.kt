@@ -1516,6 +1516,9 @@ class BusinessRepository(private val database: AppDatabase) {
 
         if (quantityToReverse.signum() > 0) {
             val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
+            require(entries.all { it.shortageLayerId == layer.id }) {
+                "دفتر تعدیلات ردیف فروش به لایه کسری دیگری متصل است؛ برگشت فروش متوقف شد."
+            }
             val adjustmentState = calculateFifoAdjustmentState(entries)
             val reversals = entries.filter { it.entryType == "REVERSAL" }
             val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
