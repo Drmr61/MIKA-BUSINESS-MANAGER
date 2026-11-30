@@ -59,7 +59,8 @@ object NegativeStockFifoAllocator {
      * Returns the incremental ledger amount required to make the posted cumulative
      * adjustment equal HALF_UP(rounding) of the exact net adjustment after a change.
      * postedNetBeforeChange is the sum of all ALLOCATION and REVERSAL entries for
-     * the shortage layer. This also repairs legacy rounding drift on the next event.
+     * the shortage layer. A later allocation or return for the same layer also
+     * compensates any legacy rounding drift that remains in its posted total.
      */
     fun adjustmentDeltaToReachRoundedTotal(
         exactNetAfterChange: BigDecimal,
