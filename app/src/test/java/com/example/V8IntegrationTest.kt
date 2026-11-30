@@ -11452,6 +11452,26 @@ class V8IntegrationTest {
         } finally {
             restoreDb.close()
         }
+
+        // Emulate a valid pre-fix backup: each of the two 2.5-unit allocations
+        // was rounded independently to 3, while the partial return reversed 1.
+        db.openHelper.writableDatabase.execSQL(
+            "UPDATE negative_stock_cost_allocations SET adjustmentAmount = ? WHERE id = ?",
+            arrayOf(3L, secondAllocation.id)
+        )
+        val legacyBackupJson = BackupHelper.createBackupJson(repository)
+        val legacyRestoreDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val legacyRestoreRepository = BusinessRepository(legacyRestoreDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(legacyBackupJson, legacyRestoreRepository))
+            val legacyRestoredEntries = legacyRestoreDb.negativeStockCostDao()
+                .getEntriesForSourceSaleItem(saleItem.id)
+            assertEquals(5L, legacyRestoredEntries.sumOf { it.adjustmentAmount })
+        } finally {
+            legacyRestoreDb.close()
+        }
     }
 
 
