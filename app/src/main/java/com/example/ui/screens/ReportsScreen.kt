@@ -60,7 +60,10 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     it.type in listOf("فروش", "برگشت_فروش") &&
                     dateFilter.includes(it.dateShamsi, it.timestamp, now, customDateRange)
             }
-            .sortedByDescending { it.timestamp }
+            .sortedByDescending {
+                runCatching { PersianDateHelper.normalizeAndValidateDate(it.dateShamsi) }
+                    .getOrElse { PersianDateHelper.formatTimestampToPersian(it.timestamp) }
+            }
             .map { invoice ->
                 invoice to calculateInvoiceGrossProfit(
                     invoice = invoice,
