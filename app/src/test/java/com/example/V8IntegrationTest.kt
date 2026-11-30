@@ -46,6 +46,40 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_restore_rejects_conflicting_content_for_existing_stock_movement_id(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای تعارض گردش پشتیبان", purchasePrice = 400L, currentStock = 2.0)
+        )
+        val originalMovement = db.stockDao().getMovementsForProductDirect(productId).single()
+        val conflictingMovement = JSONObject()
+            .put("id", originalMovement.id)
+            .put("productId", originalMovement.productId)
+            .put("productName", originalMovement.productName)
+            .put("type", originalMovement.type)
+            .put("quantity", originalMovement.quantity + 1.0)
+            .put("previousStock", originalMovement.previousStock)
+            .put("newStock", originalMovement.newStock)
+            .put("unitPrice", originalMovement.unitPrice)
+            .put("previousPurchaseUnitCost", originalMovement.previousPurchaseUnitCost)
+            .put("newPurchaseUnitCost", originalMovement.newPurchaseUnitCost)
+            .put("referenceInvoiceNumber", originalMovement.referenceInvoiceNumber)
+            .put("reason", originalMovement.reason)
+            .put("timestamp", originalMovement.timestamp)
+            .put("dateShamsi", originalMovement.dateShamsi)
+        val backup = JSONObject().put(
+            "stock_movements",
+            JSONArray().put(conflictingMovement)
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(
+            listOf(originalMovement),
+            db.stockDao().getMovementsForProductDirect(productId)
+        )
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
+    @Test
     fun test_stock_movement_duplicate_id_cannot_replace_existing_history(): Unit = runBlocking {
         val productId = repository.saveProduct(Product(name = "کالای آزمون تاریخچه تغییرناپذیر"))
         val originalId = db.stockDao().insertMovement(
