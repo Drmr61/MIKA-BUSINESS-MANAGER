@@ -9749,6 +9749,57 @@ class V8IntegrationTest {
         assertEquals(2, valuation.negativeStockProductCount)
     }
 
+
+    @Test
+    fun test_inventory_shortfall_uses_each_open_fifo_layer_cost_when_quantities_reconcile(): Unit {
+        val product = Product(
+            id = 700L,
+            name = "کالای دارای چند بهای موقت",
+            purchasePrice = 80L,
+            currentStock = -2.0
+        )
+        val layers = listOf(
+            NegativeStockShortageLayerEntity(
+                id = 1L,
+                productId = product.id,
+                sourceInvoiceId = 101L,
+                sourceInvoiceItemId = 1001L,
+                createdAt = 1_000L,
+                originalQuantity = "2",
+                returnedQuantity = "1",
+                openQuantity = "1",
+                provisionalUnitCost = 60L
+            ),
+            NegativeStockShortageLayerEntity(
+                id = 2L,
+                productId = product.id,
+                sourceInvoiceId = 102L,
+                sourceInvoiceItemId = 1002L,
+                createdAt = 2_000L,
+                originalQuantity = "1",
+                returnedQuantity = "0",
+                openQuantity = "1",
+                provisionalUnitCost = 80L
+            )
+        )
+
+        val exact = calculateInventoryValuation(listOf(product), layers)
+        assertEquals(140L, exact.shortfallCost)
+        assertEquals(1, exact.negativeStockProductCount)
+        assertEquals(0, exact.unreconciledShortageProductCount)
+
+        val mismatched = calculateInventoryValuation(
+            listOf(product.copy(currentStock = -3.0)),
+            layers
+        )
+        assertEquals(240L, mismatched.shortfallCost)
+        assertEquals(1, mismatched.unreconciledShortageProductCount)
+
+        val legacyWithoutLayers = calculateInventoryValuation(listOf(product))
+        assertEquals(160L, legacyWithoutLayers.shortfallCost)
+        assertEquals(1, legacyWithoutLayers.unreconciledShortageProductCount)
+    }
+
     @Test
     fun test_party_balance_totals_include_all_party_types_without_mislabeling_by_sign(): Unit {
         val totals = calculatePartyBalanceTotals(
