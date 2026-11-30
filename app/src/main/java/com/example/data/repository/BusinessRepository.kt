@@ -65,9 +65,28 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         require(entries.all {
             it.allocatedQuantity.toBigDecimal().signum() > 0 &&
-                it.provisionalUnitCost >= 0L && it.actualUnitCost >= 0L
+                it.provisionalUnitCost >= 0L && it.actualUnitCost >= 0L &&
+                (it.entryType != "ALLOCATION" ||
+                    (it.reversesAllocationId == null &&
+                        it.sourceReturnInvoiceId == null &&
+                        it.sourceReturnInvoiceItemId == null)) &&
+                (it.entryType != "REVERSAL" ||
+                    (it.reversesAllocationId != null &&
+                        it.sourceReturnInvoiceId != null &&
+                        it.sourceReturnInvoiceItemId != null))
         }) {
-            "مقدار یا بهای یک رکورد در دفتر تعدیلات FIFO معتبر نیست."
+            "مقدار، بهای یا پیوند یک رکورد در دفتر تعدیلات FIFO معتبر نیست."
+        }
+        if (entries.isNotEmpty()) {
+            val first = entries.first()
+            require(entries.all {
+                it.shortageLayerId == first.shortageLayerId &&
+                    it.productId == first.productId &&
+                    it.sourceInvoiceId == first.sourceInvoiceId &&
+                    it.sourceInvoiceItemId == first.sourceInvoiceItemId
+            }) {
+                "رکوردهای دفتر تعدیلات یک ردیف فروش به لایه یا سندهای متفاوت متصل هستند."
+            }
         }
 
         val allocations = entries.filter { it.entryType == "ALLOCATION" }
