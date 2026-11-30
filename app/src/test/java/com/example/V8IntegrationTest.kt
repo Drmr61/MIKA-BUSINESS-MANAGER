@@ -46,6 +46,42 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_financial_transaction_duplicate_id_cannot_replace_existing_history(): Unit = runBlocking {
+        val originalId = db.transactionDao().insertTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 100L,
+                category = "هزینه اصلی",
+                paymentMethod = PaymentMethod.NON_CASH,
+                trackingNumber = "ORIGINAL-LEDGER-EVENT",
+                description = "رویداد اصلی"
+            )
+        )
+
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            runBlocking {
+                db.transactionDao().insertTransaction(
+                    FinancialTransaction(
+                        id = originalId,
+                        type = "درآمد_متفرقه",
+                        amount = 999L,
+                        category = "رویداد جایگزین",
+                        paymentMethod = PaymentMethod.NON_CASH,
+                        trackingNumber = "REPLACEMENT-EVENT",
+                        description = "نباید جایگزین شود"
+                    )
+                )
+            }
+        }
+
+        val persisted = db.transactionDao().getAllTransactionsDirect().single { it.id == originalId }
+        assertEquals("هزینه", persisted.type)
+        assertEquals(100L, persisted.amount)
+        assertEquals("ORIGINAL-LEDGER-EVENT", persisted.trackingNumber)
+        assertEquals("رویداد اصلی", persisted.description)
+    }
+
+    @Test
     fun test_restore_rejects_transaction_date_conflict_for_existing_id(): Unit = runBlocking {
         val today = PersianDateHelper.getTodayPersianString()
         val transactionId = db.transactionDao().insertTransaction(
