@@ -11225,4 +11225,55 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_month_year_and_rolling_week_filters_use_jalali_document_dates() {
+        val now = System.currentTimeMillis()
+        val today = PersianDateHelper.getTodayPersianString()
+        val firstOfCurrentMonth = today.take(7) + "/01"
+        val firstOfCurrentYear = today.take(4) + "/01/01"
+
+        assertTrue(
+            DateFilter.THIS_MONTH.includes(
+                dateShamsi = firstOfCurrentMonth,
+                timestampMillis = 1L,
+                nowMillis = now
+            )
+        )
+        assertTrue(
+            DateFilter.THIS_YEAR.includes(
+                dateShamsi = firstOfCurrentYear,
+                timestampMillis = 1L,
+                nowMillis = now
+            )
+        )
+
+        val firstDayOfWeekMillis = java.util.Calendar.getInstance().apply {
+            timeInMillis = now
+            add(java.util.Calendar.DAY_OF_YEAR, -6)
+        }.timeInMillis
+        val beforeWeekMillis = java.util.Calendar.getInstance().apply {
+            timeInMillis = now
+            add(java.util.Calendar.DAY_OF_YEAR, -7)
+        }.timeInMillis
+        val firstDayOfWeek = PersianDateHelper.formatTimestampToPersian(firstDayOfWeekMillis)
+        val beforeWeek = PersianDateHelper.formatTimestampToPersian(beforeWeekMillis)
+
+        assertTrue(
+            DateFilter.THIS_WEEK.includes(
+                dateShamsi = firstDayOfWeek,
+                timestampMillis = 1L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            DateFilter.THIS_WEEK.includes(
+                dateShamsi = beforeWeek,
+                timestampMillis = now,
+                nowMillis = now
+            )
+        )
+    }
+
+
 }
