@@ -11131,6 +11131,7 @@ class V8IntegrationTest {
         )
         val items = listOf(
             InvoiceItem(
+                id = 7401L,
                 invoiceId = saleOne.id,
                 productId = productId,
                 productName = "کالای سود یک",
@@ -11140,6 +11141,7 @@ class V8IntegrationTest {
                 purchaseUnitCost = 100L
             ),
             InvoiceItem(
+                id = 7402L,
                 invoiceId = saleTwo.id,
                 productId = productId,
                 productName = "کالای سود دو",
@@ -11149,6 +11151,7 @@ class V8IntegrationTest {
                 purchaseUnitCost = 150L
             ),
             InvoiceItem(
+                id = 7403L,
                 invoiceId = salesReturn.id,
                 productId = productId,
                 productName = "کالای برگشتی",
@@ -11206,6 +11209,19 @@ class V8IntegrationTest {
         assertFalse(saleTwoProfit.overflowed)
         assertEquals(-50L, returnProfitImpact.value)
         assertFalse(returnProfitImpact.overflowed)
+        assertEquals(
+            800L,
+            calculateGrossProfit(
+                invoices = listOf(saleOne, saleTwo, salesReturn),
+                invoiceItems = items,
+                products = emptyList(),
+                costAllocations = allocations
+            )
+        )
+        assertEquals(
+            800L,
+            saleOneProfit.value + saleTwoProfit.value + returnProfitImpact.value
+        )
     }
 
 
