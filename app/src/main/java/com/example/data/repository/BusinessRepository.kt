@@ -3262,6 +3262,13 @@ class BusinessRepository(private val database: AppDatabase) {
         require(quantityDelta > 0.0 || newStock >= -1e-8) {
             "خروج دستی یا ضایعات نمی‌تواند موجودی انبار را منفی کند؛ برای فروشِ دارای کسری، فاکتور فروش را ثبت کنید."
         }
+        val normalizedNewStock =
+            if (quantityDelta < 0.0 && kotlin.math.abs(newStock) <= 1e-8) 0.0 else newStock
+        // When floating-point tolerance closes a tiny negative remainder to zero,
+        // record the quantity actually applied to stock rather than the oversized input.
+        val appliedQuantityDelta =
+            if (normalizedNewStock != newStock) normalizedNewStock - product.currentStock
+            else quantityDelta
 
         // A write-off is a non-cash operating expense. Calculate it before changing
         // stock so invalid legacy costs or Long overflow abort the whole transaction.
@@ -3270,7 +3277,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "بهای خرید کالا برای محاسبه هزینه ضایعات معتبر نیست؛ ابتدا بهای کالا را اصلاح کنید."
             }
             try {
-                BigDecimal.valueOf(quantityDelta).negate()
+                BigDecimal.valueOf(appliedQuantityDelta).negate()
                     .multiply(BigDecimal.valueOf(product.purchasePrice))
                     .setScale(0, RoundingMode.DOWN)
                     .longValueExact()
@@ -3281,19 +3288,16 @@ class BusinessRepository(private val database: AppDatabase) {
 
         val operationTimestamp = System.currentTimeMillis()
         val operationDateShamsi = PersianDateHelper.getTodayPersianString()
-        productDao.updateStock(
-            productId,
-            if (quantityDelta < 0.0 && kotlin.math.abs(newStock) <= 1e-8) 0.0 else newStock
-        )
+        productDao.updateStock(productId, normalizedNewStock)
 
         val stockMovementId = stockDao.insertMovement(
             StockMovement(
                 productId = productId,
                 productName = product.name,
                 type = type,
-                quantity = quantityDelta,
+                quantity = appliedQuantityDelta,
                 previousStock = product.currentStock,
-                newStock = newStock,
+                newStock = normalizedNewStock,
                 unitPrice = product.purchasePrice,
                 previousPurchaseUnitCost = product.purchasePrice,
                 newPurchaseUnitCost = product.purchasePrice,
