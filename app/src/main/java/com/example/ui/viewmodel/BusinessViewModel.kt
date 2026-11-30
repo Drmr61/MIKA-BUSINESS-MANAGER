@@ -211,8 +211,28 @@ internal data class InventoryValuation(
     val positiveStockValue: Long,
     val shortfallCost: Long,
     val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int = 0,
     val overflowed: Boolean = false
 )
+
+internal data class ProductShortfallValuation(
+    val amount: SafeLongAmount,
+    val hasMatchingFifoLayers: Boolean
+)
+
+private data class ExactProductShortfallValuation(
+    val amount: java.math.BigInteger,
+    val hasMatchingFifoLayers: Boolean
+)
+
+private data class ExactInventoryValuation(
+    val positiveStockValue: java.math.BigInteger,
+    val shortfallCost: java.math.BigInteger,
+    val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int
+)
+
+private val INVENTORY_QUANTITY_TOLERANCE = java.math.BigDecimal("0.00000001")
 
 private fun inventoryProductValueExact(quantity: Double, purchasePrice: Long): java.math.BigInteger {
     if (!quantity.isFinite() || quantity <= 0.0 || purchasePrice <= 0L) return BIG_ZERO
@@ -222,13 +242,77 @@ private fun inventoryProductValueExact(quantity: Double, purchasePrice: Long): j
         .toBigInteger()
 }
 
+/**
+ * When open FIFO shortage layers exactly match the negative physical stock,
+ * value each outstanding sale layer at its own provisional cost snapshot.
+ * Legacy or mismatched stock falls back to the current product cost and is
+ * explicitly marked as unreconciled instead of being presented as exact.
+ */
+private fun calculateProductShortfallExact(
+    product: Product,
+    shortageLayers: List<NegativeStockShortageLayerEntity>
+): ExactProductShortfallValuation {
+    if (!product.currentStock.isFinite() || product.currentStock >= 0.0) {
+        return ExactProductShortfallValuation(BIG_ZERO, true)
+    }
+
+    val layers = shortageLayers.filter {
+        it.productId == product.id && it.openQuantity.isNotBlank()
+    }
+    val parsedLayers = layers.map { layer ->
+        val quantity = runCatching { java.math.BigDecimal(layer.openQuantity) }.getOrNull()
+        if (quantity == null || quantity.signum() < 0 || layer.provisionalUnitCost < 0L) {
+            null
+        } else {
+            layer to quantity
+        }
+    }
+    val canReconcile = layers.isNotEmpty() && parsedLayers.all { it != null }
+    if (canReconcile) {
+        val totalLayerQuantity = parsedLayers.filterNotNull().fold(java.math.BigDecimal.ZERO) { total, pair ->
+            total.add(pair.second)
+        }
+        val physicalShortage = java.math.BigDecimal.valueOf(-product.currentStock)
+        val quantityDifference = totalLayerQuantity.subtract(physicalShortage).abs()
+        if (quantityDifference <= INVENTORY_QUANTITY_TOLERANCE) {
+            val exactLayerValue = parsedLayers.filterNotNull().fold(java.math.BigDecimal.ZERO) { total, pair ->
+                total.add(
+                    pair.second.multiply(java.math.BigDecimal.valueOf(pair.first.provisionalUnitCost))
+                )
+            }.setScale(0, java.math.RoundingMode.DOWN)
+            return ExactProductShortfallValuation(exactLayerValue.toBigInteger(), true)
+        }
+    }
+
+    return ExactProductShortfallValuation(
+        amount = inventoryProductValueExact(-product.currentStock, product.purchasePrice.coerceAtLeast(0L)),
+        hasMatchingFifoLayers = false
+    )
+}
+
+internal fun calculateProductShortfallValuation(
+    product: Product,
+    shortageLayers: List<NegativeStockShortageLayerEntity>
+): ProductShortfallValuation {
+    val exact = calculateProductShortfallExact(product, shortageLayers)
+    return ProductShortfallValuation(
+        amount = exact.amount.toSafeLongAmount(),
+        hasMatchingFifoLayers = exact.hasMatchingFifoLayers
+    )
+}
+
 private fun calculateInventoryValuationExact(
-    products: List<Product>
-): Triple<java.math.BigInteger, java.math.BigInteger, Int> {
+    products: List<Product>,
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): ExactInventoryValuation {
     val stockProducts = products.filter { !it.isService }
+    val productsById = stockProducts.associateBy { it.id }
+    val layersByProduct = shortageLayers.groupBy { it.productId }
     var positiveStockValue = BIG_ZERO
     var shortfallCost = BIG_ZERO
     var negativeStockProductCount = 0
+    val unreconciledProductIds = mutableSetOf<Long>()
+
     stockProducts.forEach { product ->
         when {
             product.currentStock > 0.0 && product.currentStock.isFinite() -> {
@@ -238,23 +322,48 @@ private fun calculateInventoryValuationExact(
             }
             product.currentStock < 0.0 && product.currentStock.isFinite() -> {
                 negativeStockProductCount++
-                shortfallCost = shortfallCost.add(
-                    inventoryProductValueExact(-product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+                val shortfall = calculateProductShortfallExact(
+                    product,
+                    layersByProduct[product.id].orEmpty()
                 )
+                shortfallCost = shortfallCost.add(shortfall.amount)
+                if (!shortfall.hasMatchingFifoLayers) unreconciledProductIds.add(product.id)
             }
         }
     }
-    return Triple(positiveStockValue, shortfallCost, negativeStockProductCount)
+
+    // An open costing layer without a corresponding negative physical balance is
+    // also a reconciliation exception (for example, damaged or legacy stock history).
+    layersByProduct.forEach { (productId, layers) ->
+        val hasOpenQuantity = layers.any { layer ->
+            runCatching { java.math.BigDecimal(layer.openQuantity).signum() > 0 }.getOrDefault(false)
+        }
+        val product = productsById[productId]
+        if (hasOpenQuantity && (product == null || !product.currentStock.isFinite() || product.currentStock >= 0.0)) {
+            unreconciledProductIds.add(productId)
+        }
+    }
+
+    return ExactInventoryValuation(
+        positiveStockValue = positiveStockValue,
+        shortfallCost = shortfallCost,
+        negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = unreconciledProductIds.size
+    )
 }
 
-internal fun calculateInventoryValuation(products: List<Product>): InventoryValuation {
-    val (positive, shortfall, count) = calculateInventoryValuationExact(products)
-    val safePositive = positive.toSafeLongAmount()
-    val safeShortfall = shortfall.toSafeLongAmount()
+internal fun calculateInventoryValuation(
+    products: List<Product>,
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): InventoryValuation {
+    val exact = calculateInventoryValuationExact(products, shortageLayers)
+    val safePositive = exact.positiveStockValue.toSafeLongAmount()
+    val safeShortfall = exact.shortfallCost.toSafeLongAmount()
     return InventoryValuation(
         positiveStockValue = safePositive.value,
         shortfallCost = safeShortfall.value,
-        negativeStockProductCount = count,
+        negativeStockProductCount = exact.negativeStockProductCount,
+        unreconciledShortageProductCount = exact.unreconciledShortageProductCount,
         overflowed = safePositive.overflowed || safeShortfall.overflowed
     )
 }
