@@ -312,6 +312,11 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         invoiceProfitRows.take(100).forEachIndexed { index, (invoice, profit) ->
+                            val invoiceReportDate = runCatching {
+                                PersianDateHelper.normalizeAndValidateDate(invoice.dateShamsi)
+                            }.getOrElse {
+                                PersianDateHelper.formatTimestampToPersian(invoice.timestamp)
+                            }
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -326,7 +331,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        "${if (invoice.type == "برگشت_فروش") "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(invoice.dateShamsi)}",
+                                        "${if (invoice.type == "برگشت_فروش") "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(invoiceReportDate)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
