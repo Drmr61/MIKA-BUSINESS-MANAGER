@@ -1447,8 +1447,30 @@ class BusinessRepository(private val database: AppDatabase) {
 
         if (quantityToReverse.signum() > 0) {
             val entries = dao.getEntriesForSourceSaleItem(sourceItemId)
-            val reversals = entries.filter { it.entryType == "REVERSAL" }
+            require(entries.all { it.entryType in setOf("ALLOCATION", "REVERSAL") }) {
+                "نوع رکورد ناشناخته در دفتر تعدیلات FIFO وجود دارد؛ برگشت فروش متوقف شد."
+            }
+            val reversals = entries.filter { it.entryType == "REVERSAL" }.toMutableList()
             val allocations = entries.filter { it.entryType == "ALLOCATION" }.sortedByDescending { it.id }
+            var netExactAdjustment = BigDecimal.ZERO
+            allocations.forEach { existingAllocation ->
+                val reversedQuantity = reversals.asSequence()
+                    .filter { it.reversesAllocationId == existingAllocation.id }
+                    .fold(BigDecimal.ZERO) { total, reversal ->
+                        total.add(reversal.allocatedQuantity.toBigDecimal())
+                    }
+                val outstandingQuantity = existingAllocation.allocatedQuantity.toBigDecimal()
+                    .subtract(reversedQuantity)
+                    .max(BigDecimal.ZERO)
+                val difference = BigDecimal.valueOf(existingAllocation.actualUnitCost)
+                    .subtract(BigDecimal.valueOf(existingAllocation.provisionalUnitCost))
+                netExactAdjustment = netExactAdjustment.add(
+                    difference.multiply(outstandingQuantity)
+                )
+            }
+            var postedNetAdjustment = entries.fold(BigDecimal.ZERO) { total, entry ->
+                total.add(BigDecimal.valueOf(entry.adjustmentAmount))
+            }
 
             for (allocation in allocations) {
                 if (quantityToReverse.signum() <= 0) break
@@ -1471,15 +1493,13 @@ class BusinessRepository(private val database: AppDatabase) {
                 val cumulativeReversed = alreadyReversedQuantity.add(take)
                 val unitDifference = BigDecimal.valueOf(allocation.actualUnitCost)
                     .subtract(BigDecimal.valueOf(allocation.provisionalUnitCost))
-                val targetCumulativeAdjustment = unitDifference.multiply(cumulativeReversed)
-                    .setScale(0, RoundingMode.HALF_UP)
-                val priorReversalAdjustment = priorReversals.fold(BigDecimal.ZERO) { total, reversal ->
-                    total.add(BigDecimal.valueOf(reversal.adjustmentAmount))
-                }
-                val reversalAdjustment = targetCumulativeAdjustment
-                    .add(priorReversalAdjustment)
-                    .negate()
-                    .longValueExact()
+                val exactNetAfterReversal = netExactAdjustment.subtract(
+                    unitDifference.multiply(take)
+                )
+                val reversalAdjustment = NegativeStockFifoAllocator.adjustmentDeltaToReachRoundedTotal(
+                    exactNetAfterChange = exactNetAfterReversal,
+                    postedNetBeforeChange = postedNetAdjustment
+                )
                 val key = "return-item:" + item.id + ":allocation:" + allocation.id
                 require(dao.getAllocationByIdempotencyKey(key) == null) {
                     "این ردیف برگشت قبلاً تخصیص خرید را معکوس کرده است؛ عملیات تکراری متوقف شد."
@@ -1504,6 +1524,8 @@ class BusinessRepository(private val database: AppDatabase) {
                         sourceReturnInvoiceItemId = item.id
                     )
                 )
+                netExactAdjustment = exactNetAfterReversal
+                postedNetAdjustment = postedNetAdjustment.add(BigDecimal.valueOf(reversalAdjustment))
                 quantityToReverse = quantityToReverse.subtract(take)
             }
             require(quantityToReverse.signum() == 0) {
