@@ -46,6 +46,38 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_restore_rejects_transaction_date_conflict_for_existing_id(): Unit = runBlocking {
+        val today = PersianDateHelper.getTodayPersianString()
+        val transactionId = db.transactionDao().insertTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 125L,
+                category = "هزینه آزمون",
+                paymentMethod = PaymentMethod.NON_CASH,
+                trackingNumber = "STOCK-MOVEMENT:DATE-CONFLICT",
+                description = "هزینه غیرنقدی آزمون",
+                timestamp = 1_700_000_000_000L,
+                dateShamsi = today
+            )
+        )
+        val original = db.transactionDao().getAllTransactionsDirect()
+            .single { it.id == transactionId }
+        val backupRoot = JSONObject(BackupHelper.createBackupJson(repository))
+        val transactionArray = backupRoot.getJSONArray("transactions")
+        val backupTransaction = (0 until transactionArray.length())
+            .map { transactionArray.getJSONObject(it) }
+            .single { it.getLong("id") == transactionId }
+        backupTransaction.put("dateShamsi", if (today == "1405/01/01") "1405/01/02" else "1405/01/01")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backupRoot.toString(), repository))
+        val persisted = db.transactionDao().getAllTransactionsDirect()
+            .single { it.id == transactionId }
+        assertEquals(original.dateShamsi, persisted.dateShamsi)
+        assertEquals(original.timestamp, persisted.timestamp)
+        assertEquals(original.amount, persisted.amount)
+    }
+
+    @Test
     fun test_purchase_return_rounding_keeps_movement_consistent_with_zero_stock() = runBlocking {
         val supplierId = repository.saveCustomer(
             Customer(name = "تأمین‌کننده آزمون تلرانس برگشت", type = "تأمین‌کننده")
