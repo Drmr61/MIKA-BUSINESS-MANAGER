@@ -1243,14 +1243,12 @@ class BusinessRepository(private val database: AppDatabase) {
 
 
     /**
-     * Remove a supplier-returned purchase lot from the current moving-average
-     * inventory value. If the remaining stock is positive, the returned lot's
-     * historical unit cost is removed from the inventory carrying value before
-     * recalculating the average. A negative residual value is not a valid cost
-     * basis, so the surrounding Room transaction must fail closed.
-     *
-     * When stock is zero/negative after the return, retain the previous average:
-     * negative-stock cost is provisional and the next positive receipt resets it.
+     * Remove supplier-returned goods from the moving-average inventory carrying
+     * value. The caller must prevent the physical return from making stock negative.
+     * If positive stock remains, remove the source purchase's historical unit cost
+     * and recompute the remaining average. If stock becomes zero, the remaining
+     * carrying value must also round to zero; otherwise a purchase-return variance
+     * would need an explicit ledger entry, so the operation fails closed.
      */
     private fun calculateMovingAverageCostAfterPurchaseReturn(
         previousStock: Double,
@@ -1260,9 +1258,13 @@ class BusinessRepository(private val database: AppDatabase) {
     ): Long {
         require(previousStock.isFinite() && returnedQuantity.isFinite() && returnedQuantity > 0.0)
         require(previousAverageCost >= 0L && returnedUnitCost >= 0L)
+        require(previousStock > 0.0) {
+            "برای برگشت کالای خرید باید موجودی مثبت و قابل‌برگشت وجود داشته باشد."
+        }
         val newStock = previousStock - returnedQuantity
-        require(newStock.isFinite()) { "موجودی پس از برگشت خرید از محدوده عددی معتبر خارج است." }
-        if (previousStock <= 0.0 || newStock <= 0.0) return previousAverageCost
+        require(newStock.isFinite() && newStock >= -1e-8) {
+            "مقدار برگشت خرید نمی‌تواند موجودی انبار را منفی کند."
+        }
 
         val remainingInventoryValue = BigDecimal.valueOf(previousStock)
             .multiply(BigDecimal.valueOf(previousAverageCost))
@@ -1272,6 +1274,12 @@ class BusinessRepository(private val database: AppDatabase) {
             )
         require(remainingInventoryValue.signum() >= 0) {
             "بهای تاریخی کالای برگشتی از ارزش دفتری موجودی باقی‌مانده بیشتر است؛ ابتدا موجودی و بهای کالا را تطبیق دهید."
+        }
+        if (newStock <= 1e-8) {
+            require(remainingInventoryValue.setScale(0, RoundingMode.HALF_UP).signum() == 0) {
+                "با برگشت کامل موجودی، ارزش دفتری با بهای کالای برگشتی برابر نیست؛ ثبت بدون رویداد اختلاف بهای خرید مجاز نیست."
+            }
+            return previousAverageCost
         }
         return remainingInventoryValue.divide(BigDecimal.valueOf(newStock), 0, RoundingMode.HALF_UP)
             .longValueExact()
@@ -1725,8 +1733,16 @@ class BusinessRepository(private val database: AppDatabase) {
                     isReturnPurchase -> -item.quantity
                     else -> 0.0
                 }
-                val newStock = product.currentStock + stockDelta
-                require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
+                val calculatedNewStock = product.currentStock + stockDelta
+                require(calculatedNewStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
+                val newStock = if (isReturnPurchase && kotlin.math.abs(calculatedNewStock) <= 1e-8) {
+                    0.0
+                } else calculatedNewStock
+                if (isReturnPurchase) {
+                    require(newStock >= 0.0) {
+                        "مقدار برگشت خرید از موجودی فیزیکی قابل‌برگشت بیشتر است؛ ابتدا کالا را تأمین یا مقدار برگشت را اصلاح کنید."
+                    }
+                }
                 val snapshotUnitCost = item.purchaseUnitCost ?: product.purchasePrice
                 val inventoryUnitCost = if (isReturnSale) {
                     calculateSalesReturnInventoryUnitCost(item, snapshotUnitCost)
