@@ -10043,6 +10043,12 @@ class V8IntegrationTest {
         )
         assertEquals(0L, orphanedLayer.shortfallCost)
         assertEquals(1, orphanedLayer.unreconciledShortageProductCount)
+
+        val malformedOrphanedLayer = calculateInventoryValuation(
+            listOf(product.copy(currentStock = 0.0)),
+            listOf(layers[0].copy(openQuantity = "-1"))
+        )
+        assertEquals(1, malformedOrphanedLayer.unreconciledShortageProductCount)
     }
 
     @Test
