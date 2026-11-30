@@ -10009,6 +10009,23 @@ class V8IntegrationTest {
         val legacyWithoutLayers = calculateInventoryValuation(listOf(product))
         assertEquals(160L, legacyWithoutLayers.shortfallCost)
         assertEquals(1, legacyWithoutLayers.unreconciledShortageProductCount)
+
+        // A partial return reduces both physical shortage and the source layer.
+        // The outstanding cost stays attached to each layer's original snapshot.
+        val afterPartialReturn = calculateInventoryValuation(
+            listOf(product.copy(currentStock = -1.5)),
+            listOf(layers[0].copy(openQuantity = "0.5"), layers[1])
+        )
+        assertEquals(110L, afterPartialReturn.shortfallCost)
+        assertEquals(0, afterPartialReturn.unreconciledShortageProductCount)
+
+        // An open costing layer with no negative physical balance is a mismatch too.
+        val orphanedLayer = calculateInventoryValuation(
+            listOf(product.copy(currentStock = 0.0)),
+            layers
+        )
+        assertEquals(0L, orphanedLayer.shortfallCost)
+        assertEquals(1, orphanedLayer.unreconciledShortageProductCount)
     }
 
     @Test
