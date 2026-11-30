@@ -141,14 +141,12 @@ interface StockDao {
     @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY id ASC")
     suspend fun getMovementsForProductDirect(productId: Long): List<StockMovement>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Stock history is append-only: a duplicate primary key must fail, never replace an old event.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMovement(movement: StockMovement): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMovements(movements: List<StockMovement>)
-
-    @Query("DELETE FROM stock_movements WHERE referenceInvoiceNumber = :invoiceNumber")
-    suspend fun deleteMovementsForInvoice(invoiceNumber: String)
 }
 
 @Dao
