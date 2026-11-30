@@ -9441,6 +9441,23 @@ class V8IntegrationTest {
         assertEquals(initialMovementCount, db.stockDao().getAllMovementsDirect().size)
         assertEquals(initialAuditCount, db.auditLogDao().getAllDirect().size)
 
+        // Manual exits and waste cannot create an undocumented negative layer.
+        listOf("خروج_دستی", "ضایعات").forEach { type ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking {
+                    repository.recordManualStockAdjustment(
+                        productId = productId,
+                        quantityDelta = -5.0,
+                        type = type,
+                        reason = "خروج بیش از موجودی"
+                    )
+                }
+            }
+        }
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(initialMovementCount, db.stockDao().getAllMovementsDirect().size)
+        assertEquals(initialAuditCount, db.auditLogDao().getAllDirect().size)
+
         repository.recordManualStockAdjustment(
             productId = productId,
             quantityDelta = 2.0,
