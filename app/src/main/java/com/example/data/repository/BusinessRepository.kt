@@ -1777,6 +1777,9 @@ class BusinessRepository(private val database: AppDatabase) {
                         "مقدار برگشت خرید از موجودی فیزیکی قابل‌برگشت بیشتر است؛ ابتدا کالا را تأمین یا مقدار برگشت را اصلاح کنید."
                     }
                 }
+                val appliedStockDelta =
+                    if (isReturnPurchase && newStock != calculatedNewStock) newStock - product.currentStock
+                    else stockDelta
                 val snapshotUnitCost = item.purchaseUnitCost ?: product.purchasePrice
                 val inventoryUnitCost = if (isReturnSale) {
                     calculateSalesReturnInventoryUnitCost(item, snapshotUnitCost)
@@ -1811,7 +1814,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         productId = product.id,
                         productName = product.name,
                         type = movementType,
-                        quantity = stockDelta,
+                        quantity = appliedStockDelta,
                         previousStock = product.currentStock,
                         newStock = newStock,
                         unitPrice = inventoryUnitCost,
