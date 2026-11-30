@@ -6419,6 +6419,79 @@ class V8IntegrationTest {
         assertEquals(1, legacyFallback.unreconciledShortageProductCount)
     }
 
+
+    @Test
+    fun test_purchase_rolls_back_atomically_when_open_fifo_layers_do_not_match_negative_stock() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون مغایرت لایه و موجودی",
+                purchasePrice = 60L,
+                salePrice = 100L,
+                currentStock = 0.0
+            )
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SHORTFALL-MISMATCH-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 41_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون مغایرت لایه و موجودی",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val layersBefore = db.negativeStockCostDao().getAllShortageLayersDirect()
+        assertEquals("2", layersBefore.single().openQuantity)
+
+        // Simulate an old/manual stock edit that bypassed the FIFO-aware repository.
+        db.productDao().updateStock(productId, -1.0)
+        val movementsBefore = db.stockDao().getAllMovementsDirect()
+        val invoicesBefore = db.invoiceDao().getAllInvoicesDirect()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "SHORTFALL-MISMATCH-PURCHASE",
+                        type = "خرید",
+                        dateShamsi = PersianDateHelper.getTodayPersianString(),
+                        timestamp = 42_000L,
+                        subtotal = 80L,
+                        finalTotal = 80L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون مغایرت لایه و موجودی",
+                            quantity = 1.0,
+                            unitPrice = 80L,
+                            totalPrice = 80L
+                        )
+                    )
+                )
+            }
+        }
+
+        val productAfterFailure = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(-1.0, productAfterFailure.currentStock, 0.0001)
+        assertEquals(60L, productAfterFailure.purchasePrice)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect())
+        assertEquals(invoicesBefore.map { it.id }.toSet(), db.invoiceDao().getAllInvoicesDirect().map { it.id }.toSet())
+        assertEquals(layersBefore, db.negativeStockCostDao().getAllShortageLayersDirect())
+        assertTrue(db.negativeStockCostDao().getAllCostAllocationsDirect().isEmpty())
+    }
+
     @Test
     fun test_purchase_after_negative_stock_resets_live_average_without_rewriting_past_sale_cost() = runBlocking {
         val productId = repository.saveProduct(
