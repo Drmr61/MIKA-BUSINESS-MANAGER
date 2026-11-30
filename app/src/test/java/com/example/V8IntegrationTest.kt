@@ -46,6 +46,66 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_restore_rejects_audit_log_content_conflict_for_existing_id(): Unit = runBlocking {
+        val logId = db.auditLogDao().insert(
+            AuditLog(
+                action = "ثبت سند",
+                entityType = "فاکتور",
+                entityId = 99L,
+                description = "شرح اصلی سابقه",
+                timestamp = 1_700_000_000_000L,
+                dateShamsi = PersianDateHelper.getTodayPersianString()
+            )
+        )
+        val original = db.auditLogDao().getAllDirect().single { it.id == logId }
+        val backupRoot = JSONObject(BackupHelper.createBackupJson(repository))
+        val logArray = backupRoot.getJSONArray("audit_logs")
+        val backupLog = (0 until logArray.length())
+            .map { logArray.getJSONObject(it) }
+            .single { it.getLong("id") == logId }
+        backupLog.put("description", "شرح دستکاری‌شده")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backupRoot.toString(), repository))
+        val persisted = db.auditLogDao().getAllDirect().single { it.id == logId }
+        assertEquals(original, persisted)
+    }
+
+    @Test
+    fun test_restore_rejects_paid_status_conflict_for_existing_loan_installment_id(): Unit = runBlocking {
+        val loanId = db.loanDao().insertLoan(
+            Loan(
+                loanName = "وام آزمون تعارض پشتیبان",
+                bankName = "بانک آزمون",
+                totalAmount = 1_000L,
+                notes = "اصل وام"
+            )
+        )
+        val installmentId = db.loanDao().insertInstallment(
+            LoanInstallment(
+                loanId = loanId,
+                dueDateShamsi = "1405/09/20",
+                amount = 250L,
+                isPaid = false,
+                paidAt = null,
+                notes = "قسط اصلی"
+            )
+        )
+        val backupRoot = JSONObject(BackupHelper.createBackupJson(repository))
+        val installmentArray = backupRoot.getJSONArray("loan_installments")
+        val backupInstallment = (0 until installmentArray.length())
+            .map { installmentArray.getJSONObject(it) }
+            .single { it.getLong("id") == installmentId }
+        backupInstallment.put("isPaid", true)
+        backupInstallment.put("paidAt", 1_700_000_000_000L)
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backupRoot.toString(), repository))
+        val persisted = db.loanDao().getAllInstallmentsDirect().single { it.id == installmentId }
+        assertFalse(persisted.isPaid)
+        assertNull(persisted.paidAt)
+        assertEquals(250L, persisted.amount)
+    }
+
+    @Test
     fun test_financial_transaction_duplicate_id_cannot_replace_existing_history(): Unit = runBlocking {
         val originalId = db.transactionDao().insertTransaction(
             FinancialTransaction(
