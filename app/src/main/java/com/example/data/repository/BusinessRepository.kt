@@ -340,12 +340,39 @@ class BusinessRepository(private val database: AppDatabase) {
             }
             // Stock is changed only through stock-adjustment or invoice workflows.
             // Ignore stale/edited stock values submitted by the product information form.
+            val effectivePurchasePrice =
+                if (weightedCostInitialized) current.purchasePrice else product.purchasePrice
             productDao.updateProduct(
                 product.copy(
                     currentStock = current.currentStock,
-                    purchasePrice = if (weightedCostInitialized) current.purchasePrice else product.purchasePrice
+                    purchasePrice = effectivePurchasePrice
                 )
             )
+            // A one-time legacy opening-cost correction changes the valuation basis
+            // without changing physical quantity. Preserve that change in stock history
+            // so the first modern cost movement cannot make the correction invisible.
+            if (!current.isService &&
+                !weightedCostInitialized &&
+                product.purchasePrice != current.purchasePrice
+            ) {
+                val correctionTimestamp = System.currentTimeMillis()
+                stockDao.insertMovement(
+                    StockMovement(
+                        productId = current.id,
+                        productName = product.name,
+                        type = "اصلاح_بهای_افتتاحیه",
+                        quantity = 0.0,
+                        previousStock = current.currentStock,
+                        newStock = current.currentStock,
+                        unitPrice = effectivePurchasePrice,
+                        previousPurchaseUnitCost = current.purchasePrice,
+                        newPurchaseUnitCost = effectivePurchasePrice,
+                        reason = "اصلاح بهای مبنای موجودی افتتاحیه هنگام ویرایش کالا",
+                        timestamp = correctionTimestamp,
+                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                    )
+                )
+            }
             current.id
         }
         insertAuditInCurrentTransaction(
