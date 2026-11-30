@@ -8,7 +8,8 @@ import java.math.RoundingMode
  * negative stock. It intentionally does not write to Room or mutate invoices.
  *
  * Quantities use BigDecimal internally so fractional units are not lost.
- * Monetary adjustments are rounded once per allocation using HALF_UP.
+ * Monetary adjustments are rounded cumulatively per shortage layer using HALF_UP,
+ * preventing repeated partial receipts from accumulating rounding drift.
  */
 object NegativeStockFifoAllocator {
 
@@ -19,7 +20,11 @@ object NegativeStockFifoAllocator {
         val sourceInvoiceItemId: Long,
         val createdAt: Long,
         val openQuantity: BigDecimal,
-        val provisionalUnitCost: Long
+        val provisionalUnitCost: Long,
+        /** Exact net cost adjustment already posted for this shortage layer, before rounding. */
+        val priorNetExactAdjustment: BigDecimal = BigDecimal.ZERO,
+        /** Integer ledger total already posted for this shortage layer, including reversals. */
+        val priorNetPostedAdjustment: BigDecimal = BigDecimal.ZERO
     )
 
     data class PurchaseReceipt(
@@ -49,6 +54,20 @@ object NegativeStockFifoAllocator {
         val remainingOpenQuantities: Map<Long, BigDecimal>,
         val unallocatedReceiptQuantity: BigDecimal
     )
+
+    /**
+     * Returns the incremental ledger amount required to make the posted cumulative
+     * adjustment equal HALF_UP(rounding) of the exact net adjustment after a change.
+     * postedNetBeforeChange is the sum of all ALLOCATION and REVERSAL entries for
+     * the shortage layer. This also repairs legacy rounding drift on the next event.
+     */
+    fun adjustmentDeltaToReachRoundedTotal(
+        exactNetAfterChange: BigDecimal,
+        postedNetBeforeChange: BigDecimal
+    ): Long {
+        val roundedTarget = exactNetAfterChange.setScale(0, RoundingMode.HALF_UP)
+        return roundedTarget.subtract(postedNetBeforeChange).longValueExact()
+    }
 
     fun allocate(
         productId: Long,
@@ -109,10 +128,15 @@ object NegativeStockFifoAllocator {
             val allocated = open.min(remainingReceipt).stripTrailingZeros()
             val unitDifference = BigDecimal.valueOf(receipt.actualUnitCost)
                 .subtract(BigDecimal.valueOf(layer.provisionalUnitCost))
-            val adjustment = unitDifference
-                .multiply(allocated)
-                .setScale(0, RoundingMode.HALF_UP)
-                .longValueExact()
+            val exactAdjustmentAfterAllocation = priorExactAdjustment.add(
+                unitDifference.multiply(allocated)
+            )
+            val adjustment = adjustmentDeltaToReachRoundedTotal(
+                exactNetAfterChange = exactAdjustmentAfterAllocation,
+                postedNetBeforeChange = priorPostedAdjustment
+            )
+            priorExactAdjustment = exactAdjustmentAfterAllocation
+            priorPostedAdjustment = priorPostedAdjustment.add(BigDecimal.valueOf(adjustment))
 
             allocations += Allocation(
                 shortageLayerId = layer.id,
