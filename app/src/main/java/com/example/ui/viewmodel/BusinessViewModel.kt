@@ -758,6 +758,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val negativeStockCostAllocations = repository.allNegativeStockCostAllocations
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val openNegativeStockShortageLayers = repository.allOpenNegativeStockShortageLayers
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val recentInvoices = repository.recentInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val unpaidInvoices = repository.unpaidInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val transactions = repository.allTransactions.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -975,13 +977,17 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         accounts,
         cheques,
         combine(
-            repository.allInvoiceItems,
-            repository.allNegativeStockCostAllocations,
+            combine(
+                repository.allInvoiceItems,
+                repository.allNegativeStockCostAllocations,
+                repository.allOpenNegativeStockShortageLayers
+            ) { items, entries, layers -> Triple(items, entries, layers) },
             combine(dateFilter, customDateRange) { filter, range -> filter to range }
-        ) { items, entries, selection ->
-            Triple(items, entries, selection)
+        ) { inventoryData, selection ->
+            inventoryData to selection
         }
-    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, costEntries, selection) ->
+    ) { (invList, txList), (custList, prodList), accList, chList, (inventoryData, selection) ->
+        val (allItemList, costEntries, openShortageLayers) = inventoryData
         val (filter, customRange) = selection
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter {
@@ -1001,7 +1007,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             accounts = accList,
             customers = custList,
             cheques = chList,
-            costAllocations = costEntries
+            costAllocations = costEntries,
+            shortageLayers = openShortageLayers
         )
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
