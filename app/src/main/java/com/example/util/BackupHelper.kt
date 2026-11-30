@@ -1061,13 +1061,20 @@ object BackupHelper {
                 require(allocationPairs.add(pairKey)) {
                     "بازیابی متوقف شد: یک ردیف خرید بیش از یک بار به همان لایه کسری تخصیص یافته است."
                 }
-                val expectedAdjustment = java.math.BigDecimal.valueOf(allocation.actualCost)
+            }
+
+            // Preserve compatibility with legacy backups whose amounts were rounded
+            // independently per allocation, while accepting the newer cumulative-per-layer
+            // ledger where each entry is the residual needed to keep the layer total exact.
+            var legacyRoundingValid = true
+            allocationById.values.forEach { allocation ->
+                val unitDifference = java.math.BigDecimal.valueOf(allocation.actualCost)
                     .subtract(java.math.BigDecimal.valueOf(allocation.provisionalCost))
-                    .multiply(allocation.quantity)
+                val expectedAllocationAdjustment = unitDifference.multiply(allocation.quantity)
                     .setScale(0, java.math.RoundingMode.HALF_UP)
                     .longValueExact()
-                require(allocation.adjustment == expectedAdjustment) {
-                    "بازیابی متوقف شد: تعدیل مبلغ تخصیص با اختلاف بهای واحد و مقدار تخصیص همخوانی ندارد."
+                if (allocation.adjustment != expectedAllocationAdjustment) {
+                    legacyRoundingValid = false
                 }
             }
 
@@ -1098,16 +1105,40 @@ object BackupHelper {
                 }) {
                     "بازیابی متوقف شد: رکورد معکوس‌سازی با تخصیص اولیه خود همخوانی ندارد."
                 }
-                val expectedCumulativeAdjustment = java.math.BigDecimal.valueOf(original.actualCost)
+                val unitDifference = java.math.BigDecimal.valueOf(original.actualCost)
                     .subtract(java.math.BigDecimal.valueOf(original.provisionalCost))
-                    .multiply(reversed)
+                val expectedLegacyReversal = unitDifference.multiply(reversed)
                     .setScale(0, java.math.RoundingMode.HALF_UP)
+                    .negate()
                 val actualReversalAdjustment = reversals.fold(java.math.BigDecimal.ZERO) { total, entry ->
                     total.add(java.math.BigDecimal.valueOf(entry.adjustment))
                 }
-                require(actualReversalAdjustment.compareTo(expectedCumulativeAdjustment.negate()) == 0) {
-                    "بازیابی متوقف شد: مجموع تعدیل‌های معکوس با مقدار برگشت تخصیص همخوانی ندارد."
+                if (actualReversalAdjustment.compareTo(expectedLegacyReversal) != 0) {
+                    legacyRoundingValid = false
                 }
+            }
+
+            val cumulativeRoundingValid = entries.groupBy { it.layerId }.all { (_, layerEntries) ->
+                var exactNetAdjustment = java.math.BigDecimal.ZERO
+                var postedNetAdjustment = java.math.BigDecimal.ZERO
+                layerEntries.forEach { entry ->
+                    val difference = java.math.BigDecimal.valueOf(entry.actualCost)
+                        .subtract(java.math.BigDecimal.valueOf(entry.provisionalCost))
+                    val exactDelta = difference.multiply(entry.quantity)
+                    if (entry.type == "ALLOCATION") {
+                        exactNetAdjustment = exactNetAdjustment.add(exactDelta)
+                    } else {
+                        exactNetAdjustment = exactNetAdjustment.subtract(exactDelta)
+                    }
+                    postedNetAdjustment = postedNetAdjustment.add(
+                        java.math.BigDecimal.valueOf(entry.adjustment)
+                    )
+                }
+                val roundedNetAdjustment = exactNetAdjustment.setScale(0, java.math.RoundingMode.HALF_UP)
+                postedNetAdjustment.compareTo(roundedNetAdjustment) == 0
+            }
+            require(legacyRoundingValid || cumulativeRoundingValid) {
+                "بازیابی متوقف شد: تعدیلات گردکردن دفتر FIFO با مقدار دقیق خالص لایه کسری همخوانی ندارد."
             }
 
             layerFacts.values.forEach { layer ->
