@@ -23,6 +23,8 @@ import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.ui.viewmodel.DateFilter
+import com.example.ui.viewmodel.PersianDateRange
+import com.example.ui.viewmodel.calculateInvoiceGrossProfit
 import com.example.ui.viewmodel.calculateInventoryValuation
 import com.example.ui.viewmodel.calculatePartyBalanceTotals
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
@@ -11022,5 +11024,189 @@ class V8IntegrationTest {
             }
         )
     }
+
+
+    @Test
+    fun test_custom_profit_date_range_is_inclusive_and_uses_jalali_document_date() {
+        val range = PersianDateRange(
+            startDate = "1405/08/05",
+            endDate = "1405/08/15"
+        )
+        val creationTimestamp = System.currentTimeMillis()
+
+        assertTrue(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "۱۴۰۵/۰۸/۰۵",
+                timestampMillis = creationTimestamp,
+                customRange = range
+            )
+        )
+        assertTrue(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "1405/08/15",
+                timestampMillis = creationTimestamp,
+                customRange = range
+            )
+        )
+        assertTrue(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "1405/08/10",
+                timestampMillis = creationTimestamp,
+                customRange = range
+            )
+        )
+        assertFalse(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "1405/08/04",
+                timestampMillis = creationTimestamp,
+                customRange = range
+            )
+        )
+        assertFalse(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "1405/08/16",
+                timestampMillis = creationTimestamp,
+                customRange = range
+            )
+        )
+        assertFalse(
+            DateFilter.CUSTOM.includes(
+                dateShamsi = "1405/08/10",
+                timestampMillis = creationTimestamp,
+                customRange = null
+            )
+        )
+    }
+
+    @Test
+    fun test_profit_period_filters_use_document_date_before_creation_timestamp() {
+        val now = System.currentTimeMillis()
+        val oldDocumentDate = "1400/01/01"
+
+        assertFalse(
+            DateFilter.TODAY.includes(
+                dateShamsi = oldDocumentDate,
+                timestampMillis = now,
+                nowMillis = now
+            )
+        )
+        assertTrue(
+            DateFilter.ALL.includes(
+                dateShamsi = oldDocumentDate,
+                timestampMillis = now,
+                nowMillis = now
+            )
+        )
+    }
+
+    @Test
+    fun test_per_invoice_gross_profit_includes_only_its_fifo_adjustments_and_return_reversal() {
+        val productId = 7001L
+        val saleOne = Invoice(
+            id = 7101L,
+            invoiceNumber = "PROFIT-SALE-ONE",
+            type = "فروش",
+            dateShamsi = "1405/08/05",
+            subtotal = 1_000L,
+            finalTotal = 1_000L,
+            status = "قطعی"
+        )
+        val saleTwo = Invoice(
+            id = 7102L,
+            invoiceNumber = "PROFIT-SALE-TWO",
+            type = "فروش",
+            dateShamsi = "1405/08/06",
+            subtotal = 700L,
+            finalTotal = 700L,
+            status = "قطعی"
+        )
+        val salesReturn = Invoice(
+            id = 7103L,
+            invoiceNumber = "PROFIT-SALES-RETURN",
+            type = "برگشت_فروش",
+            dateShamsi = "1405/08/07",
+            subtotal = 200L,
+            finalTotal = 200L,
+            status = "قطعی"
+        )
+        val items = listOf(
+            InvoiceItem(
+                invoiceId = saleOne.id,
+                productId = productId,
+                productName = "کالای سود یک",
+                quantity = 5.0,
+                unitPrice = 200L,
+                totalPrice = 1_000L,
+                purchaseUnitCost = 100L
+            ),
+            InvoiceItem(
+                invoiceId = saleTwo.id,
+                productId = productId,
+                productName = "کالای سود دو",
+                quantity = 2.0,
+                unitPrice = 350L,
+                totalPrice = 700L,
+                purchaseUnitCost = 150L
+            ),
+            InvoiceItem(
+                invoiceId = salesReturn.id,
+                productId = productId,
+                productName = "کالای برگشتی",
+                quantity = 1.0,
+                unitPrice = 200L,
+                totalPrice = 200L,
+                purchaseUnitCost = 100L
+            )
+        )
+        val allocations = listOf(
+            NegativeStockCostAllocationEntity(
+                id = 7201L,
+                idempotencyKey = "PROFIT-ALLOC-SALE-ONE",
+                entryType = "ALLOCATION",
+                shortageLayerId = 7301L,
+                productId = productId,
+                sourceInvoiceId = saleOne.id,
+                sourceInvoiceItemId = 7401L,
+                purchaseInvoiceId = 7501L,
+                purchaseInvoiceItemId = 7601L,
+                allocatedQuantity = "1",
+                provisionalUnitCost = 50L,
+                actualUnitCost = 100L,
+                adjustmentAmount = 50L,
+                createdAt = 1L
+            ),
+            NegativeStockCostAllocationEntity(
+                id = 7202L,
+                idempotencyKey = "PROFIT-REVERSAL-SALE-RETURN",
+                entryType = "REVERSAL",
+                shortageLayerId = 7301L,
+                productId = productId,
+                sourceInvoiceId = saleOne.id,
+                sourceInvoiceItemId = 7401L,
+                purchaseInvoiceId = 7501L,
+                purchaseInvoiceItemId = 7601L,
+                allocatedQuantity = "1",
+                provisionalUnitCost = 50L,
+                actualUnitCost = 100L,
+                adjustmentAmount = -50L,
+                createdAt = 2L,
+                reversesAllocationId = 7201L,
+                sourceReturnInvoiceId = salesReturn.id,
+                sourceReturnInvoiceItemId = 7403L
+            )
+        )
+
+        val saleOneProfit = calculateInvoiceGrossProfit(saleOne, items, emptyList(), allocations)
+        val saleTwoProfit = calculateInvoiceGrossProfit(saleTwo, items, emptyList(), allocations)
+        val returnProfitImpact = calculateInvoiceGrossProfit(salesReturn, items, emptyList(), allocations)
+
+        assertEquals(450L, saleOneProfit.value)
+        assertFalse(saleOneProfit.overflowed)
+        assertEquals(400L, saleTwoProfit.value)
+        assertFalse(saleTwoProfit.overflowed)
+        assertEquals(-50L, returnProfitImpact.value)
+        assertFalse(returnProfitImpact.overflowed)
+    }
+
 
 }
