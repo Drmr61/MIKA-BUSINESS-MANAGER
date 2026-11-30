@@ -46,6 +46,120 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_purchase_return_rounding_keeps_movement_consistent_with_zero_stock() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون تلرانس برگشت", type = "تأمین‌کننده")
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون تلرانس برگشت", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون تلرانس برگشت", purchasePrice = 100L, currentStock = 0.0)
+        )
+
+        val firstPurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-ROUNDING-SOURCE-1",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                remainingBalance = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تلرانس برگشت",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val firstPurchaseItem = repository.getInvoiceWithItemsDirect(firstPurchaseId)!!.items.single()
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-ROUNDING-SOURCE-2",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 102L,
+                finalTotal = 102L,
+                remainingBalance = 102L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تلرانس برگشت",
+                    quantity = 1.0,
+                    unitPrice = 102L,
+                    totalPrice = 102L
+                )
+            )
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-ROUNDING-SALE",
+                type = "فروش",
+                customerId = customerId,
+                subtotal = 340L,
+                finalTotal = 340L,
+                remainingBalance = 340L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تلرانس برگشت",
+                    quantity = 1.7,
+                    unitPrice = 200L,
+                    totalPrice = 340L
+                )
+            )
+        )
+        assertEquals(0.3, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+
+        val returnQuantity = 0.300000005
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-ROUNDING-PURCHASE-RETURN",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                subtotal = 30L,
+                finalTotal = 30L,
+                remainingBalance = 30L,
+                sourceInvoiceId = firstPurchaseId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون تلرانس برگشت",
+                    quantity = returnQuantity,
+                    unitPrice = 100L,
+                    totalPrice = 30L,
+                    sourceInvoiceItemId = firstPurchaseItem.id
+                )
+            )
+        )
+
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000000001)
+        val returnItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+        assertEquals(returnQuantity, returnItem.quantity, 0.000000001)
+        val movement = db.stockDao().getAllMovementsDirect()
+            .single { it.referenceInvoiceNumber == "RETURN-ROUNDING-PURCHASE-RETURN" }
+        assertEquals(0.0, movement.newStock, 0.000000001)
+        assertEquals(-0.3, movement.quantity, 0.000000001)
+        assertEquals(
+            movement.newStock,
+            movement.previousStock + movement.quantity,
+            0.000000001
+        )
+    }
+
+    @Test
     fun test_manual_stock_rounding_keeps_movement_consistent_with_zero_stock() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون تلرانس موجودی", purchasePrice = 100L, currentStock = 0.3)
