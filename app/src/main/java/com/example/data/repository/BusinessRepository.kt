@@ -3261,9 +3261,31 @@ class BusinessRepository(private val database: AppDatabase) {
         require(quantityDelta > 0.0 || newStock >= -1e-8) {
             "خروج دستی یا ضایعات نمی‌تواند موجودی انبار را منفی کند؛ برای فروشِ دارای کسری، فاکتور فروش را ثبت کنید."
         }
-        productDao.updateStock(productId, if (quantityDelta < 0.0 && kotlin.math.abs(newStock) <= 1e-8) 0.0 else newStock)
 
-        stockDao.insertMovement(
+        // A write-off is a non-cash operating expense. Calculate it before changing
+        // stock so invalid legacy costs or Long overflow abort the whole transaction.
+        val writeOffExpenseAmount = if (type == "ضایعات") {
+            require(product.purchasePrice >= 0L) {
+                "بهای خرید کالا برای محاسبه هزینه ضایعات معتبر نیست؛ ابتدا بهای کالا را اصلاح کنید."
+            }
+            try {
+                BigDecimal.valueOf(quantityDelta).negate()
+                    .multiply(BigDecimal.valueOf(product.purchasePrice))
+                    .setScale(0, RoundingMode.DOWN)
+                    .longValueExact()
+            } catch (_: ArithmeticException) {
+                throw IllegalArgumentException("ارزش ضایعات از محدوده مبلغ قابل ثبت خارج است؛ عملیات انجام نشد.")
+            }
+        } else null
+
+        val operationTimestamp = System.currentTimeMillis()
+        val operationDateShamsi = PersianDateHelper.getTodayPersianString()
+        productDao.updateStock(
+            productId,
+            if (quantityDelta < 0.0 && kotlin.math.abs(newStock) <= 1e-8) 0.0 else newStock
+        )
+
+        val stockMovementId = stockDao.insertMovement(
             StockMovement(
                 productId = productId,
                 productName = product.name,
@@ -3275,15 +3297,36 @@ class BusinessRepository(private val database: AppDatabase) {
                 previousPurchaseUnitCost = product.purchasePrice,
                 newPurchaseUnitCost = product.purchasePrice,
                 reason = reason,
-                timestamp = System.currentTimeMillis(),
-                dateShamsi = PersianDateHelper.getTodayPersianString()
+                timestamp = operationTimestamp,
+                dateShamsi = operationDateShamsi
             )
         )
+
+        if (type == "ضایعات" && writeOffExpenseAmount != null && writeOffExpenseAmount > 0L) {
+            transactionDao.insertTransaction(
+                FinancialTransaction(
+                    type = "هزینه",
+                    amount = writeOffExpenseAmount,
+                    category = "ضایعات انبار",
+                    paymentMethod = "غیرنقدی",
+                    trackingNumber = "STOCK-MOVEMENT:$stockMovementId",
+                    description = "هزینه غیرنقدی ضایعات کالای ${product.name}؛ مقدار: ${-quantityDelta}؛ علت: ${reason.trim()}",
+                    timestamp = operationTimestamp,
+                    dateShamsi = operationDateShamsi
+                )
+            )
+        }
+
         insertAuditInCurrentTransaction(
-            action = "اصلاح موجودی",
+            action = if (type == "ضایعات") "ثبت ضایعات و هزینه غیرنقدی" else "اصلاح موجودی",
             entityType = "انبار",
             entityId = productId,
-            description = "اصلاح موجودی ${product.name}: $reason"
+            description = if (type == "ضایعات") {
+                "ضایعات ${product.name} به مبلغ هزینه غیرنقدی ${writeOffExpenseAmount ?: 0L}: $reason"
+            } else {
+                "اصلاح موجودی ${product.name}: $reason"
+            },
+            dateShamsi = operationDateShamsi
         )
     }
 
