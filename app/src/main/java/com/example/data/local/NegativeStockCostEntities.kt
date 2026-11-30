@@ -160,6 +160,13 @@ interface NegativeStockCostDao {
     @Query("SELECT * FROM negative_stock_shortage_layers ORDER BY id ASC")
     suspend fun getAllShortageLayersDirect(): List<NegativeStockShortageLayerEntity>
 
+    @Query("""
+        SELECT * FROM negative_stock_shortage_layers
+        WHERE openQuantity != '0'
+        ORDER BY productId ASC, createdAt ASC, sourceInvoiceId ASC, sourceInvoiceItemId ASC, id ASC
+    """)
+    fun observeOpenShortageLayers(): Flow<List<NegativeStockShortageLayerEntity>>
+
     @Query("SELECT * FROM negative_stock_cost_allocations ORDER BY id ASC")
     suspend fun getAllCostAllocationsDirect(): List<NegativeStockCostAllocationEntity>
 
