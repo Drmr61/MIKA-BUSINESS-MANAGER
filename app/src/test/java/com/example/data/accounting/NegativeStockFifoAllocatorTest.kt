@@ -157,4 +157,102 @@ class NegativeStockFifoAllocatorTest {
             NegativeStockFifoAllocator.quantity(Double.POSITIVE_INFINITY)
         }
     }
+
+    @Test
+    fun repeated_partial_receipts_carry_rounding_remainder_per_shortage_layer() {
+        val first = NegativeStockFifoAllocator.allocate(
+            productId = 7L,
+            layers = listOf(layer(1L, 10L, 10L, "5")),
+            receipt = receipt("2.5", 101L, at = 100L)
+        )
+        assertEquals(3L, first.allocations.single().adjustmentAmount)
+        assertEquals("2.5", first.remainingOpenQuantities[1L]!!.toPlainString())
+
+        val second = NegativeStockFifoAllocator.allocate(
+            productId = 7L,
+            layers = listOf(
+                layer(1L, 10L, 10L, "2.5").copy(
+                    priorNetExactAdjustment = BigDecimal("2.5"),
+                    priorNetPostedAdjustment = BigDecimal("3")
+                )
+            ),
+            receipt = receipt("2.5", 101L, at = 200L)
+        )
+        assertEquals(2L, second.allocations.single().adjustmentAmount)
+        assertEquals(
+            5L,
+            first.allocations.sumOf { it.adjustmentAmount } +
+                second.allocations.sumOf { it.adjustmentAmount }
+        )
+        assertEquals(
+            5L,
+            NegativeStockFifoAllocator.adjustmentDeltaToReachRoundedTotal(
+                exactNetAfterChange = BigDecimal("5.0"),
+                postedNetBeforeChange = BigDecimal.ZERO
+            )
+        )
+    }
+
+    @Test
+    fun partial_return_reversal_carries_rounding_remainder_across_allocations() {
+        // Two separate 2.5-unit receipts each have an exact 2.5-unit cost delta.
+        // The cumulative layer adjustment is 5, not 3 + 3 = 6.
+        val firstAdjustment = 3L
+        val secondAdjustment = 2L
+        val postedBeforeReturn = BigDecimal.valueOf(firstAdjustment + secondAdjustment)
+        val exactBeforeReturn = BigDecimal("5.0")
+
+        // Return one unit from the latest receipt: exact remaining delta is 4.
+        val firstReversal = NegativeStockFifoAllocator.adjustmentDeltaToReachRoundedTotal(
+            exactNetAfterChange = exactBeforeReturn.subtract(BigDecimal("1.0")),
+            postedNetBeforeChange = postedBeforeReturn
+        )
+        assertEquals(-1L, firstReversal)
+        val postedAfterFirstReturn = postedBeforeReturn.add(BigDecimal.valueOf(firstReversal))
+
+        // Return another 1.5 units from that same receipt: remaining delta is 2.5,
+        // which rounds to 3; the second reversal therefore contributes -1.
+        val secondReversal = NegativeStockFifoAllocator.adjustmentDeltaToReachRoundedTotal(
+            exactNetAfterChange = BigDecimal("2.5"),
+            postedNetBeforeChange = postedAfterFirstReturn
+        )
+        assertEquals(-1L, secondReversal)
+        val postedAfterSecondReturn = postedAfterFirstReturn.add(BigDecimal.valueOf(secondReversal))
+        assertEquals(BigDecimal("3"), postedAfterSecondReturn)
+
+        // Returning the remaining 2.5 units removes the final adjustment exactly.
+        val finalReversal = NegativeStockFifoAllocator.adjustmentDeltaToReachRoundedTotal(
+            exactNetAfterChange = BigDecimal.ZERO,
+            postedNetBeforeChange = postedAfterSecondReturn
+        )
+        assertEquals(-3L, finalReversal)
+        assertEquals(
+            BigDecimal.ZERO,
+            postedAfterSecondReturn.add(BigDecimal.valueOf(finalReversal))
+        )
+    }
+
+    @Test
+    fun cumulative_rounding_is_symmetric_for_cheaper_purchase_receipts() {
+        val first = NegativeStockFifoAllocator.allocate(
+            productId = 7L,
+            layers = listOf(layer(1L, 10L, 10L, "5", provisionalCost = 101L)),
+            receipt = receipt("2.5", 100L, at = 100L)
+        )
+        val second = NegativeStockFifoAllocator.allocate(
+            productId = 7L,
+            layers = listOf(
+                layer(1L, 10L, 10L, "2.5", provisionalCost = 101L).copy(
+                    priorNetExactAdjustment = BigDecimal("-2.5"),
+                    priorNetPostedAdjustment = BigDecimal("-3")
+                )
+            ),
+            receipt = receipt("2.5", 100L, at = 200L)
+        )
+        assertEquals(-3L, first.allocations.single().adjustmentAmount)
+        assertEquals(-2L, second.allocations.single().adjustmentAmount)
+        assertEquals(-5L, first.allocations.single().adjustmentAmount + second.allocations.single().adjustmentAmount)
+    }
+
+
 }
