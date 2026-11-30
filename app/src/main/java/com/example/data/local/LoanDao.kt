@@ -17,6 +17,6 @@ interface LoanDao {
     @Update suspend fun updateInstallment(item: LoanInstallment)
     @Query("UPDATE loan_installments SET isPaid = :paid, paidAt = :paidAt WHERE id = :id") suspend fun setInstallmentPaid(id: Long, paid: Boolean, paidAt: Long?)
     @Query("DELETE FROM loan_installments WHERE id = :id") suspend fun deleteInstallment(id: Long)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertLoans(items: List<Loan>)
-    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertInstallments(items: List<LoanInstallment>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertLoans(items: List<Loan>)
+    @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insertInstallments(items: List<LoanInstallment>)
 }
