@@ -869,15 +869,26 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.loanId != incoming.optLong("loanId", 0L) ||
-                old.dueDateShamsi != incoming.optString("dueDateShamsi") ||
-                old.amount != incoming.optLong("amount", 0L)
+            val incomingPaidAt = if (!incoming.has("paidAt")) old.paidAt
+                else if (incoming.isNull("paidAt")) null else incoming.optLong("paidAt")
+            old.loanId != incoming.optLong("loanId", old.loanId) ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi", old.dueDateShamsi) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.isPaid != incoming.optBoolean("isPaid", old.isPaid) ||
+                old.paidAt != incomingPaidAt ||
+                old.notes != incoming.optString("notes", old.notes)
         }
         @Suppress("UNCHECKED_CAST")
         check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.action != incoming.optString("action") ||
-                old.entityType != incoming.optString("entityType")
+            val incomingEntityId = if (!incoming.has("entityId")) old.entityId
+                else if (incoming.isNull("entityId")) null else incoming.optLong("entityId")
+            old.action != incoming.optString("action", old.action) ||
+                old.entityType != incoming.optString("entityType", old.entityType) ||
+                old.entityId != incomingEntityId ||
+                old.description != incoming.optString("description", old.description) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi)
         }
 
         // Validate accounting semantics, not just row IDs: every layer must belong to
