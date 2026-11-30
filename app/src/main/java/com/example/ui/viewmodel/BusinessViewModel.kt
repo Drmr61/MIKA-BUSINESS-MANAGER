@@ -521,7 +521,8 @@ private data class ExactDashboardMoney(
     val inventoryValue: java.math.BigInteger,
     val inventoryShortfallCost: java.math.BigInteger,
     val pendingChequesAmount: java.math.BigInteger,
-    val negativeStockProductCount: Int
+    val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int
 )
 
 private fun calculateExactDashboardMoney(
@@ -532,7 +533,8 @@ private fun calculateExactDashboardMoney(
     accounts: List<BankAccount>,
     customers: List<Customer>,
     cheques: List<Cheque>,
-    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList(),
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
 ): ExactDashboardMoney {
     val (totalSales, totalPurchases) = calculateNetSalesAndPurchasesExact(invoices)
     val totalCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products, costAllocations)
@@ -544,8 +546,10 @@ private fun calculateExactDashboardMoney(
         total.add(java.math.BigInteger.valueOf(account.currentBalance))
     }
     val (totalReceivables, totalPayables) = calculatePartyBalanceTotalsExact(customers)
-    val (inventoryValue, inventoryShortfallCost, negativeStockProductCount) =
-        calculateInventoryValuationExact(products)
+    val inventory = calculateInventoryValuationExact(products, shortageLayers)
+    val inventoryValue = inventory.positiveStockValue
+    val inventoryShortfallCost = inventory.shortfallCost
+    val negativeStockProductCount = inventory.negativeStockProductCount
     val pendingChequesAmount = cheques.asSequence()
         .filter { it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING }
         .fold(BIG_ZERO) { total, cheque ->
@@ -566,7 +570,8 @@ private fun calculateExactDashboardMoney(
         inventoryValue = inventoryValue,
         inventoryShortfallCost = inventoryShortfallCost,
         pendingChequesAmount = pendingChequesAmount,
-        negativeStockProductCount = negativeStockProductCount
+        negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = inventory.unreconciledShortageProductCount
     )
 }
 
@@ -591,6 +596,7 @@ private fun ExactDashboardMoney.toDashboardMetrics(): DashboardMetrics {
         inventoryValue = inventoryValue.toSafeLongAmount().value,
         inventoryShortfallCost = inventoryShortfallCost.toSafeLongAmount().value,
         negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = unreconciledShortageProductCount,
         pendingChequesAmount = pendingChequesAmount.toSafeLongAmount().value,
         hasFinancialOverflow = amounts.any { it.overflowed }
     )
@@ -604,7 +610,8 @@ internal fun calculateDashboardFinancialMetrics(
     accounts: List<BankAccount>,
     customers: List<Customer>,
     cheques: List<Cheque>,
-    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList(),
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
 ): DashboardMetrics = calculateExactDashboardMoney(
     invoices = invoices,
     invoiceItems = invoiceItems,
@@ -613,7 +620,8 @@ internal fun calculateDashboardFinancialMetrics(
     accounts = accounts,
     customers = customers,
     cheques = cheques,
-    costAllocations = costAllocations
+    costAllocations = costAllocations,
+    shortageLayers = shortageLayers
 ).toDashboardMetrics()
 
 data class DashboardMetrics(
@@ -630,6 +638,7 @@ data class DashboardMetrics(
     val inventoryValue: Long = 0L,   // ارزش موجودی مثبت انبار
     val inventoryShortfallCost: Long = 0L,
     val negativeStockProductCount: Int = 0,
+    val unreconciledShortageProductCount: Int = 0,
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
