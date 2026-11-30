@@ -352,6 +352,7 @@ class BusinessRepository(private val database: AppDatabase) {
             // without changing physical quantity. Preserve that change in stock history
             // so the first modern cost movement cannot make the correction invisible.
             if (!current.isService &&
+                !product.isService &&
                 !weightedCostInitialized &&
                 product.purchasePrice != current.purchasePrice
             ) {
