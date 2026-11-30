@@ -46,6 +46,26 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_empty_product_cost_remains_editable_before_first_stock_movement() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای خالی برای اصلاح بهای خرید", purchasePrice = 100L)
+        )
+        assertTrue(db.stockDao().getMovementsForProductDirect(productId).isEmpty())
+
+        repository.saveProduct(
+            db.productDao().getProductByIdDirect(productId)!!.copy(purchasePrice = 125L)
+        )
+        assertEquals(125L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        assertTrue(db.stockDao().getMovementsForProductDirect(productId).isEmpty())
+
+        repository.saveProduct(
+            db.productDao().getProductByIdDirect(productId)!!.copy(purchasePrice = 130L)
+        )
+        assertEquals(130L, db.productDao().getProductByIdDirect(productId)!!.purchasePrice)
+        assertTrue(db.stockDao().getMovementsForProductDirect(productId).isEmpty())
+    }
+
+    @Test
     fun test_inventory_write_off_cost_overflow_rolls_back_all_changes() = runBlocking {
         val productId = repository.saveProduct(
             Product(
