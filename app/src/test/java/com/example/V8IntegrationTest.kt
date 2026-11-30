@@ -6381,6 +6381,19 @@ class V8IntegrationTest {
         assertEquals(1, valuation.negativeStockProductCount)
         assertEquals(0, valuation.unreconciledShortageProductCount)
 
+        val dashboardMetrics = calculateDashboardFinancialMetrics(
+            invoices = emptyList(),
+            invoiceItems = emptyList(),
+            products = listOf(product),
+            transactions = emptyList(),
+            accounts = emptyList(),
+            customers = emptyList(),
+            cheques = emptyList(),
+            shortageLayers = openLayers
+        )
+        assertEquals(140L, dashboardMetrics.inventoryShortfallCost)
+        assertEquals(0, dashboardMetrics.unreconciledShortageProductCount)
+
         // The old product-average-only calculation would value both units at 80.
         val legacyFallback = calculateInventoryValuation(listOf(product))
         assertEquals(160L, legacyFallback.shortfallCost)
