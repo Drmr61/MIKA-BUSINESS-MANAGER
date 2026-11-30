@@ -26,10 +26,10 @@ interface NoteDao {
     @Query("SELECT * FROM notes ORDER BY id ASC")
     suspend fun getAllNotesDirect(): List<Note>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertNote(note: Note): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertNotes(notes: List<Note>)
 
     @Update
