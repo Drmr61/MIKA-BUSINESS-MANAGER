@@ -24,6 +24,7 @@ import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.calculateSafeLongSum
 import com.example.ui.viewmodel.calculateSafeLongDifference
 import com.example.ui.viewmodel.calculateSafeProductValue
+import com.example.ui.viewmodel.calculateProductShortfallValuation
 import com.example.ui.viewmodel.calculateInvoiceGrossProfit
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -36,6 +37,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
     val invoiceItems by viewModel.invoiceItems.collectAsStateWithLifecycle()
     val costAllocations by viewModel.negativeStockCostAllocations.collectAsStateWithLifecycle()
+    val openShortageLayers by viewModel.openNegativeStockShortageLayers.collectAsStateWithLifecycle()
     val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
     val customers by viewModel.customers.collectAsStateWithLifecycle()
@@ -126,10 +128,16 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     val netPartyPosition = remember(metrics.totalReceivables, metrics.totalPayables) {
         calculateSafeLongDifference(metrics.totalReceivables, metrics.totalPayables)
     }
-    val negativeStockCostOverflowed = remember(negativeStockProducts) {
-        negativeStockProducts.any { product ->
-            calculateSafeProductValue(-product.currentStock, product.purchasePrice).overflowed
+    val negativeStockValuations = remember(negativeStockProducts, openShortageLayers) {
+        negativeStockProducts.associate { product ->
+            product.id to calculateProductShortfallValuation(
+                product = product,
+                shortageLayers = openShortageLayers.filter { it.productId == product.id }
+            )
         }
+    }
+    val negativeStockCostOverflowed = remember(negativeStockValuations) {
+        negativeStockValuations.values.any { it.amount.overflowed }
     }
 
     LazyColumn(
@@ -504,6 +512,11 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         label = "کالاهای دارای موجودی منفی",
                         value = CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString())
                     )
+                    ReportLine(
+                        label = "کالاهای کسری نیازمند تطبیق دفتر FIFO",
+                        value = CurrencyFormatter.formatInput(metrics.unreconciledShortageProductCount.toString()),
+                        color = if (metrics.unreconciledShortageProductCount > 0) RoseExpense else MaterialTheme.colorScheme.onSurface
+                    )
                     ReportLine(label = "تعداد فاکتورهای تسویه‌نشده فعلی", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
                     ReportLine(label = "چک‌های دریافتی فعلی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
                 }
@@ -524,7 +537,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            "این کالاها با موجودی منفی ثبت شده‌اند؛ بهای کسری برآوردی بر اساس قیمت خرید فعلی است و بدهی قطعی محسوب نمی‌شود.",
+                            "اگر مقدار لایه‌های باز FIFO با کسری واقعی انبار برابر باشد، بهای هر لایه بر اساس بهای موقت همان فروش محاسبه می‌شود؛ در سوابق قدیمی یا ناسازگار، برآورد قیمت خرید فعلی نمایش داده می‌شود.",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -538,12 +551,16 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         Spacer(Modifier.height(8.dp))
                         negativeStockProducts.forEach { product ->
                             val shortageQuantity = -product.currentStock
-                            val estimatedCost = calculateSafeProductValue(
-                                shortageQuantity,
-                                product.purchasePrice
-                            ).value
+                            val valuation = negativeStockValuations[product.id]
+                            val estimatedCost = valuation?.amount?.value
+                                ?: calculateSafeProductValue(shortageQuantity, product.purchasePrice).value
+                            val valuationLabel = if (valuation?.hasMatchingFifoLayers == true) {
+                                " (بر اساس لایه FIFO)"
+                            } else {
+                                " (برآورد)"
+                            }
                             ReportLine(
-                                label = "${product.name}: کسری ${CurrencyFormatter.formatQuantity(shortageQuantity, product.unit)}",
+                                label = "${product.name}: کسری ${CurrencyFormatter.formatQuantity(shortageQuantity, product.unit)}$valuationLabel",
                                 value = CurrencyFormatter.formatAmount(estimatedCost, currency),
                                 color = RoseExpense
                             )
