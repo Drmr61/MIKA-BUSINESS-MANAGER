@@ -83,6 +83,18 @@ class V8IntegrationTest {
         val accountBalancesAfter = repository.getActiveAccountsDirect()
             .associate { it.id to it.currentBalance }
         assertEquals(accountBalancesBefore, accountBalancesAfter)
+
+        val metrics = calculateDashboardFinancialMetrics(
+            invoices = emptyList(),
+            invoiceItems = emptyList(),
+            products = listOf(productAfter),
+            transactions = db.transactionDao().getAllTransactionsDirect(),
+            accounts = repository.getActiveAccountsDirect(),
+            customers = emptyList(),
+            cheques = emptyList()
+        )
+        assertEquals(200L, metrics.totalExpenses)
+        assertEquals(-200L, metrics.netProfit)
     }
 
     @Test
