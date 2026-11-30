@@ -3318,7 +3318,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     category = "ضایعات انبار",
                     paymentMethod = PaymentMethod.NON_CASH,
                     trackingNumber = "STOCK-MOVEMENT:$stockMovementId",
-                    description = "هزینه غیرنقدی ضایعات کالای ${product.name}؛ مقدار: ${-quantityDelta}؛ علت: ${reason.trim()}",
+                    description = "هزینه غیرنقدی ضایعات کالای ${product.name}؛ مقدار: ${-appliedQuantityDelta}؛ علت: ${reason.trim()}",
                     timestamp = operationTimestamp,
                     dateShamsi = operationDateShamsi
                 )
