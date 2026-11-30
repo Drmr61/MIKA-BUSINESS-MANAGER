@@ -46,6 +46,35 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_inventory_write_off_cost_overflow_rolls_back_all_changes() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون سرریز هزینه ضایعات",
+                purchasePrice = Long.MAX_VALUE,
+                currentStock = 3.0
+            )
+        )
+        val productBefore = db.productDao().getProductByIdDirect(productId)!!
+        val movementsBefore = db.stockDao().getMovementsForProductDirect(productId)
+        val transactionsBefore = db.transactionDao().getAllTransactionsDirect()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = productId,
+                    quantityDelta = -2.0,
+                    type = "ضایعات",
+                    reason = "آزمون سرریز"
+                )
+            }
+        }
+
+        assertEquals(productBefore, db.productDao().getProductByIdDirect(productId))
+        assertEquals(movementsBefore, db.stockDao().getMovementsForProductDirect(productId))
+        assertEquals(transactionsBefore, db.transactionDao().getAllTransactionsDirect())
+    }
+
+    @Test
     fun test_inventory_write_off_posts_non_cash_expense_without_changing_bank_balance() = runBlocking {
         val productId = repository.saveProduct(
             Product(
