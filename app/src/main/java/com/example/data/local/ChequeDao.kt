@@ -61,10 +61,10 @@ interface ChequeDao {
     @Query("SELECT * FROM cheques WHERE type = :type ORDER BY id ASC")
     suspend fun getAllChequesByTypeDirect(type: String): List<Cheque>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCheque(cheque: Cheque): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertCheques(cheques: List<Cheque>)
 
     @Update
