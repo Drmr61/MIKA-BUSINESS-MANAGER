@@ -3225,7 +3225,10 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         val newStock = product.currentStock + quantityDelta
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
-        productDao.updateStock(productId, newStock)
+        require(quantityDelta > 0.0 || newStock >= -1e-8) {
+            "خروج دستی یا ضایعات نمی‌تواند موجودی انبار را منفی کند؛ برای فروشِ دارای کسری، فاکتور فروش را ثبت کنید."
+        }
+        productDao.updateStock(productId, if (quantityDelta < 0.0 && kotlin.math.abs(newStock) <= 1e-8) 0.0 else newStock)
 
         stockDao.insertMovement(
             StockMovement(
