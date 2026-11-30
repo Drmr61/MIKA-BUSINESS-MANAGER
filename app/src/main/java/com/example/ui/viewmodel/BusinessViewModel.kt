@@ -28,13 +28,23 @@ enum class ScreenTab(val title: String) {
     SETTINGS("تنظیمات")
 }
 
+data class PersianDateRange(
+    val startDate: String,
+    val endDate: String
+) {
+    fun contains(canonicalDate: String): Boolean =
+        canonicalDate >= startDate && canonicalDate <= endDate
+}
+
 enum class DateFilter(val title: String) {
-    TODAY("امروز"),
+    TODAY("روز جاری"),
     THIS_WEEK("۷ روز اخیر"),
-    THIS_MONTH("این ماه"),
-    THIS_YEAR("امسال"),
+    THIS_MONTH("ماه جاری"),
+    THIS_YEAR("سال جاری"),
+    CUSTOM("بازه دلخواه"),
     ALL("همه زمان‌ها");
 
+    /** Legacy timestamp-only matcher retained for non-report callers. */
     fun includes(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean =
         when (this) {
             TODAY -> PersianDateHelper.isToday(timestampMillis)
@@ -42,8 +52,34 @@ enum class DateFilter(val title: String) {
                 nowMillis - timestampMillis <= 7L * 24L * 60L * 60L * 1000L
             THIS_MONTH -> PersianDateHelper.isThisMonth(timestampMillis)
             THIS_YEAR -> PersianDateHelper.isThisYear(timestampMillis)
+            CUSTOM -> false
             ALL -> true
         }
+
+    /**
+     * Financial reports use the document's Jalali date, not the creation timestamp.
+     * Timestamp is a compatibility fallback only for legacy rows with missing/invalid dates.
+     */
+    fun includes(
+        dateShamsi: String,
+        timestampMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        customRange: PersianDateRange? = null
+    ): Boolean {
+        val reportDate = runCatching {
+            PersianDateHelper.normalizeAndValidateDate(dateShamsi)
+        }.getOrNull() ?: PersianDateHelper.formatTimestampToPersian(timestampMillis)
+        val today = PersianDateHelper.getTodayPersianString()
+        return when (this) {
+            TODAY -> reportDate == today
+            THIS_WEEK -> nowMillis >= timestampMillis &&
+                nowMillis - timestampMillis <= 7L * 24L * 60L * 60L * 1000L
+            THIS_MONTH -> reportDate.take(7) == today.take(7)
+            THIS_YEAR -> reportDate.take(4) == today.take(4)
+            CUSTOM -> customRange?.contains(reportDate) == true
+            ALL -> true
+        }
+    }
 }
 
 internal data class SafeLongAmount(
@@ -326,6 +362,29 @@ internal fun calculateGrossProfit(
     costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
 ): Long = calculateGrossProfitExact(invoices, invoiceItems, products, costAllocations).toSafeLongAmount().value
 
+/**
+ * Calculates the gross-profit contribution of exactly one finalized sales or sales-return
+ * invoice. Later FIFO allocations remain attached to their source sale; return reversals
+ * remain attached to the return document, matching the period-report policy.
+ */
+internal fun calculateInvoiceGrossProfit(
+    invoice: Invoice,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): SafeLongAmount {
+    if (invoice.status != "قطعی" || invoice.type !in listOf("فروش", "برگشت_فروش")) {
+        return SafeLongAmount(0L, false)
+    }
+    val ownItems = invoiceItems.filter { it.invoiceId == invoice.id }
+    return calculateGrossProfitExact(
+        invoices = listOf(invoice),
+        invoiceItems = ownItems,
+        products = products,
+        costAllocations = costAllocations
+    ).toSafeLongAmount()
+}
+
 private fun sumTransactionAmountsExact(
     transactions: List<FinancialTransaction>,
     type: String
@@ -479,9 +538,29 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Date Filter for Dashboard and Reports
     private val _dateFilter = MutableStateFlow(DateFilter.THIS_MONTH)
     val dateFilter: StateFlow<DateFilter> = _dateFilter.asStateFlow()
+    private val _customDateRange = MutableStateFlow(
+        PersianDateRange(
+            startDate = PersianDateHelper.getTodayPersianString(),
+            endDate = PersianDateHelper.getTodayPersianString()
+        )
+    )
+    val customDateRange: StateFlow<PersianDateRange> = _customDateRange.asStateFlow()
 
     fun setDateFilter(filter: DateFilter) {
         _dateFilter.value = filter
+    }
+
+    /** Applies a validated inclusive Jalali date range for custom profit reports. */
+    fun setCustomDateRange(startDate: String, endDate: String): Pair<Boolean, String> {
+        return try {
+            val start = PersianDateHelper.normalizeAndValidateDate(startDate)
+            val end = PersianDateHelper.normalizeAndValidateDate(endDate)
+            require(start <= end) { "تاریخ شروع نباید بعد از تاریخ پایان باشد." }
+            _customDateRange.value = PersianDateRange(start, end)
+            true to "بازه گزارش از $start تا $end اعمال شد."
+        } catch (error: IllegalArgumentException) {
+            false to (error.message ?: "تاریخ‌های بازه گزارش معتبر نیستند.")
+        }
     }
 
     // App Security Lock
@@ -553,6 +632,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val lowStockProducts = repository.lowStockProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoices = repository.allInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val negativeStockCostAllocations = repository.allNegativeStockCostAllocations
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val recentInvoices = repository.recentInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val unpaidInvoices = repository.unpaidInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val transactions = repository.allTransactions.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -769,13 +850,22 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(customers, products) { cust, prod -> Pair(cust, prod) },
         accounts,
         cheques,
-        combine(repository.allInvoiceItems, repository.allNegativeStockCostAllocations, dateFilter) { items, entries, filter ->
-            Triple(items, entries, filter)
+        combine(
+            repository.allInvoiceItems,
+            repository.allNegativeStockCostAllocations,
+            combine(dateFilter, customDateRange) { filter, range -> filter to range }
+        ) { items, entries, selection ->
+            Triple(items, entries, selection)
         }
-    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, costEntries, filter) ->
+    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, costEntries, selection) ->
+        val (filter, customRange) = selection
         val now = System.currentTimeMillis()
-        val filteredInvoices = invList.filter { filter.includes(it.timestamp, now) }
-        val filteredTransactions = txList.filter { filter.includes(it.timestamp, now) }
+        val filteredInvoices = invList.filter {
+            filter.includes(it.dateShamsi, it.timestamp, now, customRange)
+        }
+        val filteredTransactions = txList.filter {
+            filter.includes(it.dateShamsi, it.timestamp, now, customRange)
+        }
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
         val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
 
