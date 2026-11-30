@@ -76,8 +76,6 @@ interface ProductDao {
     @Query("UPDATE products SET currentStock = :newStock, purchasePrice = :newPurchasePrice WHERE id = :id")
     suspend fun updateStockAndPurchasePrice(id: Long, newStock: Double, newPurchasePrice: Long)
 
-    @Query("UPDATE products SET currentStock = currentStock + :delta WHERE id = :id")
-    suspend fun adjustStock(id: Long, delta: Double)
 
     @Query("SELECT * FROM products WHERE isService = 0 AND currentStock <= minStockAlert")
     fun getLowStockProducts(): Flow<List<Product>>
