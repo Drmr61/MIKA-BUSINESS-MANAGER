@@ -11198,6 +11198,287 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_purchase_return_cannot_make_available_stock_negative_atomically() : Unit = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده برگشت بیش از موجودی", type = "تأمین‌کننده")
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری فروش پیش از برگشت خرید", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای برگشت بیش از موجودی",
+                purchasePrice = 100L,
+                salePrice = 300L,
+                currentStock = 0.0
+            )
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-AVAILABILITY-SOURCE",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت بیش از موجودی",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت بیش از موجودی",
+                    quantity = 5.0,
+                    unitPrice = 200L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-AVAILABILITY-SALE",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری فروش پیش از برگشت خرید",
+                subtotal = 1_200L,
+                finalTotal = 1_200L,
+                remainingBalance = 1_200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت بیش از موجودی",
+                    quantity = 4.0,
+                    unitPrice = 300L,
+                    totalPrice = 1_200L
+                )
+            )
+        )
+
+        val beforeReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(1.0, beforeReturn.currentStock, 0.0001)
+        val movementsBefore = db.stockDao().getAllMovementsDirect()
+        val invoicesBefore = db.invoiceDao().getAllInvoicesDirect()
+        val supplierBalanceBefore = db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-RETURN-AVAILABILITY-TOO-MUCH",
+                        type = "برگشت_خرید",
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده برگشت بیش از موجودی",
+                        subtotal = 400L,
+                        finalTotal = 400L,
+                        remainingBalance = 400L,
+                        sourceInvoiceId = purchaseId,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای برگشت بیش از موجودی",
+                            quantity = 2.0,
+                            unitPrice = 200L,
+                            totalPrice = 400L,
+                            sourceInvoiceItemId = sourceItem.id
+                        )
+                    )
+                )
+            }
+        }
+
+        val afterRejectedReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(beforeReturn.currentStock, afterRejectedReturn.currentStock, 0.0001)
+        assertEquals(beforeReturn.purchasePrice, afterRejectedReturn.purchasePrice)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect())
+        assertEquals(
+            invoicesBefore.map { it.id }.toSet(),
+            db.invoiceDao().getAllInvoicesDirect().map { it.id }.toSet()
+        )
+        assertEquals(
+            supplierBalanceBefore,
+            db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance
+        )
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-AVAILABILITY-TOO-MUCH"))
+    }
+
+    @Test
+    fun test_purchase_return_to_zero_stock_requires_zero_remaining_carrying_value() : Unit = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده اختلاف ارزش برگشت کامل", type = "تأمین‌کننده")
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری فروش اختلاف ارزش برگشت کامل", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای اختلاف ارزش برگشت کامل",
+                purchasePrice = 300L,
+                salePrice = 300L,
+                currentStock = 10.0
+            )
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-ZERO-VALUE-SOURCE",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده اختلاف ارزش برگشت کامل",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای اختلاف ارزش برگشت کامل",
+                    quantity = 10.0,
+                    unitPrice = 100L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-ZERO-VALUE-SALE",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری فروش اختلاف ارزش برگشت کامل",
+                subtotal = 3_000L,
+                finalTotal = 3_000L,
+                remainingBalance = 3_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای اختلاف ارزش برگشت کامل",
+                    quantity = 10.0,
+                    unitPrice = 300L,
+                    totalPrice = 3_000L
+                )
+            )
+        )
+
+        val beforeReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(10.0, beforeReturn.currentStock, 0.0001)
+        assertEquals(200L, beforeReturn.purchasePrice)
+        val movementsBefore = db.stockDao().getAllMovementsDirect()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "PURCHASE-RETURN-ZERO-VALUE-MISMATCH",
+                        type = "برگشت_خرید",
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده اختلاف ارزش برگشت کامل",
+                        subtotal = 1_000L,
+                        finalTotal = 1_000L,
+                        remainingBalance = 1_000L,
+                        sourceInvoiceId = purchaseId,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای اختلاف ارزش برگشت کامل",
+                            quantity = 10.0,
+                            unitPrice = 100L,
+                            totalPrice = 1_000L,
+                            sourceInvoiceItemId = sourceItem.id
+                        )
+                    )
+                )
+            }
+        }
+
+        val afterRejectedReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(beforeReturn.currentStock, afterRejectedReturn.currentStock, 0.0001)
+        assertEquals(beforeReturn.purchasePrice, afterRejectedReturn.purchasePrice)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect())
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-ZERO-VALUE-MISMATCH"))
+    }
+
+    @Test
+    fun test_purchase_return_can_zero_inventory_when_carrying_value_matches_returned_cost() : Unit = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده برگشت کامل معتبر", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای برگشت کامل معتبر",
+                purchasePrice = 100L,
+                salePrice = 150L,
+                currentStock = 0.0
+            )
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-ZERO-VALID-SOURCE",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت کامل معتبر",
+                subtotal = 500L,
+                finalTotal = 500L,
+                remainingBalance = 500L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت کامل معتبر",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-ZERO-VALID",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت کامل معتبر",
+                subtotal = 500L,
+                finalTotal = 500L,
+                remainingBalance = 500L,
+                sourceInvoiceId = purchaseId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت کامل معتبر",
+                    quantity = 5.0,
+                    unitPrice = 100L,
+                    totalPrice = 500L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            )
+        )
+
+        val afterReturn = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(0.0, afterReturn.currentStock, 0.0001)
+        assertEquals(100L, afterReturn.purchasePrice)
+        assertEquals(
+            "برگشت_خرید",
+            db.stockDao().getAllMovementsDirect()
+                .single { it.referenceInvoiceNumber == "PURCHASE-RETURN-ZERO-VALID" }.type
+        )
+    }
+
     @Test
     fun test_purchase_return_rejects_negative_remaining_inventory_value_atomically_63() = runBlocking {
         val supplierId = repository.saveCustomer(
