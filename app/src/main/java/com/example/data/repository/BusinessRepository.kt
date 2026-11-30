@@ -1415,6 +1415,23 @@ class BusinessRepository(private val database: AppDatabase) {
         val storedLayers = dao.getOpenShortageLayers(product.id)
         if (storedLayers.isEmpty()) return
 
+        val openShortageQuantity = storedLayers.fold(BigDecimal.ZERO) { total, layer ->
+            val quantity = layer.openQuantity.toBigDecimal()
+            require(quantity.signum() > 0) {
+                "مقدار لایه کسری باز معتبر نیست؛ تخصیص خرید متوقف شد."
+            }
+            total.add(quantity)
+        }
+        val physicalShortageQuantity = if (product.currentStock.isFinite() && product.currentStock < 0.0) {
+            BigDecimal.valueOf(-product.currentStock)
+        } else BigDecimal.ZERO
+        require(
+            product.currentStock < 0.0 &&
+                openShortageQuantity.subtract(physicalShortageQuantity).abs() <= BigDecimal("0.00000001")
+        ) {
+            "جمع لایه‌های کسری باز با موجودی منفی فیزیکی کالا تطبیق ندارد؛ ابتدا مغایرت انبار را تعیین تکلیف کنید، سپس خرید را ثبت کنید."
+        }
+
         val layers = storedLayers.map { layer ->
             val priorEntries = dao.getEntriesForSourceSaleItem(layer.sourceInvoiceItemId)
             require(priorEntries.all { it.shortageLayerId == layer.id }) {
@@ -3186,6 +3203,10 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: throw IllegalArgumentException("کالای موردنظر برای عملیات انبار یافت نشد.")
         require(!product.isService) { "برای خدمت، عملیات انبار قابل ثبت نیست." }
         require(product.currentStock.isFinite()) { "موجودی فعلی کالا معتبر نیست." }
+        val openShortageLayers = database.negativeStockCostDao().getOpenShortageLayers(productId)
+        require(openShortageLayers.isEmpty()) {
+            "این کالا لایه کسری باز در دفتر FIFO دارد؛ اصلاح دستی موجودی تا زمان تطبیق کامل آن مجاز نیست."
+        }
         val newStock = product.currentStock + quantityDelta
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
         productDao.updateStock(productId, newStock)
