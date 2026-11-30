@@ -3293,6 +3293,9 @@ class BusinessRepository(private val database: AppDatabase) {
         val appliedQuantityDelta =
             if (normalizedNewStock != newStock) normalizedNewStock - product.currentStock
             else quantityDelta
+        require(appliedQuantityDelta != 0.0) {
+            "مقدار عملیات در محدوده تلرانس عددی هیچ تغییری در موجودی ایجاد نمی‌کند؛ عملیات ثبت نشد."
+        }
 
         // A write-off is a non-cash operating expense. Calculate it before changing
         // stock so invalid legacy costs or Long overflow abort the whole transaction.
