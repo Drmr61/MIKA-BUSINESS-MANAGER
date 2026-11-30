@@ -354,7 +354,8 @@ class BusinessRepository(private val database: AppDatabase) {
             if (!current.isService &&
                 !product.isService &&
                 !weightedCostInitialized &&
-                product.purchasePrice != current.purchasePrice
+                product.purchasePrice != current.purchasePrice &&
+                (current.currentStock != 0.0 || productMovements.isNotEmpty())
             ) {
                 val correctionTimestamp = System.currentTimeMillis()
                 stockDao.insertMovement(
