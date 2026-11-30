@@ -11276,4 +11276,162 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_fifo_split_fractional_receipts_reconcile_rounding_before_and_after_partial_return() : Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون گردکردن تجمعی FIFO",
+                purchasePrice = 100L,
+                salePrice = 200L,
+                currentStock = 0.0
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-ROUNDING-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 1_000L,
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون گردکردن تجمعی FIFO",
+                    quantity = 5.0,
+                    unitPrice = 200L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        val saleItem = repository.getInvoiceWithItemsDirect(saleId)!!.items.single()
+
+        val firstPurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-ROUNDING-PURCHASE-ONE",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 2_000L,
+                subtotal = 252L,
+                finalTotal = 252L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون گردکردن تجمعی FIFO",
+                    quantity = 2.5,
+                    unitPrice = 101L,
+                    totalPrice = 252L
+                )
+            )
+        )
+        val firstPurchaseItem = repository.getInvoiceWithItemsDirect(firstPurchaseId)!!.items.single()
+        val firstAllocation = db.negativeStockCostDao()
+            .getEntriesForPurchaseItem(firstPurchaseItem.id).single()
+        assertEquals(101L, firstAllocation.actualUnitCost)
+        assertEquals("2.5", firstAllocation.allocatedQuantity)
+        assertEquals(3L, firstAllocation.adjustmentAmount)
+
+        val secondPurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-ROUNDING-PURCHASE-TWO",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 3_000L,
+                subtotal = 252L,
+                finalTotal = 252L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون گردکردن تجمعی FIFO",
+                    quantity = 2.5,
+                    unitPrice = 101L,
+                    totalPrice = 252L
+                )
+            )
+        )
+        val secondPurchaseItem = repository.getInvoiceWithItemsDirect(secondPurchaseId)!!.items.single()
+        val secondAllocation = db.negativeStockCostDao()
+            .getEntriesForPurchaseItem(secondPurchaseItem.id).single()
+        assertEquals(101L, secondAllocation.actualUnitCost)
+        assertEquals("2.5", secondAllocation.allocatedQuantity)
+        assertEquals(2L, secondAllocation.adjustmentAmount)
+        assertEquals(
+            5L,
+            firstAllocation.adjustmentAmount + secondAllocation.adjustmentAmount
+        )
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-ROUNDING-PARTIAL-RETURN",
+                type = "برگشت_فروش",
+                sourceInvoiceId = saleId,
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 4_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشتی گردکردن تجمعی FIFO",
+                    quantity = 1.0,
+                    unitPrice = 200L,
+                    totalPrice = 200L,
+                    sourceInvoiceItemId = saleItem.id
+                )
+            )
+        )
+        val returnItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
+        val entries = db.negativeStockCostDao().getEntriesForSourceSaleItem(saleItem.id)
+        val reversal = entries.single { it.entryType == "REVERSAL" }
+
+        // Two partial allocations have exact total adjustment 5. Returning one unit
+        // leaves exact adjustment 4; the ledger must also total 4 after reversal.
+        assertEquals("1", reversal.allocatedQuantity)
+        assertEquals(secondAllocation.id, reversal.reversesAllocationId)
+        assertEquals(-1L, reversal.adjustmentAmount)
+        assertEquals(
+            4L,
+            entries.sumOf { it.adjustmentAmount }
+        )
+
+        val currentProduct = db.productDao().getProductByIdDirect(productId)!!
+        val saleProfit = calculateInvoiceGrossProfit(
+            repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
+            listOf(saleItem, returnItem),
+            listOf(currentProduct),
+            entries
+        )
+        val returnProfit = calculateInvoiceGrossProfit(
+            repository.getInvoiceWithItemsDirect(returnId)!!.invoice,
+            listOf(saleItem, returnItem),
+            listOf(currentProduct),
+            entries
+        )
+        assertEquals(495L, saleProfit.value)
+        assertEquals(-99L, returnProfit.value)
+        assertEquals(
+            396L,
+            calculateGrossProfit(
+                listOf(
+                    repository.getInvoiceWithItemsDirect(saleId)!!.invoice,
+                    repository.getInvoiceWithItemsDirect(returnId)!!.invoice
+                ),
+                listOf(saleItem, returnItem),
+                listOf(currentProduct),
+                entries
+            )
+        )
+        assertEquals(396L, saleProfit.value + returnProfit.value)
+    }
+
+
 }
