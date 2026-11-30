@@ -126,6 +126,8 @@ object NegativeStockFifoAllocator {
             }
 
             val allocated = open.min(remainingReceipt).stripTrailingZeros()
+            var priorExactAdjustment = layer.priorNetExactAdjustment
+            var priorPostedAdjustment = layer.priorNetPostedAdjustment
             val unitDifference = BigDecimal.valueOf(receipt.actualUnitCost)
                 .subtract(BigDecimal.valueOf(layer.provisionalUnitCost))
             val exactAdjustmentAfterAllocation = priorExactAdjustment.add(
