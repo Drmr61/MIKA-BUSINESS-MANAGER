@@ -72,8 +72,14 @@ enum class DateFilter(val title: String) {
         val today = PersianDateHelper.getTodayPersianString()
         return when (this) {
             TODAY -> reportDate == today
-            THIS_WEEK -> nowMillis >= timestampMillis &&
-                nowMillis - timestampMillis <= 7L * 24L * 60L * 60L * 1000L
+            THIS_WEEK -> {
+                val firstDayMillis = Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    add(Calendar.DAY_OF_YEAR, -6)
+                }.timeInMillis
+                val firstDay = PersianDateHelper.formatTimestampToPersian(firstDayMillis)
+                reportDate >= firstDay && reportDate <= today
+            }
             THIS_MONTH -> reportDate.take(7) == today.take(7)
             THIS_YEAR -> reportDate.take(4) == today.take(4)
             CUSTOM -> customRange?.contains(reportDate) == true
