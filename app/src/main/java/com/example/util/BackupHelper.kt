@@ -841,8 +841,28 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.productId != incoming.optLong("productId", 0L) ||
-                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
+            val incomingPreviousCost = if (incoming.has("previousPurchaseUnitCost")) {
+                if (incoming.isNull("previousPurchaseUnitCost")) null
+                else incoming.optLong("previousPurchaseUnitCost")
+            } else old.previousPurchaseUnitCost
+            val incomingNewCost = if (incoming.has("newPurchaseUnitCost")) {
+                if (incoming.isNull("newPurchaseUnitCost")) null
+                else incoming.optLong("newPurchaseUnitCost")
+            } else old.newPurchaseUnitCost
+
+            old.productId != incoming.optLong("productId", old.productId) ||
+                old.productName != incoming.optString("productName", old.productName) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.quantity != incoming.optDouble("quantity", old.quantity) ||
+                old.previousStock != incoming.optDouble("previousStock", old.previousStock) ||
+                old.newStock != incoming.optDouble("newStock", old.newStock) ||
+                old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
+                old.previousPurchaseUnitCost != incomingPreviousCost ||
+                old.newPurchaseUnitCost != incomingNewCost ||
+                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber) ||
+                old.reason != incoming.optString("reason", old.reason) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi)
         }
         @Suppress("UNCHECKED_CAST")
         check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
