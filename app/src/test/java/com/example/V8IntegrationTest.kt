@@ -46,6 +46,26 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_bulk_product_insert_cannot_replace_existing_product_id(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای اصلی برای آزمون درج گروهی", code = "ORIGINAL-PRD")
+        )
+        val original = db.productDao().getProductByIdDirect(productId)!!
+
+        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+            runBlocking {
+                db.productDao().insertProducts(
+                    listOf(original.copy(name = "کالای جایگزین", code = "REPLACEMENT-PRD"))
+                )
+            }
+        }
+
+        val persisted = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals("کالای اصلی برای آزمون درج گروهی", persisted.name)
+        assertEquals("ORIGINAL-PRD", persisted.code)
+    }
+
+    @Test
     fun test_restore_rejects_audit_log_content_conflict_for_existing_id(): Unit = runBlocking {
         val logId = db.auditLogDao().insert(
             AuditLog(
