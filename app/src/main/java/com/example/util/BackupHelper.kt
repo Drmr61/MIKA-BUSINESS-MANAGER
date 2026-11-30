@@ -646,36 +646,56 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.title != incoming.optString("title") ||
-                old.accountNumber != incoming.optString("accountNumber") ||
-                old.cardNumber != incoming.optString("cardNumber")
+            old.title != incoming.optString("title", old.title) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.bankName != incoming.optString("bankName", old.bankName) ||
+                old.accountNumber != incoming.optString("accountNumber", old.accountNumber) ||
+                old.cardNumber != incoming.optString("cardNumber", old.cardNumber)
         }
         @Suppress("UNCHECKED_CAST")
         check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.name != incoming.optString("name") ||
-                old.phone != incoming.optString("phone") ||
-                old.code != incoming.optString("code")
+            old.name != incoming.optString("name", old.name) ||
+                old.phone != incoming.optString("phone", old.phone) ||
+                old.code != incoming.optString("code", old.code) ||
+                old.type != incoming.optString("type", old.type)
         }
         @Suppress("UNCHECKED_CAST")
         check("products", currentData["products"] as? List<Product> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.name != incoming.optString("name") ||
-                old.code != incoming.optString("code") ||
-                old.barcode != incoming.optString("barcode")
+            old.name != incoming.optString("name", old.name) ||
+                old.code != incoming.optString("code", old.code) ||
+                old.barcode != incoming.optString("barcode", old.barcode) ||
+                old.unit != incoming.optString("unit", old.unit) ||
+                old.isService != incoming.optBoolean("isService", old.isService)
         }
         @Suppress("UNCHECKED_CAST")
         check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            fun optionalLong(field: String, current: Long?): Long? =
+                if (!incoming.has(field)) current
+                else if (incoming.isNull(field)) null
+                else incoming.optLong(field, 0L).takeIf { it > 0L }
+
             old.chequeNumber != incoming.optString("chequeNumber", old.chequeNumber) ||
                 old.amount != incoming.optLong("amount", old.amount) ||
                 old.type != incoming.optString("type", old.type) ||
                 old.bankName != incoming.optString("bankName", old.bankName) ||
+                old.branchName != incoming.optString("branchName", old.branchName) ||
+                old.drawerName != incoming.optString("drawerName", old.drawerName) ||
+                old.issueDateShamsi != incoming.optString("issueDateShamsi", old.issueDateShamsi) ||
                 old.status != incoming.optString("status", old.status) ||
                 old.dueDateShamsi != incoming.optString("dueDateShamsi", old.dueDateShamsi) ||
-                old.depositedBankAccountId != incoming.optLong("depositedBankAccountId", old.depositedBankAccountId ?: 0L)
-                    .takeIf { it > 0L } ||
+                old.customerId != optionalLong("customerId", old.customerId) ||
+                old.customerName != incoming.optString("customerName", old.customerName) ||
+                old.invoiceNumber != incoming.optString("invoiceNumber", old.invoiceNumber) ||
+                old.invoiceId != optionalLong("invoiceId", old.invoiceId) ||
+                old.depositedBankAccountId != optionalLong("depositedBankAccountId", old.depositedBankAccountId) ||
+                old.chequeBookId != optionalLong("chequeBookId", old.chequeBookId) ||
                 old.clearedDateShamsi != incoming.optString("clearedDateShamsi", old.clearedDateShamsi) ||
+                old.notes != incoming.optString("notes", old.notes) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi) ||
                 old.transferredToName != incoming.optString("transferredToName", old.transferredToName) ||
                 old.transferredDateShamsi != incoming.optString("transferredDateShamsi", old.transferredDateShamsi) ||
                 old.transferNotes != incoming.optString("transferNotes", old.transferNotes)
