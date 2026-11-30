@@ -836,7 +836,9 @@ object BackupHelper {
                 old.invoicePaymentId != incomingPaymentId ||
                 old.toBankAccountId != incomingToAccountId ||
                 old.category != incoming.optString("category", old.category) ||
-                old.description != incoming.optString("description", old.description)
+                old.description != incoming.optString("description", old.description) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi)
         }
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
