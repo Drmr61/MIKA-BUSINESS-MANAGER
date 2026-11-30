@@ -24,7 +24,7 @@ data class FinancialTransaction(
     val bankAccountId: Long? = null,
     val bankAccountName: String = "",
     val category: String = "", // اجاره, حقوق, قبوض, حمل و نقل, تبلیغات, متفرقه
-    val paymentMethod: String = "نقدی", // نقدی, کارتخوان, انتقال بانکی, چک
+    val paymentMethod: String = "نقدی", // نقدی, کارتخوان, انتقال بانکی, چک، چک دریافتی، غیرنقدی
     val referenceInvoiceNumber: String = "",
     val trackingNumber: String = "",
     val description: String = "",
