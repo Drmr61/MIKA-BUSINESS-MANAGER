@@ -26,6 +26,7 @@ import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.PersianDateRange
 import com.example.ui.viewmodel.calculateInvoiceGrossProfit
 import com.example.ui.viewmodel.calculateInventoryValuation
+import com.example.ui.viewmodel.calculateProductShortfallValuation
 import com.example.ui.viewmodel.calculatePartyBalanceTotals
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
 import kotlinx.coroutines.flow.first
@@ -9989,6 +9990,14 @@ class V8IntegrationTest {
         assertEquals(140L, exact.shortfallCost)
         assertEquals(1, exact.negativeStockProductCount)
         assertEquals(0, exact.unreconciledShortageProductCount)
+        val productDetail = calculateProductShortfallValuation(product, layers)
+        assertEquals(140L, productDetail.amount.value)
+        assertTrue(productDetail.hasMatchingFifoLayers)
+
+        val mismatchedProduct = product.copy(currentStock = -3.0)
+        val mismatchedDetail = calculateProductShortfallValuation(mismatchedProduct, layers)
+        assertEquals(240L, mismatchedDetail.amount.value)
+        assertFalse(mismatchedDetail.hasMatchingFifoLayers)
 
         val mismatched = calculateInventoryValuation(
             listOf(product.copy(currentStock = -3.0)),
