@@ -269,3 +269,18 @@ commitها:
 
 برای HEAD فعلی `ba3605d`، اجرای `46489487325` بررسی شد. هر دو job (`Unit tests` و `Build debug APK`) با `runner_id=0`، `runner_name` خالی و `steps=[]` بسته شده‌اند. هیچ مرحله‌ای اجرا نشده است؛ نتیجه تست/کامپایل همچنان نامشخص و اجرا نشده است.
 
+
+
+### 18) تشخیص کامل تعارض شناسه در Backup گردش انبار
+
+بررسی `BackupHelper.rejectIdentityConflicts` نشان داد کنترل قبلیِ `stock_movements` فقط `productId` و `referenceInvoiceNumber` را مقایسه می‌کرد. اگر فایل پشتیبان همان ID را با مقدار، موجودی یا بهای متفاوت می‌آورد ولی دو فیلد مقایسه‌شده برابر بودند، conflict تشخیص داده نمی‌شد و رکورد ورودی در مرحله `onlyNewRecords` بی‌صدا کنار گذاشته می‌شد.
+
+اصلاح انجام شد: برای شناسه موجود، اکنون هویت گردش با تمام فیلدهای محتوایی مقایسه می‌شود: productId/name، type، quantity، previous/new stock، unitPrice، snapshotهای بهای قبلی/جدید، referenceInvoiceNumber، reason، timestamp و dateShamsi. فیلدهای snapshot اختیاری که در نسخه‌های قدیمی فایل وجود ندارند، با مقدار فعلی مقایسه نمی‌شوند؛ اما اگر صریحاً در فایل باشند، مقدارشان کنترل می‌شود.
+
+آزمون `test_restore_rejects_conflicting_content_for_existing_stock_movement_id` یک گردش موجود را با همان ID و مقدار متفاوت در پشتیبان می‌فرستد؛ restore باید false برگرداند و محصول و گردش موجود را بدون تغییر نگه دارد.
+
+commitها:
+- اصلاح مقایسه هویت گردش: `c5e0df11ab1c6ee1f149863ea7cd898724b8bbbe`
+- آزمون تعارض محتوای گردش: `8fd5057fb39b083bcee00ed9ea7cf6af6df3edbf`
+
+این اصلاح نیز هنوز به دلیل تخصیص‌نیافتن runner در GitHub Actions، با تست اجراشده تأیید نشده است.
