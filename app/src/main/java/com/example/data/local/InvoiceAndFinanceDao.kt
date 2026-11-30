@@ -199,17 +199,15 @@ interface TransactionDao {
         trackingNumber: String
     ): List<FinancialTransaction>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Financial event history is append-only at insertion time: duplicate IDs must fail.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTransaction(transaction: FinancialTransaction): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTransactions(transactions: List<FinancialTransaction>)
 
     @Delete
     suspend fun deleteTransaction(transaction: FinancialTransaction)
-
-    @Query("DELETE FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber")
-    suspend fun deleteTransactionsForInvoice(invoiceNumber: String)
 }
 
 @Dao
