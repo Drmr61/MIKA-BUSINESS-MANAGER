@@ -1398,7 +1398,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
     private suspend fun getPreviousAverageCostsForInvoice(
         invoice: Invoice,
-        activeMovements: List<StockMovement> = getActiveStockMovementsForInvoice(invoice)
+        activeMovements: List<StockMovement>
     ): Map<Long, Long> {
         if (activeMovements.isEmpty()) return emptyMap()
         return activeMovements.groupBy { it.productId }.mapValues { (productId, movements) ->
