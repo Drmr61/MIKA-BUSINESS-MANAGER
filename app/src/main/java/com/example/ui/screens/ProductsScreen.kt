@@ -608,6 +608,8 @@ fun ProductEditDialog(
                             "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
                         !parsedInitialStock.isFinite() ->
                             "موجودی اولیه باید یک عدد معتبر باشد."
+                        initialProduct.id == 0L && !isService && parsedInitialStock < 0.0 ->
+                            "موجودی اولیه نمی‌تواند منفی باشد؛ موجودی منفی فقط از طریق فاکتور فروش ثبت می‌شود."
                         else -> null
                     }
                     if (validationError == null) {
