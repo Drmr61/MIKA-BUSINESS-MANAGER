@@ -2577,7 +2577,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_deleting_invoice_cash_payment_also_removes_its_single_ledger_row_30(): Unit = runBlocking {
+    fun test_deleting_invoice_cash_payment_preserves_original_and_appends_linked_reversal_30(): Unit = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده حذف پرداخت", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب پرداخت", type = "بانک", currentBalance = 1_000_000L)
@@ -2611,7 +2611,18 @@ class V8IntegrationTest {
         repository.deleteInvoicePayment(payment)
 
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertTrue(db.transactionDao().getTransactionsForInvoiceDirect("DELETE-CASH-PAYMENT-LEDGER-01").isEmpty())
+        val preservedLedger = db.transactionDao()
+            .getTransactionsForInvoiceDirect("DELETE-CASH-PAYMENT-LEDGER-01")
+        assertEquals(2, preservedLedger.size)
+        val originalLedger = preservedLedger.single { it.reversalOfTransactionId == null }
+        val reversalLedger = preservedLedger.single { it.reversalOfTransactionId == originalLedger.id }
+        assertEquals("پرداخت_به_تأمین_کننده", originalLedger.type)
+        assertEquals("برگشت_پرداخت_به_تأمین_کننده", reversalLedger.type)
+        assertEquals(originalLedger.amount, reversalLedger.amount)
+        assertEquals(originalLedger.bankAccountId, reversalLedger.bankAccountId)
+        assertEquals(originalLedger.customerId, reversalLedger.customerId)
+        assertNull(reversalLedger.invoicePaymentId)
+        assertEquals(originalLedger.id, reversalLedger.reversalOfTransactionId)
         assertEquals(0L, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
         assertEquals(-100_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         val deletionAudit = db.auditLogDao().getAllDirect().single {
@@ -12805,6 +12816,107 @@ class V8IntegrationTest {
         assertEquals(before, db.customerDao().getAllCustomersDirect())
         assertNotNull(db.customerDao().getCustomerByIdDirect(existingCustomerId))
         assertNull(db.customerDao().getCustomerByIdDirect(999_992L))
+    }
+
+
+    @Test
+    fun test_migration_16_17_adds_unique_reversal_link_without_losing_transactions() {
+        val dbName = "migration_test_v16_v17_financial_reversals.db"
+        context.deleteDatabase(dbName)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(16) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL(
+                            """
+                            CREATE TABLE financial_transactions (
+                                id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                type TEXT NOT NULL,
+                                amount INTEGER NOT NULL,
+                                customerId INTEGER,
+                                customerName TEXT NOT NULL,
+                                bankAccountId INTEGER,
+                                bankAccountName TEXT NOT NULL,
+                                category TEXT NOT NULL,
+                                paymentMethod TEXT NOT NULL,
+                                referenceInvoiceNumber TEXT NOT NULL,
+                                trackingNumber TEXT NOT NULL,
+                                description TEXT NOT NULL,
+                                timestamp INTEGER NOT NULL,
+                                dateShamsi TEXT NOT NULL,
+                                invoicePaymentId INTEGER,
+                                toBankAccountId INTEGER
+                            )
+                            """.trimIndent()
+                        )
+                        db.execSQL(
+                            "INSERT INTO financial_transactions " +
+                                "(id, type, amount, customerName, bankAccountName, category, paymentMethod, " +
+                                "referenceInvoiceNumber, trackingNumber, description, timestamp, dateShamsi) " +
+                                "VALUES (101, 'پرداخت_به_تأمین_کننده', 300, 'تأمین‌کننده', 'حساب آزمون', " +
+                                "'تسویه فاکتور', 'نقدی', 'MIGRATION-REVERSAL-01', '', 'تراکنش اصلی', 1000, '1405/09/01')"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_16_17.migrate(sqliteDb)
+
+            val columns = mutableSetOf<String>()
+            sqliteDb.query("PRAGMA table_info(financial_transactions)").use { cursor ->
+                while (cursor.moveToNext()) {
+                    columns.add(cursor.getString(cursor.getColumnIndex("name")))
+                }
+            }
+            assertTrue(columns.contains("reversalOfTransactionId"))
+
+            sqliteDb.query(
+                "SELECT id, type, amount, reversalOfTransactionId FROM financial_transactions WHERE id = 101"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(101L, cursor.getLong(0))
+                assertEquals("پرداخت_به_تأمین_کننده", cursor.getString(1))
+                assertEquals(300L, cursor.getLong(2))
+                assertTrue(cursor.isNull(3))
+            }
+
+            sqliteDb.query("PRAGMA index_list(financial_transactions)").use { cursor ->
+                var foundUniqueReversalIndex = false
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(cursor.getColumnIndex("name")) ==
+                        "index_financial_transactions_reversalOfTransactionId"
+                    ) {
+                        foundUniqueReversalIndex = cursor.getInt(cursor.getColumnIndex("unique")) == 1
+                    }
+                }
+                assertTrue(foundUniqueReversalIndex)
+            }
+
+            sqliteDb.execSQL(
+                "INSERT INTO financial_transactions " +
+                    "(id, type, amount, customerName, bankAccountName, category, paymentMethod, " +
+                    "referenceInvoiceNumber, trackingNumber, description, timestamp, dateShamsi, reversalOfTransactionId) " +
+                    "VALUES (102, 'برگشت_پرداخت_به_تأمین_کننده', 300, 'تأمین‌کننده', 'حساب آزمون', " +
+                    "'برگشت رویداد مالی', 'نقدی', 'MIGRATION-REVERSAL-01', '', 'برگشت تراکنش 101', 2000, '1405/09/02', 101)"
+            )
+            assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
+                sqliteDb.execSQL(
+                    "INSERT INTO financial_transactions " +
+                        "(id, type, amount, customerName, bankAccountName, category, paymentMethod, " +
+                        "referenceInvoiceNumber, trackingNumber, description, timestamp, dateShamsi, reversalOfTransactionId) " +
+                        "VALUES (103, 'برگشت_پرداخت_به_تأمین_کننده', 300, 'تأمین‌کننده', 'حساب آزمون', " +
+                        "'برگشت رویداد مالی', 'نقدی', 'MIGRATION-REVERSAL-01', '', 'برگشت تکراری', 3000, '1405/09/03', 101)"
+                )
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
     }
 
 }
