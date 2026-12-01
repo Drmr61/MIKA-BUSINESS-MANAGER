@@ -1256,9 +1256,73 @@ object BackupHelper {
         }
     }
 
+    private const val CURRENT_BACKUP_FORMAT_VERSION = 4
+
+    /**
+     * Validates the backup envelope before opening a database transaction.
+     *
+     * Versions 1-3 remain compatible with historical files that omitted
+     * schemaVersion. Very old unversioned backups are also retained, but they
+     * cannot claim a schema version or contain the version-4 FIFO ledgers.
+     */
+    private fun validateBackupFormatVersion(root: JSONObject) {
+        if (!root.has("version")) {
+            require(!root.has("schemaVersion")) {
+                "فایل پشتیبان نامعتبر است: schemaVersion بدون version وجود دارد."
+            }
+            require(
+                !root.has("negative_stock_shortage_layers") &&
+                    !root.has("negative_stock_cost_allocations")
+            ) {
+                "فایل پشتیبان نامعتبر است: دفتر FIFO نسخه ۴ بدون شماره نسخه ارائه شده است."
+            }
+            return
+        }
+
+        require(!root.isNull("version")) {
+            "فایل پشتیبان نامعتبر است: شماره نسخه خالی است."
+        }
+        val version = readStrictBackupVersion(root, "version")
+        require(version in 1..CURRENT_BACKUP_FORMAT_VERSION) {
+            "نسخه پشتیبان $version پشتیبانی نمی‌شود. بیشترین نسخه قابل پشتیبانی $CURRENT_BACKUP_FORMAT_VERSION است."
+        }
+
+        if (root.has("schemaVersion")) {
+            require(!root.isNull("schemaVersion")) {
+                "فایل پشتیبان نامعتبر است: schemaVersion خالی است."
+            }
+            val schemaVersion = readStrictBackupVersion(root, "schemaVersion")
+            require(schemaVersion == version) {
+                "فایل پشتیبان نامعتبر است: version و schemaVersion با یکدیگر سازگار نیستند."
+            }
+        } else {
+            require(version < CURRENT_BACKUP_FORMAT_VERSION) {
+                "فایل پشتیبان نسخه ۴ باید schemaVersion برابر ۴ داشته باشد."
+            }
+        }
+    }
+
+    private fun readStrictBackupVersion(root: JSONObject, key: String): Int {
+        val raw = root.get(key)
+        require(raw is Number) {
+            "فایل پشتیبان نامعتبر است: مقدار $key باید عدد صحیح باشد."
+        }
+        val numericValue = raw.toDouble()
+        require(
+            numericValue.isFinite() &&
+                numericValue >= 1.0 &&
+                numericValue <= CURRENT_BACKUP_FORMAT_VERSION.toDouble() &&
+                numericValue % 1.0 == 0.0
+        ) {
+            "فایل پشتیبان نامعتبر است: مقدار $key معتبر یا پشتیبانی‌شده نیست."
+        }
+        return numericValue.toInt()
+    }
+
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
+            validateBackupFormatVersion(root)
 
             // Restore is append-only for existing records: an older backup must never
             // replace current balances, stock, cheque status, invoice settlements or history.
