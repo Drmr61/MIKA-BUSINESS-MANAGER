@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         NegativeStockShortageLayerEntity::class,
         NegativeStockCostAllocationEntity::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -590,6 +590,15 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        // Append-only transaction history: existing rows remain unresolved until an
+        // explicit source action reverses them. NULL means a legacy/non-reversal row.
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `reversalOfTransactionId` INTEGER")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_financial_transactions_reversalOfTransactionId` ON `financial_transactions` (`reversalOfTransactionId`)")
+            }
+        }
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -712,6 +721,7 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_13_14,
                         MIGRATION_14_15,
                         MIGRATION_15_16
+                        MIGRATION_16_17
                     )
                     .addCallback(DatabaseCallback())
                     .build()
