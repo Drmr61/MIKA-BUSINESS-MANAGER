@@ -8,6 +8,7 @@ on:
       - main
       - implementation/profit-by-invoice-and-date-range
       - fix/backup-version-guard-restore
+      - fix/financial-ledger-immutable-reversals
   workflow_dispatch:
 
 permissions:
