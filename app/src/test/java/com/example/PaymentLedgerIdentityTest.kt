@@ -132,10 +132,14 @@ class PaymentLedgerIdentityTest {
         assertEquals(payments.map { it.id }.toSet(), transactions.mapNotNull { it.invoicePaymentId }.toSet())
 
         repository.deleteInvoicePayment(payments.first())
+        val historyAfterDelete = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PAYMENT-IDENTITY-INITIAL")
+        assertEquals(3, historyAfterDelete.size)
+        assertEquals(1, historyAfterDelete.count { it.reversalOfTransactionId != null })
         val remainingTransaction = db.transactionDao()
-            .getTransactionsForInvoiceDirect("PAYMENT-IDENTITY-INITIAL").single()
-        assertNotNull(remainingTransaction.invoicePaymentId)
+            .getTransactionByInvoicePaymentIdDirect(payments.last().id)!!
         assertEquals(payments.last().id, remainingTransaction.invoicePaymentId)
+        assertNull(remainingTransaction.reversalOfTransactionId)
     }
 
     @Test
@@ -194,9 +198,16 @@ class PaymentLedgerIdentityTest {
         assertEquals(0L, editedInvoice.remainingBalance)
         assertEquals(1, retainedPayments.size)
         assertEquals(40_000L, retainedPayments.single().amount)
-        assertEquals(1, retainedTransactions.size)
-        assertEquals(retainedPayments.single().id, retainedTransactions.single().invoicePaymentId)
-        assertEquals("دریافت_از_مشتری", retainedTransactions.single().type)
+        assertEquals(3, retainedTransactions.size)
+        assertEquals(1, retainedTransactions.count { it.reversalOfTransactionId != null })
+        val effectiveReceipt = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(retainedPayments.single().id)!!
+        assertEquals(retainedPayments.single().id, effectiveReceipt.invoicePaymentId)
+        assertEquals("دریافت_از_مشتری", effectiveReceipt.type)
+        assertEquals(1, retainedTransactions.count { it.id == effectiveReceipt.id })
+        val reversedOriginalId = retainedTransactions.single { it.reversalOfTransactionId != null }
+            .reversalOfTransactionId
+        assertNotNull(reversedOriginalId)
         assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
@@ -248,8 +259,12 @@ class PaymentLedgerIdentityTest {
         val transactions = db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-SPLIT")
         assertEquals(3, retainedPayments.size)
         assertEquals(setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER), retainedPayments.map { it.method }.toSet())
-        assertEquals(3, transactions.size)
+        assertEquals(9, transactions.size)
+        assertEquals(3, transactions.count { it.reversalOfTransactionId != null })
         assertEquals(retainedPayments.map { it.id }.toSet(), transactions.mapNotNull { it.invoicePaymentId }.toSet())
+        retainedPayments.forEach { payment ->
+            assertNotNull(db.transactionDao().getTransactionByInvoicePaymentIdDirect(payment.id))
+        }
         assertEquals(-60_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(560_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
@@ -366,10 +381,10 @@ class PaymentLedgerIdentityTest {
         assertEquals(-15_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(340_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(1, repository.getPaymentsForInvoiceDirect(invoiceId).size)
-        assertEquals(
-            1,
-            db.transactionDao().getTransactionsForInvoiceDirect("RECEIPT-ONLY-EXISTING-DEBT").size
-        )
+        val debtReceiptHistory = db.transactionDao()
+            .getTransactionsForInvoiceDirect("RECEIPT-ONLY-EXISTING-DEBT")
+        assertEquals(3, debtReceiptHistory.size)
+        assertEquals(1, debtReceiptHistory.count { it.reversalOfTransactionId != null })
     }
 
     @Test
@@ -412,11 +427,11 @@ class PaymentLedgerIdentityTest {
 
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(0, repository.getPaymentsForInvoiceDirect(invoiceId).size)
-        assertEquals(
-            0,
-            db.transactionDao()
-                .getTransactionsForInvoiceDirect("PAYMENT-DELETE-PERSISTED-SOURCE").size
-        )
+        val paymentHistory = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PAYMENT-DELETE-PERSISTED-SOURCE")
+        assertEquals(2, paymentHistory.size)
+        assertEquals(1, paymentHistory.count { it.reversalOfTransactionId != null })
+        assertEquals(1, paymentHistory.count { it.reversalOfTransactionId == null })
     }
 
 
