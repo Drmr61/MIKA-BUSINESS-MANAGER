@@ -78,11 +78,11 @@ Foreign Key تخصیص به لایه کسری از نوع `ON DELETE RESTRICT` �
 
 ## ۴. یافته‌های اولویت‌دار
 
-### P1 — نبود آزمون واقعی مهاجرت و نبود Schemaهای خروجی
+### P1 — نبود آزمون end-to-end مسیر Room و نبود Schemaهای تاریخی
 
 **شواهد:**
 - `AppDatabase.kt` با `exportSchema = false` تعریف شده است.
-- در Version Catalog، Room runtime/ktx/compiler نسخه 2.7.0 وجود دارد، اما `room-testing` در وابستگی‌های آزمون دیده نمی‌شود.
+- در Version Catalog، Room runtime/ktx/compiler نسخه 2.7.0 وجود دارد، اما `room-testing` در وابستگی‌های آزمون دیده نمی‌شود و `MigrationTestHelper` نیز در سورس استفاده نشده است.
 - در `V8IntegrationTest.kt` نه آزمون SQLite دستی برای اجرای مستقیم Migrationهای منتخب وجود دارد: ۶→۸ و ۷→۸، ۸→۹، ۹→۱۰، ۱۰→۱۱، ۱۱→۱۲، ۱۲→۱۳، ۱۳→۱۴، ۱۴→۱۵ و ۱۵→۱۶. این آزمون‌ها با `FrameworkSQLiteOpenHelperFactory` دیتابیس SQLite آزمایشی می‌سازند و متد `migrate()` را مستقیماً فراخوانی می‌کنند.
 - در `ExampleUnitTest.kt` نیز چند آزمون فقط `startVersion/endVersion` مهاجرت‌ها و زنجیره‌های مرکب را بررسی می‌کنند؛ این‌ها اجرای SQL نیستند.
 - `PaymentLedgerIdentityTest` دیتابیس in-memory را با Schema فعلی می‌سازد و چرخه پرداخت را می‌سنجد؛ این تست جایگزین ارتقای دیتابیس قدیمی نیست.
@@ -127,7 +127,7 @@ Foreign Key تخصیص به لایه کسری از نوع `ON DELETE RESTRICT` �
 | بررسی وجود مسیر از نسخه‌های ۱ تا ۱۵ به ۱۶ | انجام شد؛ مسیر متنی موجود است |
 | تطبیق Entityهای حساس با Migrationها | بررسی ایستا انجام شد |
 | مقایسه با Schema JSON رسمی Room | ممکن نیست؛ خروجی Schema غیرفعال است |
-| آزمون SQLite دستی برای Migrationهای منتخب | وجود دارد؛ ۶→۸/۷→۸ و ۸→۹ تا ۱۵→۱۶ |
+| آزمون SQLite دستی برای Migrationهای منتخب | وجود دارد؛ ۹ تابع آزمون برای ۱۰ Migration از ۶→۸ تا ۱۵→۱۶ |
 | اجرای مسیر کامل ارتقا با Room و Schema تاریخی | انجام نشده |
 | اجرای Build و Unit Test در CI در این مرحله | اجرا نشده؛ فقط فایل Workflow و تست‌ها بررسی شدند |
 | نصب و Restore روی گوشی واقعی | انجام نشده |
