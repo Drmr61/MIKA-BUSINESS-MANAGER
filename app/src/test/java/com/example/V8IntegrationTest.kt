@@ -46,6 +46,39 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_restore_rejects_unsupported_or_malformed_backup_versions_before_database_writes(): Unit = runBlocking {
+        val invalidEnvelopes = listOf(
+            JSONObject().put("version", 5).put("schemaVersion", 5),
+            JSONObject().put("version", 0),
+            JSONObject().put("version", -1),
+            JSONObject().put("version", 4.5).put("schemaVersion", 4),
+            JSONObject().put("version", "4").put("schemaVersion", 4),
+            JSONObject().put("version", 4).put("schemaVersion", 3),
+            JSONObject().put("version", 4),
+            JSONObject().put("schemaVersion", 4)
+        )
+
+        invalidEnvelopes.forEachIndexed { index, envelope ->
+            val customerId = 98001L + index
+            envelope.put(
+                "customers",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", customerId)
+                        .put("name", "نباید از پشتیبان نامعتبر درج شود")
+                        .put("type", "مشتری")
+                )
+            )
+
+            assertFalse(
+                "Backup envelope $index should be rejected before database writes.",
+                BackupHelper.restoreBackupFromJson(envelope.toString(), repository)
+            )
+            assertNull(db.customerDao().getCustomerByIdDirect(customerId))
+        }
+    }
+
+    @Test
     fun test_restore_rejects_customer_type_conflict_for_existing_id(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(
