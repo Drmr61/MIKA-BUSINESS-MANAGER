@@ -1272,7 +1272,7 @@ object BackupHelper {
                 require(
                     backupVersion.isFinite() &&
                         backupVersion % 1.0 == 0.0 &&
-                        backupVersion.toInt() in 1..4
+                        backupVersion in 1.0..4.0
                 ) {
                     "بازیابی متوقف شد: نسخه فایل پشتیبان پشتیبانی نمی‌شود."
                 }
@@ -1286,7 +1286,7 @@ object BackupHelper {
                 require(
                     schemaVersion.isFinite() &&
                         schemaVersion % 1.0 == 0.0 &&
-                        schemaVersion.toInt() in 1..4
+                        schemaVersion in 1.0..4.0
                 ) {
                     "بازیابی متوقف شد: نسخه ساختار فایل پشتیبان پشتیبانی نمی‌شود."
                 }
