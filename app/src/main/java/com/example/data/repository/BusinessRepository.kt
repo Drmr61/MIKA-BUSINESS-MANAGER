@@ -4612,6 +4612,14 @@ class BusinessRepository(private val database: AppDatabase) {
          * Returns immutable cheque settlement/reversal events for an invoice.
          * These are history only: current invoice balances remain based on payment rows.
          */
+        /** Returns append-only financial reversal rows linked to this invoice. */
+        fun filterInvoiceReversalTransactions(
+            transactions: List<FinancialTransaction>
+        ): List<FinancialTransaction> =
+            transactions
+                .filter { it.reversalOfTransactionId != null }
+                .sortedWith(compareBy<FinancialTransaction> { it.timestamp }.thenBy { it.id })
+
         fun filterInvoiceChequeHistoryTransactions(
             transactions: List<FinancialTransaction>
         ): List<FinancialTransaction> {
