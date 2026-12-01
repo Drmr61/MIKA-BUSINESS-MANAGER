@@ -12924,4 +12924,73 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_backup_restore_rejects_reversal_with_wrong_type_or_amount_before_any_insert() = runBlocking {
+        val originalId = db.transactionDao().insertTransaction(
+            FinancialTransaction(
+                type = "پرداخت_به_تأمین_کننده",
+                amount = 275_000L,
+                customerName = "تأمین‌کننده آزمون پیوند",
+                category = "تسویه آزمون",
+                paymentMethod = PaymentMethod.CASH,
+                referenceInvoiceNumber = "FINREV-BAD-BACKUP-01",
+                description = "تراکنش اصلی",
+                dateShamsi = "1405/10/01"
+            )
+        )
+        val original = db.transactionDao().getTransactionByIdDirect(originalId)!!
+        db.transactionDao().insertTransaction(
+            original.copy(
+                id = 0L,
+                type = "برگشت_پرداخت_به_تأمین_کننده",
+                category = "برگشت رویداد مالی",
+                description = "برگشت تراکنش اصلی $originalId",
+                timestamp = original.timestamp + 1_000L,
+                dateShamsi = "1405/10/02",
+                invoicePaymentId = null,
+                reversalOfTransactionId = originalId
+            )
+        )
+
+        val validBackup = BackupHelper.createBackupJson(repository)
+        val invalidTypeBackup = JSONObject(validBackup)
+        val typeEvents = invalidTypeBackup.getJSONArray("transactions")
+        val typeReversal = (0 until typeEvents.length())
+            .map { typeEvents.getJSONObject(it) }
+            .single { it.has("reversalOfTransactionId") }
+        typeReversal.put("type", "برگشت_پرداخت_به_مشتری")
+
+        val invalidAmountBackup = JSONObject(validBackup)
+        val amountEvents = invalidAmountBackup.getJSONArray("transactions")
+        val amountReversal = (0 until amountEvents.length())
+            .map { amountEvents.getJSONObject(it) }
+            .single { it.has("reversalOfTransactionId") }
+        amountReversal.put("amount", 275_001L)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val restoredRepository = BusinessRepository(restoredDb)
+        try {
+            assertFalse(
+                BackupHelper.restoreBackupFromJson(
+                    invalidTypeBackup.toString(),
+                    restoredRepository
+                )
+            )
+            assertTrue(restoredDb.transactionDao().getAllTransactionsDirect().isEmpty())
+
+            assertFalse(
+                BackupHelper.restoreBackupFromJson(
+                    invalidAmountBackup.toString(),
+                    restoredRepository
+                )
+            )
+            assertTrue(restoredDb.transactionDao().getAllTransactionsDirect().isEmpty())
+        } finally {
+            restoredDb.close()
+        }
+    }
+
 }
