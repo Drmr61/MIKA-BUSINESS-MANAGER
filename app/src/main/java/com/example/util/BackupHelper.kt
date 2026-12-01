@@ -2033,7 +2033,9 @@ object BackupHelper {
                             val paymentEventAlreadyRepresentedByExistingInvoice =
                                 transaction.id in suppressedIncomingTransactionIds
                             val reversalPointsToSuppressedOriginal =
-                                transaction.reversalOfTransactionId in suppressedIncomingTransactionIds
+                                transaction.reversalOfTransactionId?.let {
+                                    it in suppressedIncomingTransactionIds
+                                } == true
                             paymentEventAlreadyRepresentedByExistingInvoice || reversalPointsToSuppressedOriginal
                         }
                         repository.insertTransactionsDirect(
