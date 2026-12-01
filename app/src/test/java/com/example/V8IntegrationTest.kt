@@ -12763,4 +12763,48 @@ class V8IntegrationTest {
         assertNull(db.customerDao().getCustomerByIdDirect(999_995L))
     }
 
+
+    @Test
+    fun test_restore_rejects_overflowing_backup_version_before_writes(): Unit = runBlocking {
+        val existingCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری نسخه سرریز", code = "VERSION-OVERFLOW-GUARD")
+        )
+        val before = db.customerDao().getAllCustomersDirect()
+        val payload = JSONObject()
+            .put("version", 4_294_967_297L) // Int conversion would wrap this value to 1.
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 999_993L)
+                    .put("name", "نباید وارد شود")
+                    .put("code", "OVERFLOW-VERSION")
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(payload.toString(), repository))
+        assertEquals(before, db.customerDao().getAllCustomersDirect())
+        assertNotNull(db.customerDao().getCustomerByIdDirect(existingCustomerId))
+        assertNull(db.customerDao().getCustomerByIdDirect(999_993L))
+    }
+
+    @Test
+    fun test_restore_rejects_overflowing_schema_version_before_writes(): Unit = runBlocking {
+        val existingCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری ساختار سرریز", code = "SCHEMA-OVERFLOW-GUARD")
+        )
+        val before = db.customerDao().getAllCustomersDirect()
+        val payload = JSONObject()
+            .put("version", 4)
+            .put("schemaVersion", 4_294_967_300L) // Int conversion would wrap this value to 4.
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 999_992L)
+                    .put("name", "نباید وارد شود")
+                    .put("code", "OVERFLOW-SCHEMA")
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(payload.toString(), repository))
+        assertEquals(before, db.customerDao().getAllCustomersDirect())
+        assertNotNull(db.customerDao().getCustomerByIdDirect(existingCustomerId))
+        assertNull(db.customerDao().getCustomerByIdDirect(999_992L))
+    }
+
 }
