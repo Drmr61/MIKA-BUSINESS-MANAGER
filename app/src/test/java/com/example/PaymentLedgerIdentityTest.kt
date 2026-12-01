@@ -75,16 +75,25 @@ class PaymentLedgerIdentityTest {
 
         val afterDelete = db.transactionDao()
             .getTransactionsForInvoiceDirect("PAYMENT-IDENTITY-INCREMENTAL")
-        assertEquals(1, afterDelete.size)
-        assertEquals(secondPaymentId, afterDelete.single().invoicePaymentId)
+        assertEquals(3, afterDelete.size)
+        assertEquals(
+            secondPaymentId,
+            afterDelete.single { it.invoicePaymentId != null }.invoicePaymentId
+        )
+        val firstOriginal = beforeDelete.single { it.invoicePaymentId == firstPaymentId }
+        val firstReversal = afterDelete.single { it.reversalOfTransactionId == firstOriginal.id }
+        assertEquals("برگشت_پرداخت_به_تأمین_کننده", firstReversal.type)
+        assertEquals(firstOriginal.amount, firstReversal.amount)
         assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val secondPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
         repository.deleteInvoicePayment(secondPayment)
-        assertEquals(
-            0,
-            db.transactionDao().getTransactionsForInvoiceDirect("PAYMENT-IDENTITY-INCREMENTAL").size
-        )
+        val allEventsAfterBothDeletes = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PAYMENT-IDENTITY-INCREMENTAL")
+        assertEquals(4, allEventsAfterBothDeletes.size)
+        assertEquals(2, allEventsAfterBothDeletes.count { it.reversalOfTransactionId != null })
+        assertTrue(allEventsAfterBothDeletes.all { it.invoicePaymentId == null })
+
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
