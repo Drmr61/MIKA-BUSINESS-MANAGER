@@ -2199,8 +2199,14 @@ class BusinessRepository(private val database: AppDatabase) {
                     existingReversal.amount == original.amount &&
                     existingReversal.referenceInvoiceNumber == original.referenceInvoiceNumber &&
                     existingReversal.bankAccountId == original.bankAccountId &&
+                    existingReversal.bankAccountName == original.bankAccountName &&
+                    existingReversal.toBankAccountId == original.toBankAccountId &&
                     existingReversal.customerId == original.customerId &&
-                    existingReversal.paymentMethod == original.paymentMethod
+                    existingReversal.customerName == original.customerName &&
+                    existingReversal.paymentMethod == original.paymentMethod &&
+                    existingReversal.trackingNumber == original.trackingNumber &&
+                    existingReversal.invoicePaymentId == null &&
+                    existingReversal.reversalOfTransactionId == original.id
             ) {
                 "برای این تراکنش قبلاً برگشت مالی ناسازگاری ثبت شده است؛ عملیات متوقف شد."
             }
