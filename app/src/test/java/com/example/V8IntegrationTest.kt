@@ -12691,4 +12691,48 @@ class V8IntegrationTest {
         assertNotNull(db.customerDao().getCustomerByIdDirect(originalCustomerId))
     }
 
+
+
+    @Test
+    fun test_restore_rejects_unsupported_future_schema_version_before_writes(): Unit = runBlocking {
+        val originalCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری نسخه ساختار آینده", code = "SCHEMA-VERSION-GUARD-01")
+        )
+        val before = db.customerDao().getAllCustomersDirect()
+        val unsupported = JSONObject()
+            .put("version", 4)
+            .put("schemaVersion", 5)
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 999_993L)
+                    .put("name", "نباید وارد شود")
+                    .put("code", "FUTURE-SCHEMA")
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(unsupported.toString(), repository))
+        assertEquals(before, db.customerDao().getAllCustomersDirect())
+        assertNotNull(db.customerDao().getCustomerByIdDirect(originalCustomerId))
+    }
+
+    @Test
+    fun test_restore_rejects_malformed_schema_version_before_writes(): Unit = runBlocking {
+        val originalCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری ساختار نامعتبر", code = "SCHEMA-VERSION-GUARD-02")
+        )
+        val before = db.customerDao().getAllCustomersDirect()
+        val malformed = JSONObject()
+            .put("version", 4)
+            .put("schemaVersion", "four")
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 999_994L)
+                    .put("name", "نباید وارد شود")
+                    .put("code", "MALFORMED-SCHEMA")
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(malformed.toString(), repository))
+        assertEquals(before, db.customerDao().getAllCustomersDirect())
+        assertNotNull(db.customerDao().getCustomerByIdDirect(originalCustomerId))
+    }
+
 }
