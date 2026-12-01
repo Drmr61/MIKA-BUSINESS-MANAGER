@@ -82,6 +82,13 @@ class PaymentLedgerIdentityTest {
         val firstReversal = afterDelete.single { it.reversalOfTransactionId == firstOriginal.id }
         assertEquals("برگشت_پرداخت_به_تأمین_کننده", firstReversal.type)
         assertEquals(firstOriginal.amount, firstReversal.amount)
+        assertTrue(
+            db.transactionDao().getTransactionsByInvoicePaymentIdDirect(firstPaymentId).isEmpty()
+        )
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsByInvoicePaymentIdDirect(secondPaymentId).size
+        )
         assertEquals(900_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val secondPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
@@ -94,6 +101,12 @@ class PaymentLedgerIdentityTest {
             .filter { it.reversalOfTransactionId == null }
             .mapNotNull { it.invoicePaymentId }
             .toSet())
+        assertTrue(
+            db.transactionDao().getTransactionsByInvoicePaymentIdDirect(firstPaymentId).isEmpty()
+        )
+        assertTrue(
+            db.transactionDao().getTransactionsByInvoicePaymentIdDirect(secondPaymentId).isEmpty()
+        )
 
         assertEquals(1_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
