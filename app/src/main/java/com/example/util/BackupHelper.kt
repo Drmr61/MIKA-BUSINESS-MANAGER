@@ -264,6 +264,7 @@ object BackupHelper {
             obj.put("dateShamsi", tx.dateShamsi)
             if (tx.invoicePaymentId != null) obj.put("invoicePaymentId", tx.invoicePaymentId)
             if (tx.toBankAccountId != null) obj.put("toBankAccountId", tx.toBankAccountId)
+            if (tx.reversalOfTransactionId != null) obj.put("reversalOfTransactionId", tx.reversalOfTransactionId)
             transactionsArray.put(obj)
         }
         root.put("transactions", transactionsArray)
@@ -435,6 +436,61 @@ object BackupHelper {
                     require(seenIds.add(id)) {
                         "بازیابی متوقف شد: در فایل پشتیبان شناسهٔ تکراری در بخش «$key» وجود دارد. هیچ اطلاعاتی تغییر نکرد."
                     }
+                }
+            }
+        }
+
+        // Reversal rows must point to a stable, unreversed original transaction.
+        // This is validated before restore writes; the database unique index provides
+        // a second line of defense against duplicate reversals.
+        val existingTransactionsForReversal =
+            currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
+        val existingTransactionsById = existingTransactionsForReversal.associateBy { it.id }
+        val incomingTransactionsArray = root.optJSONArray("transactions")
+        if (root.has("transactions") && incomingTransactionsArray != null) {
+            val incomingTransactionsById = buildMap<Long, JSONObject> {
+                for (index in 0 until incomingTransactionsArray.length()) {
+                    val item = incomingTransactionsArray.optJSONObject(index) ?: continue
+                    val itemId = item.optLong("id", 0L)
+                    if (itemId > 0L) put(itemId, item)
+                }
+            }
+            val seenReversalTargets = HashSet<Long>()
+            for (index in 0 until incomingTransactionsArray.length()) {
+                val reversal = incomingTransactionsArray.optJSONObject(index) ?: continue
+                if (!reversal.has("reversalOfTransactionId") || reversal.isNull("reversalOfTransactionId")) continue
+                val reversalId = reversal.optLong("id", 0L)
+                val originalId = reversal.optLong("reversalOfTransactionId", 0L)
+                require(reversalId > 0L && originalId > 0L && reversalId != originalId) {
+                    "بازیابی متوقف شد: شناسه پیوند برگشت مالی معتبر نیست."
+                }
+                require(seenReversalTargets.add(originalId)) {
+                    "بازیابی متوقف شد: بیش از یک برگشت برای یک تراکنش اصلی در فایل وجود دارد."
+                }
+                val existingOriginal = existingTransactionsById[originalId]
+                val incomingOriginal = incomingTransactionsById[originalId]
+                require(existingOriginal != null || incomingOriginal != null) {
+                    "بازیابی متوقف شد: تراکنش اصلی برگشت مالی در فایل یا دستگاه وجود ندارد."
+                }
+                require(existingOriginal?.reversalOfTransactionId == null) {
+                    "بازیابی متوقف شد: یک برگشت دیگر به‌عنوان تراکنش اصلی استفاده شده است."
+                }
+                require(
+                    incomingOriginal == null ||
+                        !incomingOriginal.has("reversalOfTransactionId") ||
+                        incomingOriginal.isNull("reversalOfTransactionId")
+                ) {
+                    "بازیابی متوقف شد: زنجیره یا برگشت تو در تو در تاریخچه مالی مجاز نیست."
+                }
+                val originalAmount = existingOriginal?.amount ?: incomingOriginal!!.optLong("amount", Long.MIN_VALUE)
+                require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE)) {
+                    "بازیابی متوقف شد: مبلغ برگشت با تراکنش اصلی مطابقت ندارد."
+                }
+                val alreadyReversed = existingTransactionsForReversal.firstOrNull {
+                    it.reversalOfTransactionId == originalId
+                }
+                require(alreadyReversed == null || alreadyReversed.id == reversalId) {
+                    "بازیابی متوقف شد: تراکنش اصلی در دستگاه قبلاً برگشت متفاوتی دارد."
                 }
             }
         }
@@ -1930,7 +1986,8 @@ object BackupHelper {
                                 timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                                 dateShamsi = obj.optString("dateShamsi"),
                                 invoicePaymentId = if (obj.has("invoicePaymentId") && !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) obj.optLong("invoicePaymentId") else null,
-                                toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
+                                toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null,
+                                reversalOfTransactionId = if (obj.has("reversalOfTransactionId") && !obj.isNull("reversalOfTransactionId") && obj.optLong("reversalOfTransactionId") > 0L) obj.optLong("reversalOfTransactionId") else null
                             )
                         )
                     }
@@ -1960,10 +2017,24 @@ object BackupHelper {
                         }
                         val existingInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                             .mapTo(HashSet()) { it.invoiceNumber }
+                        val existingTransactionIdsForRestore =
+                            existingTransactions.mapTo(HashSet()) { it.id }
+                        val suppressedIncomingTransactionIds = transactionsList.asSequence()
+                            .filter { transaction ->
+                                transaction.id > 0L &&
+                                    transaction.id !in existingTransactionIdsForRestore &&
+                                    transaction.invoicePaymentId != null &&
+                                    (transaction.invoicePaymentId in paymentIdsForExistingInvoices ||
+                                        transaction.referenceInvoiceNumber in existingInvoiceNumbers)
+                            }
+                            .map { it.id }
+                            .toSet()
                         val transactionsToRestore = transactionsList.filterNot { transaction ->
-                            transaction.invoicePaymentId != null &&
-                                (transaction.invoicePaymentId in paymentIdsForExistingInvoices ||
-                                    transaction.referenceInvoiceNumber in existingInvoiceNumbers)
+                            val paymentEventAlreadyRepresentedByExistingInvoice =
+                                transaction.id in suppressedIncomingTransactionIds
+                            val reversalPointsToSuppressedOriginal =
+                                transaction.reversalOfTransactionId in suppressedIncomingTransactionIds
+                            paymentEventAlreadyRepresentedByExistingInvoice || reversalPointsToSuppressedOriginal
                         }
                         repository.insertTransactionsDirect(
                             onlyNewRecords(
