@@ -12861,4 +12861,62 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_backup_round_trip_preserves_financial_reversal_identity_and_is_idempotent() = runBlocking {
+        val originalId = db.transactionDao().insertTransaction(
+            FinancialTransaction(
+                type = "پرداخت_به_تأمین_کننده",
+                amount = 275_000L,
+                customerName = "تأمین‌کننده پشتیبان برگشت مالی",
+                category = "تسویه آزمون پشتیبان",
+                paymentMethod = PaymentMethod.CASH,
+                description = "تراکنش اصلی برای آزمون پشتیبان",
+                timestamp = 1_800_000_000_000L,
+                dateShamsi = "1405/10/01"
+            )
+        )
+        val original = db.transactionDao().getTransactionByIdDirect(originalId)!!
+        val reversalId = db.transactionDao().insertTransaction(
+            original.copy(
+                id = 0L,
+                type = "برگشت_پرداخت_به_تأمین_کننده",
+                category = "برگشت رویداد مالی",
+                description = "برگشت تراکنش اصلی شماره $originalId",
+                timestamp = 1_800_000_100_000L,
+                dateShamsi = "1405/10/02",
+                invoicePaymentId = null,
+                reversalOfTransactionId = originalId
+            )
+        )
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val restoredRepository = BusinessRepository(restoredDb)
+        try {
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val restoredOriginal = restoredDb.transactionDao().getTransactionByIdDirect(originalId)!!
+            val restoredReversal = restoredDb.transactionDao().getTransactionByIdDirect(reversalId)!!
+            assertNull(restoredOriginal.reversalOfTransactionId)
+            assertEquals(originalId, restoredReversal.reversalOfTransactionId)
+            assertEquals(original.amount, restoredReversal.amount)
+            assertEquals(original.type, restoredOriginal.type)
+            assertEquals("برگشت_پرداخت_به_تأمین_کننده", restoredReversal.type)
+
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val restoredEvents = restoredDb.transactionDao().getAllTransactionsDirect()
+                .filter { it.id == originalId || it.id == reversalId }
+            assertEquals(2, restoredEvents.size)
+            assertEquals(1, restoredEvents.count { it.reversalOfTransactionId != null })
+            assertEquals(
+                reversalId,
+                restoredDb.transactionDao().getReversalForTransactionDirect(originalId)!!.id
+            )
+        } finally {
+            restoredDb.close()
+        }
+    }
+
 }
