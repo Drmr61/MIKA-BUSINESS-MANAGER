@@ -175,7 +175,19 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
     suspend fun getTransactionsForInvoiceDirect(invoiceNumber: String): List<FinancialTransaction>
 
-    @Query("SELECT * FROM financial_transactions WHERE invoicePaymentId = :paymentId LIMIT 1")
+    // Return the currently effective ledger event for a payment. Older rows remain
+    // immutable and linked to the same payment ID; a row with a recorded reversal is
+    // historical and must not be mistaken for the current event.
+    @Query("""
+        SELECT original.* FROM financial_transactions AS original
+        WHERE original.invoicePaymentId = :paymentId
+          AND NOT EXISTS (
+              SELECT 1 FROM financial_transactions AS reversal
+              WHERE reversal.reversalOfTransactionId = original.id
+          )
+        ORDER BY original.id DESC
+        LIMIT 1
+    """)
     suspend fun getTransactionByInvoicePaymentIdDirect(paymentId: Long): FinancialTransaction?
 
     @Query("SELECT * FROM financial_transactions WHERE id = :transactionId LIMIT 1")
@@ -184,7 +196,15 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE reversalOfTransactionId = :originalTransactionId LIMIT 1")
     suspend fun getReversalForTransactionDirect(originalTransactionId: Long): FinancialTransaction?
 
-    @Query("SELECT * FROM financial_transactions WHERE invoicePaymentId = :paymentId ORDER BY id ASC")
+    @Query("""
+        SELECT original.* FROM financial_transactions AS original
+        WHERE original.invoicePaymentId = :paymentId
+          AND NOT EXISTS (
+              SELECT 1 FROM financial_transactions AS reversal
+              WHERE reversal.reversalOfTransactionId = original.id
+          )
+        ORDER BY original.id ASC
+    """)
     suspend fun getTransactionsByInvoicePaymentIdDirect(paymentId: Long): List<FinancialTransaction>
 
     @Query("""
