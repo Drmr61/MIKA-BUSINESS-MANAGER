@@ -12735,4 +12735,32 @@ class V8IntegrationTest {
         assertNotNull(db.customerDao().getCustomerByIdDirect(originalCustomerId))
     }
 
+
+
+    @Test
+    fun test_restore_rolls_back_earlier_inserts_when_later_section_is_malformed(): Unit = runBlocking {
+        val existingCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری پیش از بازیابی", code = "RESTORE-ATOMIC-BASELINE")
+        )
+        val before = db.customerDao().getAllCustomersDirect()
+        val payload = JSONObject()
+            .put("version", 4)
+            .put("schemaVersion", 4)
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 999_995L)
+                    .put("code", "RESTORE-ATOMIC-SHOULD-ROLLBACK")
+                    .put("name", "مشتری نباید ثبت شود")
+                    .put("type", "مشتری")
+            ))
+            // Customers are processed before products. This wrong type forces a
+            // failure after the first insert, exercising Room transaction rollback.
+            .put("products", "this-section-must-be-an-array")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(payload.toString(), repository))
+        assertEquals(before, db.customerDao().getAllCustomersDirect())
+        assertNotNull(db.customerDao().getCustomerByIdDirect(existingCustomerId))
+        assertNull(db.customerDao().getCustomerByIdDirect(999_995L))
+    }
+
 }
