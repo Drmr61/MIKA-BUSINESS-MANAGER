@@ -2151,6 +2151,85 @@ class BusinessRepository(private val database: AppDatabase) {
         return (idLinkedCheques + legacyNumberLinkedCheques).distinctBy { it.id }
     }
 
+    /**
+     * Preserves an invoice-linked financial event by appending exactly one linked
+     * reversal row. The original transaction is never edited or deleted.
+     *
+     * Balance changes remain owned by the surrounding invoice/cheque workflow;
+     * this method records the matching history event only, in the same Room transaction.
+     */
+    private suspend fun appendInvoiceTransactionReversal(
+        original: FinancialTransaction,
+        invoice: Invoice,
+        reason: String
+    ): Long {
+        require(original.id > 0L && original.reversalOfTransactionId == null) {
+            "تراکنش مبدأ برای ثبت برگشت مالی معتبر نیست."
+        }
+        val persisted = transactionDao.getTransactionByIdDirect(original.id)
+            ?: throw IllegalStateException("تراکنش اصلی یافت نشد؛ برگشت مالی ثبت نشد.")
+        require(persisted == original) {
+            "اطلاعات تراکنش اصلی تغییر کرده است؛ برای حفظ سوابق، برگشت مالی متوقف شد."
+        }
+
+        val reversalType = when (original.type) {
+            "دریافت_از_مشتری" -> "برگشت_دریافت_از_مشتری"
+            "دریافت_از_تأمین_کننده" -> "برگشت_دریافت_از_تأمین_کننده"
+            "پرداخت_به_تأمین_کننده" -> "برگشت_پرداخت_به_تأمین_کننده"
+            "پرداخت_به_مشتری" -> "برگشت_پرداخت_به_مشتری"
+            "دریافت_چک_از_مشتری" -> "ابطال_دریافت_چک_از_مشتری"
+            "تسویه_فاکتور" -> when (invoice.type) {
+                "فروش" -> "برگشت_دریافت_از_مشتری"
+                "برگشت_خرید" -> "برگشت_دریافت_از_تأمین_کننده"
+                "خرید" -> "برگشت_پرداخت_به_تأمین_کننده"
+                "برگشت_فروش" -> "برگشت_پرداخت_به_مشتری"
+                else -> throw IllegalStateException(
+                    "نوع فاکتور برای تعیین اثر برگشت تراکنش مشخص نیست؛ عملیات متوقف شد."
+                )
+            }
+            else -> throw IllegalStateException(
+                "برای نوع تراکنش «${original.type}» الگوی برگشت قطعی تعریف نشده است؛ عملیات متوقف شد."
+            )
+        }
+
+        val existingReversal = transactionDao.getReversalForTransactionDirect(original.id)
+        if (existingReversal != null) {
+            require(
+                existingReversal.type == reversalType &&
+                    existingReversal.amount == original.amount &&
+                    existingReversal.referenceInvoiceNumber == original.referenceInvoiceNumber &&
+                    existingReversal.bankAccountId == original.bankAccountId &&
+                    existingReversal.customerId == original.customerId &&
+                    existingReversal.paymentMethod == original.paymentMethod
+            ) {
+                "برای این تراکنش قبلاً برگشت مالی ناسازگاری ثبت شده است؛ عملیات متوقف شد."
+            }
+            return existingReversal.id
+        }
+
+        val today = PersianDateHelper.getTodayPersianString()
+        val reversalId = transactionDao.insertTransaction(
+            original.copy(
+                id = 0L,
+                type = reversalType,
+                category = "برگشت رویداد مالی",
+                description = "برگشت تراکنش اصلی شماره ${original.id}؛ علت: $reason",
+                timestamp = System.currentTimeMillis(),
+                dateShamsi = today,
+                invoicePaymentId = null,
+                reversalOfTransactionId = original.id
+            )
+        )
+        insertAuditInCurrentTransaction(
+            action = "ثبت برگشت تراکنش مالی",
+            entityType = "تراکنش مالی",
+            entityId = reversalId,
+            description = "تراکنش شماره ${original.id} در فاکتور ${invoice.invoiceNumber} بدون حذف سابقه اصلی برگشت داده شد: $reason",
+            dateShamsi = today
+        )
+        return reversalId
+    }
+
     private suspend fun reverseFinalizedInvoiceEffects(
         invoice: Invoice,
         isCancel: Boolean = false,
@@ -2346,10 +2425,16 @@ class BusinessRepository(private val database: AppDatabase) {
             .toSet()
         val invoiceTransactions = transactionDao.getTransactionsForInvoiceDirect(invoice.invoiceNumber)
         for (tx in invoiceTransactions) {
+            // Reversal rows are immutable history too; never reverse a reversal.
+            if (tx.reversalOfTransactionId != null) continue
             val isHistoricalChequeTransaction =
                 tx.paymentMethod == PaymentMethod.CHEQUE && tx.trackingNumber in chequeNumbersToKeep
             if (!isHistoricalChequeTransaction) {
-                transactionDao.deleteTransaction(tx)
+                appendInvoiceTransactionReversal(
+                    original = tx,
+                    invoice = invoice,
+                    reason = if (isCancel) "ابطال فاکتور" else "ویرایش فاکتور"
+                )
             }
         }
         // Editing replaces the old detail rows with the user's revised rows.
@@ -2826,7 +2911,13 @@ class BusinessRepository(private val database: AppDatabase) {
                     }
                     legacyCandidates.singleOrNull()
                 }
-                transactionToDelete?.let { transactionDao.deleteTransaction(it) }
+                transactionToDelete?.let {
+                    appendInvoiceTransactionReversal(
+                        original = it,
+                        invoice = invoice,
+                        reason = "حذف پرداخت چک شماره ${cheque.chequeNumber} از فاکتور"
+                    )
+                }
             }
             invoiceDao.deletePayment(payment)
             insertAuditInCurrentTransaction(
@@ -3938,7 +4029,11 @@ class BusinessRepository(private val database: AppDatabase) {
             require(transactionToDelete != null) {
                 "تراکنش مالی متناظر با این پرداخت پیدا نشد؛ برای جلوگیری از ناهماهنگی دفتر مالی، حذف متوقف شد."
             }
-            transactionDao.deleteTransaction(transactionToDelete)
+            appendInvoiceTransactionReversal(
+                original = transactionToDelete,
+                invoice = invoice,
+                reason = "حذف ردیف پرداخت شماره ${paymentToDelete.id} از فاکتور"
+            )
         }
 
         invoiceDao.deletePayment(paymentToDelete)
