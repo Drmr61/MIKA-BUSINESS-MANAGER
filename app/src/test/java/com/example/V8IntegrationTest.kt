@@ -46,6 +46,39 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_finalized_credit_invoice_requires_customer_or_supplier_before_any_write(): Unit = runBlocking {
+        val invoicesWithoutCounterparty = listOf(
+            Invoice(
+                invoiceNumber = "CREDIT-WITHOUT-CUSTOMER-01",
+                type = "فروش",
+                customerName = "مشتری متفرقه",
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            ),
+            Invoice(
+                invoiceNumber = "CREDIT-WITHOUT-SUPPLIER-01",
+                type = "خرید",
+                customerName = "تأمین‌کننده متفرقه",
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L,
+                status = "قطعی"
+            )
+        )
+
+        invoicesWithoutCounterparty.forEach { invoice ->
+            assertThrows(IllegalArgumentException::class.java) {
+                runBlocking { repository.saveInvoiceWithItems(invoice, emptyList()) }
+            }
+            assertTrue(
+                db.invoiceDao().getAllInvoicesDirect().none { it.invoiceNumber == invoice.invoiceNumber }
+            )
+        }
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+        assertTrue(db.customerDao().getAllCustomersDirect().isEmpty())
+    }
+
+    @Test
     fun test_restore_rejects_customer_type_conflict_for_existing_id(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(
@@ -3005,10 +3038,14 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_rejects_invoice_id_collision_without_overwriting_existing_invoice() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری فاکتور موجود", type = "مشتری")
+        )
         val existingId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CURRENT-INVOICE-100",
                 type = "فروش",
+                customerId = customerId,
                 customerName = "مشتری فعلی",
                 dateShamsi = "1405/09/02",
                 finalTotal = 90_000L,
@@ -7705,10 +7742,14 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_rejects_invoice_payment_id_collision_with_different_payment_details(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری کنترل شناسه پرداخت", type = "مشتری")
+        )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PAYMENT-ID-COLLISION-RESTORE",
                 type = "فروش",
+                customerId = customerId,
                 dateShamsi = "1405/09/05",
                 finalTotal = 100_000L,
                 paidAmount = 40_000L,
@@ -7750,10 +7791,14 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_rejects_transaction_id_collision_with_different_payment_link(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری کنترل پیوند تراکنش", type = "مشتری")
+        )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "TRANSACTION-LINK-COLLISION-RESTORE",
                 type = "فروش",
+                customerId = customerId,
                 dateShamsi = "1405/09/05",
                 finalTotal = 80_000L,
                 paidAmount = 30_000L,
@@ -7792,10 +7837,14 @@ class V8IntegrationTest {
     @Test
     fun test_restore_skips_duplicate_invoice_payment_ledger_but_keeps_cheque_lifecycle_event() = runBlocking {
         val invoiceNumber = "CROSS-DEVICE-RESTORE-LEDGER-9701"
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری بازیابی چنددستگاهی", type = "مشتری")
+        )
         val currentInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = invoiceNumber,
                 type = "فروش",
+                customerId = customerId,
                 dateShamsi = "1405/09/05",
                 finalTotal = 100_000L,
                 paidAmount = 25_000L,
@@ -10734,10 +10783,14 @@ class V8IntegrationTest {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب محافظ شناسه پرداخت", currentBalance = 500_000L)
         )
+        val sourceCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری کنترل هویت پرداخت", type = "مشتری")
+        )
         val sourcePaidInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "SOURCE-INVOICE-PAYMENT-IDENTITY-01",
                 type = "فروش",
+                customerId = sourceCustomerId,
                 finalTotal = 100_000L,
                 paidAmount = 40_000L,
                 remainingBalance = 60_000L,
@@ -10781,6 +10834,7 @@ class V8IntegrationTest {
                     Invoice(
                         invoiceNumber = "FOREIGN-PAYMENT-ID-MUST-FAIL-01",
                         type = "فروش",
+                        customerId = sourceCustomerId,
                         finalTotal = 100_000L,
                         paidAmount = 40_000L,
                         remainingBalance = 60_000L,
