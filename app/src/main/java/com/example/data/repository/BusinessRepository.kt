@@ -655,6 +655,12 @@ class BusinessRepository(private val database: AppDatabase) {
             }
         }
 
+        if (normalizedInvoice.status == "قطعی" && normalizedInvoice.remainingBalance > 0L) {
+            require(normalizedInvoice.customerId > 0L) {
+                "برای ثبت فاکتور قطعی دارای مانده، انتخاب مشتری یا تأمین‌کننده الزامی است؛ مانده بدون طرف حساب قابل ثبت نیست."
+            }
+        }
+
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
         // customer-balance, cheque, or ledger effects are changed.
