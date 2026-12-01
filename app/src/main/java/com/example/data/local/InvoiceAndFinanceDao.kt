@@ -178,6 +178,12 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE invoicePaymentId = :paymentId LIMIT 1")
     suspend fun getTransactionByInvoicePaymentIdDirect(paymentId: Long): FinancialTransaction?
 
+    @Query("SELECT * FROM financial_transactions WHERE id = :transactionId LIMIT 1")
+    suspend fun getTransactionByIdDirect(transactionId: Long): FinancialTransaction?
+
+    @Query("SELECT * FROM financial_transactions WHERE reversalOfTransactionId = :originalTransactionId LIMIT 1")
+    suspend fun getReversalForTransactionDirect(originalTransactionId: Long): FinancialTransaction?
+
     @Query("SELECT * FROM financial_transactions WHERE invoicePaymentId = :paymentId ORDER BY id ASC")
     suspend fun getTransactionsByInvoicePaymentIdDirect(paymentId: Long): List<FinancialTransaction>
 
