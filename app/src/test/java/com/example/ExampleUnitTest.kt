@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.Cheque
 import com.example.data.local.ChequeStatus
 import com.example.data.local.InvoicePayment
@@ -520,19 +522,20 @@ class ExampleUnitTest {
 
     @Test
     fun testSecurityLockoutMechanism() {
-        com.example.util.SecurityHelper.resetLockout()
-        assertFalse(com.example.util.SecurityHelper.isLockedOut())
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        com.example.util.SecurityHelper.resetLockout(context)
+        assertFalse(com.example.util.SecurityHelper.isLockedOut(context))
 
         // Record 4 failed attempts: not locked out yet
         repeat(4) {
-            com.example.util.SecurityHelper.recordFailedAttempt()
+            com.example.util.SecurityHelper.recordFailedAttempt(context)
         }
         assertFalse(com.example.util.SecurityHelper.isLockedOut())
 
         // 5th failed attempt triggers lockout
         com.example.util.SecurityHelper.recordFailedAttempt()
         assertTrue(com.example.util.SecurityHelper.isLockedOut())
-        assertTrue(com.example.util.SecurityHelper.getRemainingLockoutSeconds() > 0)
+        assertTrue(com.example.util.SecurityHelper.getRemainingLockoutSeconds(context) > 0)
 
         // Reset clears lockout
         com.example.util.SecurityHelper.resetLockout()
