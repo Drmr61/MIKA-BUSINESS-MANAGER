@@ -494,12 +494,21 @@ object BackupHelper {
                     ?: incomingOriginal!!.optString("paymentMethod")
                 val originalTrackingNumber = existingOriginal?.trackingNumber
                     ?: incomingOriginal!!.optString("trackingNumber")
-                val originalCustomerId = existingOriginal?.customerId
-                    ?: jsonId(incomingOriginal!!, "customerId")
-                val originalBankAccountId = existingOriginal?.bankAccountId
-                    ?: jsonId(incomingOriginal!!, "bankAccountId")
-                val originalDestinationAccountId = existingOriginal?.toBankAccountId
-                    ?: jsonId(incomingOriginal!!, "toBankAccountId")
+                val originalCustomerId = if (existingOriginal != null) {
+                    existingOriginal.customerId
+                } else {
+                    jsonId(incomingOriginal!!, "customerId")
+                }
+                val originalBankAccountId = if (existingOriginal != null) {
+                    existingOriginal.bankAccountId
+                } else {
+                    jsonId(incomingOriginal!!, "bankAccountId")
+                }
+                val originalDestinationAccountId = if (existingOriginal != null) {
+                    existingOriginal.toBankAccountId
+                } else {
+                    jsonId(incomingOriginal!!, "toBankAccountId")
+                }
 
                 val expectedReversalType = when (originalType) {
                     "دریافت_از_مشتری" -> "برگشت_دریافت_از_مشتری"
