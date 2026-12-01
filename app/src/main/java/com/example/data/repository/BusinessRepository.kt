@@ -2896,7 +2896,11 @@ class BusinessRepository(private val database: AppDatabase) {
             // particular, do not match it by legacy invoice/amount/tracking fields:
             // those fields are identical to the clearing event and would erase it.
             if (payment.method != PaymentMethod.CHEQUE) {
-                val linkedTransaction = transactionDao.getTransactionByInvoicePaymentIdDirect(payment.id)
+                val linkedTransactions = transactionDao.getTransactionsByInvoicePaymentIdDirect(payment.id)
+                require(linkedTransactions.size <= 1) {
+                    "بیش از یک گردش مالی فعال به این پرداخت متصل است؛ حذف چک متوقف شد تا سابقه مالی مبهم نشود."
+                }
+                val linkedTransaction = linkedTransactions.singleOrNull()
                 val transactionToDelete = linkedTransaction ?: run {
                     val transactionType = when (invoice.type) {
                         "فروش" -> "دریافت_از_مشتری"
