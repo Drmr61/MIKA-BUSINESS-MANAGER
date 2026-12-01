@@ -482,9 +482,68 @@ object BackupHelper {
                 ) {
                     "بازیابی متوقف شد: زنجیره یا برگشت تو در تو در تاریخچه مالی مجاز نیست."
                 }
+                fun jsonId(obj: JSONObject, field: String): Long? =
+                    if (!obj.has(field) || obj.isNull(field)) null
+                    else obj.optLong(field, 0L).takeIf { it > 0L }
+
                 val originalAmount = existingOriginal?.amount ?: incomingOriginal!!.optLong("amount", Long.MIN_VALUE)
+                val originalType = existingOriginal?.type ?: incomingOriginal!!.optString("type")
+                val originalInvoiceNumber = existingOriginal?.referenceInvoiceNumber
+                    ?: incomingOriginal!!.optString("referenceInvoiceNumber")
+                val originalPaymentMethod = existingOriginal?.paymentMethod
+                    ?: incomingOriginal!!.optString("paymentMethod")
+                val originalTrackingNumber = existingOriginal?.trackingNumber
+                    ?: incomingOriginal!!.optString("trackingNumber")
+                val originalCustomerId = existingOriginal?.customerId
+                    ?: jsonId(incomingOriginal!!, "customerId")
+                val originalBankAccountId = existingOriginal?.bankAccountId
+                    ?: jsonId(incomingOriginal!!, "bankAccountId")
+                val originalDestinationAccountId = existingOriginal?.toBankAccountId
+                    ?: jsonId(incomingOriginal!!, "toBankAccountId")
+
+                val expectedReversalType = when (originalType) {
+                    "دریافت_از_مشتری" -> "برگشت_دریافت_از_مشتری"
+                    "دریافت_از_تأمین_کننده" -> "برگشت_دریافت_از_تأمین_کننده"
+                    "پرداخت_به_تأمین_کننده" -> "برگشت_پرداخت_به_تأمین_کننده"
+                    "پرداخت_به_مشتری" -> "برگشت_پرداخت_به_مشتری"
+                    "دریافت_چک_از_مشتری" -> "ابطال_دریافت_چک_از_مشتری"
+                    "تسویه_فاکتور" -> {
+                        val originalInvoiceType = (currentData["invoices"] as? List<Invoice>)
+                            ?.firstOrNull { it.invoiceNumber == originalInvoiceNumber }?.type
+                            ?: root.optJSONArray("invoices")?.let { invoices ->
+                                (0 until invoices.length())
+                                    .mapNotNull { invoices.optJSONObject(it) }
+                                    .firstOrNull {
+                                        it.optString("invoiceNumber") == originalInvoiceNumber
+                                    }?.optString("type")
+                            }
+                        when (originalInvoiceType) {
+                            "فروش" -> "برگشت_دریافت_از_مشتری"
+                            "برگشت_خرید" -> "برگشت_دریافت_از_تأمین_کننده"
+                            "خرید" -> "برگشت_پرداخت_به_تأمین_کننده"
+                            "برگشت_فروش" -> "برگشت_پرداخت_به_مشتری"
+                            else -> null
+                        }
+                    }
+                    else -> null
+                }
+
                 require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE)) {
                     "بازیابی متوقف شد: مبلغ برگشت با تراکنش اصلی مطابقت ندارد."
+                }
+                require(expectedReversalType != null && reversal.optString("type") == expectedReversalType) {
+                    "بازیابی متوقف شد: نوع اثر برگشت با نوع تراکنش اصلی مطابقت ندارد."
+                }
+                require(
+                    reversal.optString("referenceInvoiceNumber") == originalInvoiceNumber &&
+                        reversal.optString("paymentMethod") == originalPaymentMethod &&
+                        reversal.optString("trackingNumber") == originalTrackingNumber &&
+                        jsonId(reversal, "customerId") == originalCustomerId &&
+                        jsonId(reversal, "bankAccountId") == originalBankAccountId &&
+                        jsonId(reversal, "toBankAccountId") == originalDestinationAccountId &&
+                        (!reversal.has("invoicePaymentId") || reversal.isNull("invoicePaymentId"))
+                ) {
+                    "بازیابی متوقف شد: پیوند طرف‌حساب، حساب یا پرداخت برگشت با رویداد اصلی مطابقت ندارد."
                 }
                 val alreadyReversed = existingTransactionsForReversal.firstOrNull {
                     it.reversalOfTransactionId == originalId
@@ -900,6 +959,13 @@ object BackupHelper {
             } else {
                 incoming.optLong("toBankAccountId", 0L).takeIf { it > 0L }
             }
+            val incomingReversalOfTransactionId = if (!incoming.has("reversalOfTransactionId")) {
+                old.reversalOfTransactionId
+            } else if (incoming.isNull("reversalOfTransactionId")) {
+                null
+            } else {
+                incoming.optLong("reversalOfTransactionId", 0L).takeIf { it > 0L }
+            }
             old.type != incoming.optString("type", old.type) ||
                 old.amount != incoming.optLong("amount", old.amount) ||
                 old.customerId != incomingCustomerId ||
@@ -911,6 +977,7 @@ object BackupHelper {
                 old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber) ||
                 old.invoicePaymentId != incomingPaymentId ||
                 old.toBankAccountId != incomingToAccountId ||
+                old.reversalOfTransactionId != incomingReversalOfTransactionId ||
                 old.category != incoming.optString("category", old.category) ||
                 old.description != incoming.optString("description", old.description) ||
                 old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
