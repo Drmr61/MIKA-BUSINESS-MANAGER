@@ -1260,6 +1260,38 @@ object BackupHelper {
         return try {
             val root = JSONObject(jsonString)
 
+            // Backward compatibility: old v1-v4 backups are supported. Partial legacy
+            // payloads without a version remain accepted for existing import workflows.
+            // Reject malformed or future versions before opening the write transaction.
+            if (root.has("version")) {
+                val backupVersionValue = root.opt("version")
+                require(backupVersionValue is Number) {
+                    "بازیابی متوقف شد: نسخه فایل پشتیبان معتبر نیست."
+                }
+                val backupVersion = (backupVersionValue as Number).toDouble()
+                require(
+                    backupVersion.isFinite() &&
+                        backupVersion % 1.0 == 0.0 &&
+                        backupVersion.toInt() in 1..4
+                ) {
+                    "بازیابی متوقف شد: نسخه فایل پشتیبان پشتیبانی نمی‌شود."
+                }
+            }
+            if (root.has("schemaVersion")) {
+                val schemaVersionValue = root.opt("schemaVersion")
+                require(schemaVersionValue is Number) {
+                    "بازیابی متوقف شد: نسخه ساختار فایل پشتیبان معتبر نیست."
+                }
+                val schemaVersion = (schemaVersionValue as Number).toDouble()
+                require(
+                    schemaVersion.isFinite() &&
+                        schemaVersion % 1.0 == 0.0 &&
+                        schemaVersion.toInt() in 1..4
+                ) {
+                    "بازیابی متوقف شد: نسخه ساختار فایل پشتیبان پشتیبانی نمی‌شود."
+                }
+            }
+
             // Restore is append-only for existing records: an older backup must never
             // replace current balances, stock, cheque status, invoice settlements or history.
             repository.runInTransaction {
