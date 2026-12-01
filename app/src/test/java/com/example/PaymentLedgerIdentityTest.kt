@@ -206,8 +206,8 @@ class PaymentLedgerIdentityTest {
         assertEquals("دریافت_از_مشتری", effectiveReceipt.type)
         assertEquals(1, retainedTransactions.count { it.id == effectiveReceipt.id })
         val reversedOriginalId = retainedTransactions.single { it.reversalOfTransactionId != null }
-            .reversalOfTransactionId
-        assertNotNull(reversedOriginalId)
+            .reversalOfTransactionId!!
+        assertTrue(retainedTransactions.any { it.id == reversedOriginalId })
         assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
