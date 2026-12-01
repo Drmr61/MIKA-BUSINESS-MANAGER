@@ -3403,10 +3403,14 @@ class V8IntegrationTest {
         assertEquals(-40_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(1_040_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        assertEquals(
-            1,
-            db.transactionDao().getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36").size
-        )
+        val receiptLedgerHistory = db.transactionDao()
+            .getTransactionsForInvoiceDirect("EDIT-REMOVE-ALL-ITEMS-36")
+        assertEquals(3, receiptLedgerHistory.size)
+        assertEquals(1, receiptLedgerHistory.count { it.reversalOfTransactionId != null })
+        val effectiveReceipt = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(receiptOnly.payments.single().id)!!
+        assertEquals(40_000L, effectiveReceipt.amount)
+        assertNull(effectiveReceipt.reversalOfTransactionId)
     }
 
     @Test
@@ -9026,9 +9030,13 @@ class V8IntegrationTest {
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-80L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         val receiptTransactions = db.transactionDao().getTransactionsForInvoiceDirect("SALE-RECEIPT-ONLY-58")
-        assertEquals(1, receiptTransactions.size)
-        assertEquals(80L, receiptTransactions.single().amount)
-        assertEquals(preservedPayment.id, receiptTransactions.single().invoicePaymentId)
+        assertEquals(3, receiptTransactions.size)
+        assertEquals(1, receiptTransactions.count { it.reversalOfTransactionId != null })
+        val effectiveReceipt = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(preservedPayment.id)!!
+        assertEquals(80L, effectiveReceipt.amount)
+        assertEquals(preservedPayment.id, effectiveReceipt.invoicePaymentId)
+        assertNull(effectiveReceipt.reversalOfTransactionId)
     }
 
 
@@ -9240,8 +9248,13 @@ class V8IntegrationTest {
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-220L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(1, invoiceTransactions.count { it.type == "پرداخت_به_تأمین_کننده" })
-        assertEquals(80L, invoiceTransactions.single { it.type == "پرداخت_به_تأمین_کننده" }.amount)
+        assertEquals(2, invoiceTransactions.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(1, invoiceTransactions.count { it.reversalOfTransactionId != null })
+        val effectiveSupplierPayment = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(edited.payments.single().id)!!
+        assertEquals(80L, effectiveSupplierPayment.amount)
+        assertEquals("پرداخت_به_تأمین_کننده", effectiveSupplierPayment.type)
+        assertNull(effectiveSupplierPayment.reversalOfTransactionId)
     }
 
 
@@ -9610,19 +9623,16 @@ class V8IntegrationTest {
         assertEquals(120L, edited.invoice.paidAmount)
         assertEquals(130L, edited.invoice.remainingBalance)
         assertEquals(2, editedPayments.size)
-        assertEquals(2, invoiceTransactions.size)
-        assertEquals(70L, invoiceTransactions.single {
-            it.paymentMethod == PaymentMethod.CASH
-        }.amount)
-        assertEquals(50L, invoiceTransactions.single {
-            it.paymentMethod == PaymentMethod.TRANSFER
-        }.amount)
+        assertEquals(6, invoiceTransactions.size)
+        assertEquals(2, invoiceTransactions.count { it.reversalOfTransactionId != null })
         editedPayments.forEach { payment ->
             val linkedTransaction = db.transactionDao()
                 .getTransactionByInvoicePaymentIdDirect(payment.id)
             assertNotNull(linkedTransaction)
             assertEquals("SALES-MIXED-PAYMENTS-62", linkedTransaction!!.referenceInvoiceNumber)
             assertEquals(payment.amount, linkedTransaction.amount)
+            assertEquals(payment.method, linkedTransaction.paymentMethod)
+            assertNull(linkedTransaction.reversalOfTransactionId)
         }
         assertEquals(1_070L, repository.getAccountByIdDirect(cashAccountId)!!.currentBalance)
         assertEquals(2_050L, repository.getAccountByIdDirect(transferAccountId)!!.currentBalance)
