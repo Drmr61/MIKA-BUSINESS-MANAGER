@@ -9393,8 +9393,13 @@ class V8IntegrationTest {
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-230L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(930L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(1, returnTransactions.count { it.type == "دریافت_از_تأمین_کننده" })
-        assertEquals(30L, returnTransactions.single { it.type == "دریافت_از_تأمین_کننده" }.amount)
+        assertEquals(2, returnTransactions.count { it.type == "دریافت_از_تأمین_کننده" })
+        assertEquals(1, returnTransactions.count { it.reversalOfTransactionId != null })
+        val effectiveReturnReceipt = db.transactionDao()
+            .getTransactionByInvoicePaymentIdDirect(editedReturn.payments.single().id)!!
+        assertEquals(30L, effectiveReturnReceipt.amount)
+        assertEquals("دریافت_از_تأمین_کننده", effectiveReturnReceipt.type)
+        assertNull(effectiveReturnReceipt.reversalOfTransactionId)
     }
 
     @Test
