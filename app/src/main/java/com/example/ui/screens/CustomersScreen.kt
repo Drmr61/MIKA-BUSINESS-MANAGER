@@ -519,6 +519,9 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
     val chequeHistory = remember(invoiceTransactions) {
         BusinessRepository.filterInvoiceChequeHistoryTransactions(invoiceTransactions)
     }
+    val reversalHistory = remember(invoiceTransactions) {
+        BusinessRepository.filterInvoiceReversalTransactions(invoiceTransactions)
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -604,6 +607,49 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                             CurrencyFormatter.formatAmount(event.amount, currency),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            if (reversalHistory.isNotEmpty()) {
+                Divider()
+                Text(
+                    "تاریخچه برگشت‌های مالی و اصلاح پرداخت‌ها:",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                )
+                reversalHistory.forEach { event ->
+                    val (title, sign, color) = when (event.type) {
+                        "برگشت_دریافت_از_مشتری" ->
+                            Triple("برگشت دریافت از مشتری", "− ", RoseExpense)
+                        "برگشت_دریافت_از_تأمین_کننده" ->
+                            Triple("برگشت دریافت از تأمین‌کننده", "− ", RoseExpense)
+                        "برگشت_پرداخت_به_تأمین_کننده" ->
+                            Triple("برگشت پرداخت به تأمین‌کننده", "+ ", EmeraldSuccess)
+                        "برگشت_پرداخت_به_مشتری" ->
+                            Triple("برگشت پرداخت به مشتری", "+ ", EmeraldSuccess)
+                        "ابطال_دریافت_چک_از_مشتری" ->
+                            Triple("ابطال رویداد دریافت چک", "", MaterialTheme.colorScheme.onSurface)
+                        else -> Triple(event.type.replace("_", " "), "", MaterialTheme.colorScheme.onSurface)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(title, fontSize = 10.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text(
+                                sign + CurrencyFormatter.formatAmount(event.amount, currency),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = color
+                            )
+                        }
+                        Text(
+                            "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • اصل تراکنش: ${event.reversalOfTransactionId} • ${event.description}",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
