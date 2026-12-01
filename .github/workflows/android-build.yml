@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - implementation/profit-by-invoice-and-date-range
+      - fix/backup-version-guard-restore
   workflow_dispatch:
 
 permissions:
