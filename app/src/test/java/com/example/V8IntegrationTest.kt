@@ -11628,17 +11628,18 @@ class V8IntegrationTest {
             db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
         )
         assertEquals(bankBeforePendingBounce, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertTrue(
-            db.transactionDao().getAllTransactionsDirect().any {
-                it.trackingNumber == "STANDALONE-PENDING-CUSTOMER-BOUNCE-03" &&
-                    it.type == "دریافت_چک_از_مشتری"
-            }
-        )
-        assertTrue(
-            db.transactionDao().getAllTransactionsDirect().any {
-                it.trackingNumber == "STANDALONE-PENDING-CUSTOMER-BOUNCE-03" &&
-                    it.type == "برگشت_چک_وصول_نشده"
-            }
+        val pendingChequeEvents = db.transactionDao().getAllTransactionsDirect()
+            .filter { it.trackingNumber == "STANDALONE-PENDING-CUSTOMER-BOUNCE-03" }
+        val pendingOriginalReceipt = pendingChequeEvents.single {
+            it.type == "دریافت_چک_از_مشتری"
+        }
+        val pendingBounceEvent = pendingChequeEvents.single {
+            it.type == "برگشت_چک_وصول_نشده"
+        }
+        assertEquals(pendingOriginalReceipt.id, pendingBounceEvent.reversalOfTransactionId)
+        assertEquals(
+            pendingBounceEvent.id,
+            db.transactionDao().getReversalForTransactionDirect(pendingOriginalReceipt.id)?.id
         )
     }
 
