@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
         NegativeStockCostAllocationEntity::class
     ],
     version = 17,
-    exportSchema = false
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
