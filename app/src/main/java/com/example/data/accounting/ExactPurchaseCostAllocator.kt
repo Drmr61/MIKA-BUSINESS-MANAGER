@@ -1,6 +1,7 @@
 package com.example.data.accounting
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 
 /**
@@ -18,7 +19,7 @@ import java.math.RoundingMode
 object ExactPurchaseCostAllocator {
 
     const val VALUE_SCALE: Int = 12
-    private const val DIVISION_GUARD_SCALE: Int = 24
+    private val SCALE_FACTOR: BigInteger = BigInteger.TEN.pow(VALUE_SCALE)
 
     data class PurchaseLine(
         val lineId: Long,
@@ -38,20 +39,25 @@ object ExactPurchaseCostAllocator {
     /**
      * Allocates the invoice discount proportionally by gross line value.
      *
-     * Each proportional share is initially truncated to VALUE_SCALE. Remaining
-     * smallest-scale units are assigned by largest fractional remainder; equal
-     * remainders are resolved by input order. This guarantees deterministic
-     * allocation and an exact sum equal to the invoice discount at VALUE_SCALE.
+     * Shares are calculated as exact integer rational values at VALUE_SCALE.
+     * Remaining smallest-scale units are assigned by exact largest remainder;
+     * equal remainders are resolved by input order. This avoids ranking errors
+     * caused by finite-precision decimal division for very large invoice values.
      */
     fun allocate(
         lines: List<PurchaseLine>,
         invoiceDiscount: Long
     ): List<AllocatedLine> {
-        if (lines.isEmpty()) return emptyList()
-
         require(invoiceDiscount >= 0L) {
             "Invoice discount cannot be negative."
         }
+        if (lines.isEmpty()) {
+            require(invoiceDiscount == 0L) {
+                "An empty purchase invoice cannot have an allocated discount."
+            }
+            return emptyList()
+        }
+
         require(lines.all { it.lineId >= 0L }) {
             "Purchase line identifiers cannot be negative."
         }
@@ -62,12 +68,12 @@ object ExactPurchaseCostAllocator {
             "Purchase line quantities must be positive."
         }
 
-        val totalGrossValue = lines.fold(BigDecimal.ZERO) { total, line ->
-            total.add(BigDecimal.valueOf(line.grossLineValue))
+        val totalGrossValue = lines.fold(BigInteger.ZERO) { total, line ->
+            total.add(BigInteger.valueOf(line.grossLineValue))
         }
-        val discount = BigDecimal.valueOf(invoiceDiscount)
+        val discount = BigInteger.valueOf(invoiceDiscount)
 
-        require(discount.compareTo(totalGrossValue) <= 0) {
+        require(discount <= totalGrossValue) {
             "Invoice discount cannot exceed the sum of purchase line values."
         }
 
@@ -84,44 +90,41 @@ object ExactPurchaseCostAllocator {
             }
         }
 
-        val rawDiscountShares = lines.map { line ->
-            discount
-                .multiply(BigDecimal.valueOf(line.grossLineValue))
-                .divide(totalGrossValue, DIVISION_GUARD_SCALE, RoundingMode.HALF_EVEN)
+        val discountUnits = discount.multiply(SCALE_FACTOR)
+        val divisionResults = lines.map { line ->
+            discountUnits
+                .multiply(BigInteger.valueOf(line.grossLineValue))
+                .divideAndRemainder(totalGrossValue)
         }
-        val allocatedShares = rawDiscountShares.map { share ->
-            share.setScale(VALUE_SCALE, RoundingMode.DOWN)
-        }.toMutableList()
+        val allocatedUnits = divisionResults.map { it[0] }.toMutableList()
+        val allocatedUnitTotal = allocatedUnits.fold(BigInteger.ZERO, BigInteger::add)
+        val remainingUnits = discountUnits.subtract(allocatedUnitTotal)
 
-        val alreadyAllocated = allocatedShares.fold(BigDecimal.ZERO, BigDecimal::add)
-        val unallocated = discount.subtract(alreadyAllocated)
-            .setScale(VALUE_SCALE, RoundingMode.UNNECESSARY)
-        val scaleUnit = BigDecimal.ONE.movePointLeft(VALUE_SCALE)
-        val remainingUnits = unallocated.movePointRight(VALUE_SCALE).longValueExact()
-
-        require(remainingUnits >= 0L && remainingUnits <= lines.size.toLong()) {
+        require(
+            remainingUnits.signum() >= 0 &&
+                remainingUnits <= BigInteger.valueOf(lines.size.toLong())
+        ) {
             "Invoice discount allocation remainder is outside the expected precision range."
         }
 
         val largestRemainderOrder = lines.indices.sortedWith(
-            compareByDescending<Int> { index ->
-                rawDiscountShares[index].subtract(allocatedShares[index])
-            }.thenBy { it }
+            compareByDescending<Int> { index -> divisionResults[index][1] }
+                .thenBy { it }
         )
         for (rank in 0 until remainingUnits.toInt()) {
             val index = largestRemainderOrder[rank]
-            allocatedShares[index] = allocatedShares[index].add(scaleUnit)
+            allocatedUnits[index] = allocatedUnits[index].add(BigInteger.ONE)
         }
 
-        val allocatedTotal = allocatedShares.fold(BigDecimal.ZERO, BigDecimal::add)
-        require(allocatedTotal.compareTo(discount) == 0) {
+        val allocatedTotal = allocatedUnits.fold(BigInteger.ZERO, BigInteger::add)
+        require(allocatedTotal == discountUnits) {
             "Allocated invoice discount does not reconcile to the invoice header."
         }
 
         return lines.mapIndexed { index, line ->
             val grossValue = BigDecimal.valueOf(line.grossLineValue)
                 .setScale(VALUE_SCALE)
-            val allocatedDiscount = allocatedShares[index]
+            val allocatedDiscount = BigDecimal(allocatedUnits[index], VALUE_SCALE)
             val netLineValue = grossValue.subtract(allocatedDiscount)
             require(netLineValue.signum() >= 0) {
                 "Allocated discount made a purchase line value negative."
