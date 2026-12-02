@@ -115,9 +115,44 @@ class ExactPurchaseCostAllocatorTest {
     }
 
     @Test
-    fun empty_invoice_has_no_inventory_cost_allocations() {
+    fun empty_invoice_accepts_only_zero_discount() {
         assertTrue(
-            ExactPurchaseCostAllocator.allocate(emptyList(), invoiceDiscount = 100L).isEmpty()
+            ExactPurchaseCostAllocator.allocate(emptyList(), invoiceDiscount = 0L).isEmpty()
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            ExactPurchaseCostAllocator.allocate(emptyList(), invoiceDiscount = 100L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ExactPurchaseCostAllocator.allocate(emptyList(), invoiceDiscount = -1L)
+        }
+    }
+
+    @Test
+    fun very_large_values_use_exact_remainders_without_long_overflow() {
+        val max = Long.MAX_VALUE
+        val result = ExactPurchaseCostAllocator.allocate(
+            lines = listOf(
+                line(81L, max, "1"),
+                line(82L, max - 1L, "1"),
+                line(83L, 1L, "1")
+            ),
+            invoiceDiscount = max
+        )
+
+        val discountTotal = result.fold(BigDecimal.ZERO) { total, item ->
+            total.add(item.allocatedInvoiceDiscountExact)
+        }
+        val netTotal = result.fold(BigDecimal.ZERO) { total, item ->
+            total.add(item.netLineValueExact)
+        }
+        assertEquals(0, discountTotal.compareTo(BigDecimal.valueOf(max)))
+        assertEquals(
+            0,
+            netTotal.compareTo(
+                BigDecimal.valueOf(max).multiply(BigDecimal.valueOf(2L))
+                    .add(BigDecimal.ONE)
+                    .subtract(BigDecimal.valueOf(max))
+            )
         )
     }
 
