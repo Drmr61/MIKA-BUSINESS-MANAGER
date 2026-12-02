@@ -81,7 +81,7 @@ class ExactPurchaseCostAllocatorTest {
     }
 
     @Test
-    fun largest_remainder_ties_are_resolved_by_input_order() {
+    fun largest_remainder_ties_are_resolved_by_stable_line_id() {
         val lines = listOf(
             line(3L, 100L, "1"),
             line(1L, 100L, "1"),
@@ -96,10 +96,19 @@ class ExactPurchaseCostAllocatorTest {
             second.map { ExactPurchaseCostAllocator.canonicalString(it.allocatedInvoiceDiscountExact) }
         )
         assertEquals(
-            "0.333333333334",
+            "0.333333333333",
             ExactPurchaseCostAllocator.canonicalString(first.first().allocatedInvoiceDiscountExact)
         )
         assertEquals(listOf(3L, 1L, 2L), first.map { it.lineId })
+        assertEquals(
+            "0.333333333334",
+            ExactPurchaseCostAllocator.canonicalString(first[1].allocatedInvoiceDiscountExact)
+        )
+
+        val reordered = ExactPurchaseCostAllocator.allocate(lines.reversed(), invoiceDiscount = 1L)
+        val firstById = first.associate { it.lineId to ExactPurchaseCostAllocator.canonicalString(it.allocatedInvoiceDiscountExact) }
+        val reorderedById = reordered.associate { it.lineId to ExactPurchaseCostAllocator.canonicalString(it.allocatedInvoiceDiscountExact) }
+        assertEquals(firstById, reorderedById)
     }
 
     @Test
@@ -177,6 +186,17 @@ class ExactPurchaseCostAllocatorTest {
             ExactPurchaseCostAllocator.allocate(
                 lines = listOf(line(62L, -1L, "1")),
                 invoiceDiscount = 0L
+            )
+        }
+    }
+
+
+    @Test
+    fun rejects_duplicate_line_ids() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ExactPurchaseCostAllocator.allocate(
+                lines = listOf(line(91L, 50L, "1"), line(91L, 50L, "1")),
+                invoiceDiscount = 1L
             )
         }
     }
