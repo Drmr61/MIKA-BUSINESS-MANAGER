@@ -570,6 +570,29 @@ class BusinessRepository(private val database: AppDatabase) {
         )
     }
 
+    /**
+     * Applies business-profile settings imported from a backup without creating a new
+     * audit event. The backup's own audit log is restored separately with its original
+     * IDs; writing a synthetic settings event here would collide with that history.
+     * Local security credentials and lock preferences always remain device-local.
+     */
+    internal suspend fun restoreBusinessProfileSettings(settings: BusinessSettings) = database.withTransaction {
+        val current = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
+        val restored = current.copy(
+            businessName = settings.businessName,
+            ownerName = settings.ownerName,
+            phoneNumber = settings.phoneNumber,
+            mobileNumber = settings.mobileNumber,
+            address = settings.address,
+            nationalId = settings.nationalId,
+            taxPercent = settings.taxPercent,
+            currency = settings.currency,
+            preventNegativeStock = settings.preventNegativeStock,
+            invoiceFooterNote = settings.invoiceFooterNote
+        )
+        accountAndSettingsDao.insertOrUpdateSettings(restored)
+    }
+
     suspend fun getSettingsDirect(): BusinessSettings {
         return accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
     }
@@ -928,7 +951,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "فاکتور قطعی به پیش‌نویس برگردانده نمی‌شود؛ برای اصلاح آن، اطلاعات فاکتور را در همان وضعیت قطعی ویرایش کنید."
             }
             originalInvoiceWasFinalized = existingInvoice.status == "قطعی"
-            if (existingInvoice.type == "فروش" && items.isEmpty()) {
+            if (existingInvoice.type == "فروش" && existingInvoice.status == "قطعی" && items.isEmpty()) {
                 require(existingInvoice.status == "قطعی") {
                     "تبدیل به سند دریافت فقط از طریق ویرایش فاکتور فروش قطعی مجاز است."
                 }
