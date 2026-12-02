@@ -32,7 +32,7 @@
 - `test_restore_skips_duplicate_invoice_payment_ledger_but_keeps_cheque_lifecycle_event`
 - `test_negative_stock_sale_purchase_allocation_and_partial_sales_return_are_atomic`
 
-اجرای جدیدتر پس از اصلاحات بعدی موفق است؛ با این حال، برای بستن کامل سابقه باید گزارش XML/HTML همان اجرای موفق نیز بررسی و تعداد دقیق آزمون‌های پاس‌شده ثبت شود. CI فعلی Debug build و Unit tests را اجرا می‌کند؛ Release signing، نصب روی گوشی و مهاجرت دیتابیس واقعی کاربر در این اجرا اثبات نشده‌اند.
+گزارش XML همان اجرای موفق دانلود و بررسی شد: **284 آزمون، صفر شکست، صفر خطا و صفر مورد ردشده**؛ شامل 219 آزمون V8IntegrationTest، تعداد 13 آزمون PaymentLedgerIdentityTest، تعداد 13 آزمون NegativeStockFifoAllocatorTest، تعداد 37 آزمون ExampleUnitTest و 2 آزمون ExampleRobolectricTest. CI فعلی Debug build و Unit tests را اجرا می‌کند؛ Release signing، نصب روی گوشی و مهاجرت دیتابیس واقعی کاربر در این اجرا اثبات نشده‌اند.
 
 ## 3) مواردی که در سورس تأیید شدند
 
