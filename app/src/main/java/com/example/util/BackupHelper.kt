@@ -542,7 +542,7 @@ object BackupHelper {
                     else -> emptySet()
                 }
 
-                require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE))
+                require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE)) {
                     "بازیابی متوقف شد: مبلغ برگشت با تراکنش اصلی مطابقت ندارد."
                 }
                 require(reversal.optString("type") in expectedReversalTypes) {
