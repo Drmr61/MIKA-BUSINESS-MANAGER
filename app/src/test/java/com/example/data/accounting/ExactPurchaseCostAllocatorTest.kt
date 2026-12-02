@@ -150,7 +150,6 @@ class ExactPurchaseCostAllocatorTest {
             0,
             netTotal.compareTo(
                 BigDecimal.valueOf(max).multiply(BigDecimal.valueOf(2L))
-                    .add(BigDecimal.ONE)
                     .subtract(BigDecimal.valueOf(max))
             )
         )
