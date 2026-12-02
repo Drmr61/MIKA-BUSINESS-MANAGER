@@ -3029,6 +3029,29 @@ class BusinessRepository(private val database: AppDatabase) {
         reason: String,
         actionDateShamsi: String
     ) {
+        val standaloneReceipt = if (
+            cheque.type == ChequeType.RECEIVABLE &&
+            cheque.invoiceId == null &&
+            cheque.invoiceNumber.isBlank() &&
+            cheque.customerId != null
+        ) {
+            transactionDao.getAllTransactionsDirect().filter {
+                it.type == "دریافت_چک_از_مشتری" &&
+                    it.customerId == cheque.customerId &&
+                    it.trackingNumber == cheque.chequeNumber &&
+                    it.category == standaloneChequeReceiptCategory(cheque.id)
+            }.also {
+                require(it.size <= 1) {
+                    "چند رسید مستقل برای این چک ثبت شده است؛ عملیات برگشت متوقف شد."
+                }
+                it.singleOrNull()?.let { original ->
+                    require(transactionDao.getReversalForTransactionDirect(original.id) == null) {
+                        "رسید مستقل این چک قبلاً برگشت خورده است؛ عملیات متوقف شد."
+                    }
+                }
+            }.singleOrNull()
+        } else null
+
         reverseStandaloneReceivableChequeReceipt(cheque)
         val eventType = when (newStatus) {
             ChequeStatus.BOUNCED -> "برگشت_چک_وصول_نشده"
@@ -3050,6 +3073,7 @@ class BusinessRepository(private val database: AppDatabase) {
             FinancialTransaction(
                 type = eventType,
                 amount = cheque.amount,
+                reversalOfTransactionId = standaloneReceipt?.id,
                 customerId = cheque.customerId,
                 customerName = cheque.drawerName.ifBlank { cheque.customerName },
                 category = "رویداد غیرنقدی چرخه چک",
