@@ -190,6 +190,41 @@ class Room15To17MigrationTest {
             db.query("PRAGMA foreign_key_check").use { cursor ->
                 assertFalse("Foreign-key violations found after migration", cursor.moveToFirst())
             }
+
+            // The idempotency key must reject a duplicate allocation even when
+            // every other allocation field is valid.
+            var duplicateAllocationRejected = false
+            try {
+                db.execSQL(
+                    """
+                    INSERT INTO negative_stock_cost_allocations (
+                        idempotencyKey, entryType, shortageLayerId, productId,
+                        sourceInvoiceId, sourceInvoiceItemId, purchaseInvoiceId,
+                        purchaseInvoiceItemId, allocatedQuantity, provisionalUnitCost,
+                        actualUnitCost, adjustmentAmount, createdAt
+                    ) VALUES ('migration-test-1', 'ALLOCATION', 1, 7, 201, 301, 202, 302,
+                              '1', 100, 110, 10, 2003)
+                    """.trimIndent()
+                )
+            } catch (_: android.database.sqlite.SQLiteConstraintException) {
+                duplicateAllocationRejected = true
+            }
+            assertTrue("Duplicate FIFO idempotency key was accepted", duplicateAllocationRejected)
+
+            // Multiple legacy NULL reversal references are allowed, but the
+            // same non-NULL original transaction may be reversed only once.
+            db.execSQL(
+                "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 101"
+            )
+            var duplicateReversalRejected = false
+            try {
+                db.execSQL(
+                    "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 102"
+                )
+            } catch (_: android.database.sqlite.SQLiteConstraintException) {
+                duplicateReversalRejected = true
+            }
+            assertTrue("Duplicate financial transaction reversal was accepted", duplicateReversalRejected)
         } finally {
             upgradedHelper.close()
         }
