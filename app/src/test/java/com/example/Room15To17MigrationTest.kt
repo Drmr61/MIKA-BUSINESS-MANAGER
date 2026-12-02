@@ -72,6 +72,10 @@ class Room15To17MigrationTest {
             SupportSQLiteOpenHelper.Configuration.builder(context)
                 .name(databaseName)
                 .callback(object : SupportSQLiteOpenHelper.Callback(17) {
+                    override fun onConfigure(db: SupportSQLiteDatabase) {
+                        db.execSQL("PRAGMA foreign_keys=ON")
+                    }
+
                     override fun onCreate(db: SupportSQLiteDatabase) = Unit
 
                     override fun onUpgrade(
