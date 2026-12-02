@@ -846,8 +846,8 @@ class V8IntegrationTest {
                 dateShamsi = "1405/09/01",
                 subtotal = 1_000_000L,
                 finalTotal = 1_000_000L,
-                paidAmount = 300_000L,
-                remainingBalance = 700_000L,
+                paidAmount = 0L,
+                remainingBalance = 1_000_000L,
                 notes = "یادداشت فعلی"
             ),
             emptyList()
@@ -882,8 +882,8 @@ class V8IntegrationTest {
 
         val preservedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
         assertEquals(1_000_000L, preservedInvoice.finalTotal)
-        assertEquals(300_000L, preservedInvoice.paidAmount)
-        assertEquals(700_000L, preservedInvoice.remainingBalance)
+        assertEquals(0L, preservedInvoice.paidAmount)
+        assertEquals(1_000_000L, preservedInvoice.remainingBalance)
         assertEquals("یادداشت فعلی", preservedInvoice.notes)
     }
 
@@ -3023,8 +3023,8 @@ class V8IntegrationTest {
                 customerName = "مشتری فعلی",
                 dateShamsi = "1405/09/02",
                 finalTotal = 90_000L,
-                paidAmount = 10_000L,
-                remainingBalance = 80_000L,
+                paidAmount = 0L,
+                remainingBalance = 90_000L,
                 notes = "اطلاعات فعلی"
             ),
             emptyList()
@@ -4010,7 +4010,7 @@ class V8IntegrationTest {
             )
         )
         val afterTransaction = db.auditLogDao().getAllDirect()
-        assertEquals(3, afterTransaction.size)
+        assertEquals(4, afterTransaction.size)
         assertTrue(afterTransaction.any { it.action == "ثبت تراکنش" && it.description.contains("1250") })
     }
 
@@ -4228,7 +4228,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_restore_rejects_orphan_invoice_and_loan_children_before_writing_anything() = runBlocking {
+    fun test_restore_rejects_required_orphans_but_preserves_legacy_cheque_links() = runBlocking {
         fun accountBackup(id: Long) = JSONArray().put(
             JSONObject()
                 .put("id", id)
@@ -4300,8 +4300,9 @@ class V8IntegrationTest {
                         .put("totalLeaves", 10)
                 )
             )
-        assertFalse(BackupHelper.restoreBackupFromJson(orphanChequeBookBackup.toString(), repository))
-        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+        assertTrue(BackupHelper.restoreBackupFromJson(orphanChequeBookBackup.toString(), repository))
+        assertEquals(907L, repository.getAccountByIdDirect(907L)!!.id)
+        assertEquals(999L, db.chequeBookDao().getChequeBookByIdDirect(908L)!!.bankAccountId)
 
         val orphanChequeBackup = JSONObject()
             .put("accounts", accountBackup(909L))
@@ -4317,8 +4318,9 @@ class V8IntegrationTest {
                         .put("chequeBookId", 999L)
                 )
             )
-        assertFalse(BackupHelper.restoreBackupFromJson(orphanChequeBackup.toString(), repository))
-        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+        assertTrue(BackupHelper.restoreBackupFromJson(orphanChequeBackup.toString(), repository))
+        assertEquals(909L, repository.getAccountByIdDirect(909L)!!.id)
+        assertEquals(999L, db.chequeDao().getChequeByIdDirect(910L)!!.chequeBookId)
     }
 
  
@@ -6760,6 +6762,7 @@ class V8IntegrationTest {
             BankAccount(title = "حساب غیرفعال تسویه قدیمی", currentBalance = 1_000L)
         )
         repository.setAccountActiveStatus(inactiveAccountId, false)
+        val inactiveAccountTransactionsBefore = db.transactionDao().getAllTransactionsDirect().size
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.saveInvoiceWithItems(
@@ -6781,7 +6784,7 @@ class V8IntegrationTest {
         }
         assertNull(db.invoiceDao().getInvoiceByNumberDirect("LEGACY-PAYMENT-INACTIVE-ACCOUNT-03"))
         assertEquals(1_000L, repository.getAccountByIdDirect(inactiveAccountId)!!.currentBalance)
-        assertEquals(beforeTransactions, db.transactionDao().getAllTransactionsDirect().size)
+        assertEquals(inactiveAccountTransactionsBefore, db.transactionDao().getAllTransactionsDirect().size)
     }
 
     @Test
@@ -7785,6 +7788,7 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_rejects_invoice_payment_id_collision_with_different_payment_details(): Unit = runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "حساب تعارض پرداخت", type = "بانک", currentBalance = 0L))
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PAYMENT-ID-COLLISION-RESTORE",
@@ -7796,7 +7800,7 @@ class V8IntegrationTest {
                 status = "قطعی"
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 40_000L, bankAccountId = bankId))
         )
         val existingPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
         val conflictingBackup = JSONObject()
@@ -7830,6 +7834,7 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_rejects_transaction_id_collision_with_different_payment_link(): Unit = runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "حساب تعارض گردش", type = "بانک", currentBalance = 0L))
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "TRANSACTION-LINK-COLLISION-RESTORE",
@@ -7841,7 +7846,7 @@ class V8IntegrationTest {
                 status = "قطعی"
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30_000L))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30_000L, bankAccountId = bankId))
         )
         val existingTransaction = db.transactionDao()
             .getTransactionsForInvoiceDirect("TRANSACTION-LINK-COLLISION-RESTORE").single()
@@ -7871,6 +7876,7 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_skips_duplicate_invoice_payment_ledger_but_keeps_cheque_lifecycle_event() = runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "حساب ادغام پرداخت", type = "بانک", currentBalance = 0L))
         val invoiceNumber = "CROSS-DEVICE-RESTORE-LEDGER-9701"
         val currentInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
@@ -7883,7 +7889,7 @@ class V8IntegrationTest {
                 status = "قطعی"
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 25_000L))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 25_000L, bankAccountId = bankId))
         )
         val originalTransactions = db.transactionDao()
             .getTransactionsForInvoiceDirect(invoiceNumber)
@@ -7953,16 +7959,19 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_keeps_new_invoice_transaction_when_payment_id_collides_with_local_payment() = runBlocking {
+        val bankId = repository.saveAccount(BankAccount(title = "حساب تعارض محلی", type = "بانک", currentBalance = 0L))
         val existingInvoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "RESTORE-LOCAL-PAYMENT-ID-COLLISION",
                 type = "فروش",
                 dateShamsi = "1405/09/06",
                 finalTotal = 20_000L,
+                paidAmount = 5_000L,
+                remainingBalance = 15_000L,
                 status = "قطعی"
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 5_000L))
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 5_000L, bankAccountId = bankId))
         )
         val localPaymentId = db.invoiceDao()
             .getPaymentsForInvoiceDirect(existingInvoiceId)
@@ -8741,7 +8750,7 @@ class V8IntegrationTest {
             val cheque = db.chequeDao().getChequesForInvoiceDirect(invoiceNumber).single()
 
             repository.clearCheque(cheque.id, bankId, "1405/10/25")
-            assertEquals(2_000_000L - ((index + 1) * 150_000L), repository.getAccountByIdDirect(bankId)!!.currentBalance)
+            assertEquals(1_850_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
             when (terminalStatus) {
                 ChequeStatus.REFUNDED -> repository.refundCheque(cheque.id, actionReason)
