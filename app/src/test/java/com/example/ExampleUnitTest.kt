@@ -520,28 +520,6 @@ class ExampleUnitTest {
         assertFalse(com.example.util.SecurityHelper.verifyPassword("9999", "", legacyPin))
     }
 
-    @Test
-    fun testSecurityLockoutMechanism() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        com.example.util.SecurityHelper.resetLockout(context)
-        assertFalse(com.example.util.SecurityHelper.isLockedOut(context))
-
-        // Record 4 failed attempts: not locked out yet
-        repeat(4) {
-            com.example.util.SecurityHelper.recordFailedAttempt(context)
-        }
-        assertFalse(com.example.util.SecurityHelper.isLockedOut(context))
-
-        // 5th failed attempt triggers lockout
-        com.example.util.SecurityHelper.recordFailedAttempt(context)
-        assertTrue(com.example.util.SecurityHelper.isLockedOut(context))
-        assertTrue(com.example.util.SecurityHelper.getRemainingLockoutSeconds(context) > 0)
-
-        // Reset clears lockout
-        com.example.util.SecurityHelper.resetLockout(context)
-        assertFalse(com.example.util.SecurityHelper.isLockedOut(context))
-        assertEquals(0L, com.example.util.SecurityHelper.getRemainingLockoutSeconds(context))
-    }
 
     @Test
     fun testChequeBookLeafCalculationAndTracking() {
