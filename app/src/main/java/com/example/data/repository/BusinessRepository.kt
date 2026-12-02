@@ -2965,6 +2965,29 @@ class BusinessRepository(private val database: AppDatabase) {
         actionDateShamsi: String
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
+        val clearedStandaloneReceipt = if (
+            cheque.type == ChequeType.RECEIVABLE &&
+            cheque.invoiceId == null &&
+            cheque.invoiceNumber.isBlank() &&
+            cheque.customerId != null
+        ) {
+            transactionDao.getAllTransactionsDirect().filter {
+                it.type == "وصول_چک_دریافتی" &&
+                    it.trackingNumber == cheque.chequeNumber &&
+                    it.customerId == cheque.customerId &&
+                    it.bankAccountId == accountId
+            }.also {
+                require(it.size <= 1) {
+                    "چند رویداد وصول بانکی برای این چک ثبت شده است؛ برگشت متوقف شد."
+                }
+                it.singleOrNull()?.let { original ->
+                    require(transactionDao.getReversalForTransactionDirect(original.id) == null) {
+                        "رویداد وصول بانکی این چک قبلاً برگشت خورده است؛ عملیات متوقف شد."
+                    }
+                }
+            }.singleOrNull()
+        } else null
+
         adjustAccountBalanceChecked(accountId, -cheque.amount)
         reverseStandaloneReceivableChequeReceipt(cheque)
         transactionDao.insertTransaction(
@@ -2973,6 +2996,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 // a cash outflow, not an operating expense in the profit report.
                 type = "برگشت_وصول_چک",
                 amount = cheque.amount,
+                reversalOfTransactionId = clearedStandaloneReceipt?.id,
                 customerId = cheque.customerId,
                 customerName = cheque.drawerName.ifBlank { cheque.customerName },
                 bankAccountId = accountId,
