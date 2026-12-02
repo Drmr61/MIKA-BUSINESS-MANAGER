@@ -41,7 +41,7 @@ object ExactPurchaseCostAllocator {
      *
      * Shares are calculated as exact integer rational values at VALUE_SCALE.
      * Remaining smallest-scale units are assigned by exact largest remainder;
-     * equal remainders are resolved by input order. This avoids ranking errors
+     * equal remainders are resolved by ascending stable line ID. Duplicate line IDs are rejected. This avoids ranking errors
      * caused by finite-precision decimal division for very large invoice values.
      */
     fun allocate(
@@ -60,6 +60,9 @@ object ExactPurchaseCostAllocator {
 
         require(lines.all { it.lineId >= 0L }) {
             "Purchase line identifiers cannot be negative."
+        }
+        require(lines.map { it.lineId }.toSet().size == lines.size) {
+            "Purchase line identifiers must be unique."
         }
         require(lines.all { it.grossLineValue >= 0L }) {
             "Purchase line values cannot be negative."
@@ -102,14 +105,14 @@ object ExactPurchaseCostAllocator {
 
         require(
             remainingUnits.signum() >= 0 &&
-                remainingUnits <= BigInteger.valueOf(lines.size.toLong())
+                remainingUnits < BigInteger.valueOf(lines.size.toLong())
         ) {
             "Invoice discount allocation remainder is outside the expected precision range."
         }
 
         val largestRemainderOrder = lines.indices.sortedWith(
             compareByDescending<Int> { index -> divisionResults[index][1] }
-                .thenBy { it }
+                .thenBy { index -> lines[index].lineId }
         )
         for (rank in 0 until remainingUnits.toInt()) {
             val index = largestRemainderOrder[rank]
