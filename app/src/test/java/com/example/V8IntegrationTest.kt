@@ -11598,10 +11598,18 @@ class V8IntegrationTest {
 
         val chequeHistory = db.transactionDao().getAllTransactionsDirect()
             .filter { it.trackingNumber == "STANDALONE-RECEIVABLE-CUSTOMER-01" }
-        assertEquals(3, chequeHistory.size)
+        assertEquals(4, chequeHistory.size)
         assertEquals(1, chequeHistory.count { it.type == "دریافت_چک_از_مشتری" })
+        assertEquals(1, chequeHistory.count { it.type == "برگشت_دریافت_چک_از_مشتری" })
         assertEquals(1, chequeHistory.count { it.type == "وصول_چک_دریافتی" })
         assertEquals(1, chequeHistory.count { it.type == "برگشت_وصول_چک" })
+        val originalCustomerReceipt = chequeHistory.single { it.type == "دریافت_چک_از_مشتری" }
+        val customerReceiptReversal = chequeHistory.single { it.type == "برگشت_دریافت_چک_از_مشتری" }
+        assertEquals(originalCustomerReceipt.id, customerReceiptReversal.reversalOfTransactionId)
+        assertEquals(
+            customerReceiptReversal.id,
+            db.transactionDao().getReversalForTransactionDirect(originalCustomerReceipt.id)?.id
+        )
         val clearedBankEvent = chequeHistory.single { it.type == "وصول_چک_دریافتی" }
         val bankReversalEvent = chequeHistory.single { it.type == "برگشت_وصول_چک" }
         assertEquals(clearedBankEvent.id, bankReversalEvent.reversalOfTransactionId)
