@@ -604,8 +604,19 @@ class BusinessRepository(private val database: AppDatabase) {
             "مقدار هر قلم فاکتور باید عددی معتبر و بزرگتر از صفر باشد."
         }
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
+        // A newly created invoice with no entered date defaults to today. When
+        // editing a legacy invoice with a blank date, preserve its stored date if
+        // available; do not silently rewrite an existing historical date.
+        val invoiceDateInput = invoice.dateShamsi.takeIf { it.isNotBlank() }
+            ?: if (invoice.id > 0L) {
+                invoiceDao.getInvoiceByIdDirect(invoice.id)?.dateShamsi
+                    ?.takeIf { it.isNotBlank() }
+                    ?: PersianDateHelper.getTodayPersianString()
+            } else {
+                PersianDateHelper.getTodayPersianString()
+            }
         val normalizedInvoice = invoice.copy(
-            dateShamsi = normalizeAndValidateChequeDate(invoice.dateShamsi),
+            dateShamsi = normalizeAndValidateChequeDate(invoiceDateInput),
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
