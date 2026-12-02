@@ -1687,7 +1687,7 @@ object BackupHelper {
                         invoiceFooterNote = sObj.optString("invoiceFooterNote", current.invoiceFooterNote)
                         // Local device security (pinCode, passwordHash, isBiometricEnabled, etc.) is preserved!
                     )
-                    repository.updateSettings(restored)
+                    repository.restoreBusinessProfileSettings(restored)
                 }
 
                 // Step 2: Bank Accounts & Cash Drawers (Must precede transactions & invoices)
