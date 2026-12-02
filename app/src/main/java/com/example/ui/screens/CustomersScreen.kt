@@ -619,6 +619,9 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                     fontSize = 11.sp
                 )
                 reversalHistory.forEach { event ->
+                    val originalEvent = event.reversalOfTransactionId?.let { originalId ->
+                        invoiceTransactions.firstOrNull { it.id == originalId }
+                    }
                     val (title, sign, color) = when (event.type) {
                         "برگشت_دریافت_از_مشتری" ->
                             Triple("برگشت دریافت از مشتری", "− ", RoseExpense)
@@ -648,6 +651,13 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                         }
                         Text(
                             "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • اصل تراکنش: ${event.reversalOfTransactionId} • ${event.description}",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            originalEvent?.let { original ->
+                                "تراکنش اصلی: ${original.type.replace("_", " ")} • ${CurrencyFormatter.formatAmount(original.amount, currency)} • ${PersianDateHelper.toPersianDigits(original.dateShamsi)}"
+                            } ?: "تراکنش اصلی در سوابق این فاکتور پیدا نشد.",
                             fontSize = 9.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
