@@ -14,8 +14,11 @@ on:
 permissions:
   contents: read
 
+# Preserve every CI run on this branch instead of silently replacing
+# an older pending run when several commits are pushed close together.
 concurrency:
   group: android-${{ github.workflow }}-${{ github.ref }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -75,14 +78,14 @@ jobs:
           gradle-version: "9.3.1"
       - name: Generate temporary CI debug keystore
         run: |
-          keytool -genkeypair -v \
-            -keystore debug.keystore \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
+          keytool -genkeypair -v \\
+            -keystore debug.keystore \\
+            -storepass android \\
+            -alias androiddebugkey \\
+            -keypass android \\
+            -keyalg RSA \\
+            -keysize 2048 \\
+            -validity 10000 \\
             -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Assemble debug APK
