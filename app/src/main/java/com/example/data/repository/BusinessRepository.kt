@@ -2965,6 +2965,29 @@ class BusinessRepository(private val database: AppDatabase) {
         actionDateShamsi: String
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
+        val standaloneCustomerReceipt = if (
+            cheque.type == ChequeType.RECEIVABLE &&
+            cheque.invoiceId == null &&
+            cheque.invoiceNumber.isBlank() &&
+            cheque.customerId != null
+        ) {
+            transactionDao.getAllTransactionsDirect().filter {
+                it.type == "دریافت_چک_از_مشتری" &&
+                    it.customerId == cheque.customerId &&
+                    it.trackingNumber == cheque.chequeNumber &&
+                    it.category == standaloneChequeReceiptCategory(cheque.id)
+            }.also {
+                require(it.size <= 1) {
+                    "چند رسید مستقل برای این چک ثبت شده است؛ برگشت متوقف شد."
+                }
+                it.singleOrNull()?.let { original ->
+                    require(transactionDao.getReversalForTransactionDirect(original.id) == null) {
+                        "رسید مستقل این چک قبلاً برگشت خورده است؛ عملیات متوقف شد."
+                    }
+                }
+            }.singleOrNull()
+        } else null
+
         val clearedStandaloneReceipt = if (
             cheque.type == ChequeType.RECEIVABLE &&
             cheque.invoiceId == null &&
@@ -2990,6 +3013,23 @@ class BusinessRepository(private val database: AppDatabase) {
 
         adjustAccountBalanceChecked(accountId, -cheque.amount)
         reverseStandaloneReceivableChequeReceipt(cheque)
+        standaloneCustomerReceipt?.let { original ->
+            transactionDao.insertTransaction(
+                FinancialTransaction(
+                    type = "برگشت_دریافت_چک_از_مشتری",
+                    amount = cheque.amount,
+                    reversalOfTransactionId = original.id,
+                    customerId = cheque.customerId,
+                    customerName = cheque.drawerName.ifBlank { cheque.customerName },
+                    category = "برگشت رسید چک مستقل",
+                    paymentMethod = PaymentMethod.CHEQUE,
+                    trackingNumber = cheque.chequeNumber,
+                    description = "${category}؛ برگشت اثر رسید چک مستقل شماره ${cheque.chequeNumber}: ${reason}",
+                    timestamp = System.currentTimeMillis(),
+                    dateShamsi = actionDateShamsi
+                )
+            )
+        }
         transactionDao.insertTransaction(
             FinancialTransaction(
                 // A bounced/refunded incoming cheque reverses a receipt; it is
