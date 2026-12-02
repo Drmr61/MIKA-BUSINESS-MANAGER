@@ -669,4 +669,38 @@ class PaymentLedgerIdentityTest {
         assertEquals(originalCustomerBalance, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
     }
 
+    @Test
+    fun new_invoice_with_blank_date_defaults_to_today() = runBlocking {
+        val invoiceNumber = "INVOICE-DATE-DEFAULT-TODAY"
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                status = "پیش‌نویس"
+            ),
+            emptyList()
+        )
+
+        val saved = db.invoiceDao().getInvoiceByIdDirect(invoiceId)
+        assertNotNull(saved)
+        assertEquals(PersianDateHelper.getTodayPersianString(), saved!!.dateShamsi)
+    }
+
+    @Test
+    fun editing_legacy_invoice_with_blank_date_preserves_existing_date() = runBlocking {
+        val originalDate = "1405/09/02"
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INVOICE-DATE-PRESERVE-LEGACY",
+                type = "فروش",
+                dateShamsi = originalDate,
+                status = "پیش‌نویس"
+            ),
+            emptyList()
+        )
+        val saved = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(saved.copy(dateShamsi = ""), emptyList())
+
+        assertEquals(originalDate, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.dateShamsi)
+    }
 }
