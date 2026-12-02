@@ -3414,6 +3414,34 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_preserves_original_audit_ids_without_creating_synthetic_settings_history() = runBlocking {
+        repository.recordAudit(
+            action = "ثبت رویداد مبدأ",
+            entityType = "آزمون بازیابی",
+            entityId = 77L,
+            description = "شناسه تاریخچه باید عیناً حفظ شود",
+            dateShamsi = "1405/09/02"
+        )
+        val expectedAudit = db.auditLogDao().getAllDirect()
+        val backup = BackupHelper.createBackupJson(repository)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+            assertEquals(expectedAudit, restoredDb.auditLogDao().getAllDirect())
+
+            // Replaying the same backup must neither duplicate nor synthesize audit rows.
+            assertTrue(BackupHelper.restoreBackupFromJson(backup, restoredRepository))
+            assertEquals(expectedAudit, restoredDb.auditLogDao().getAllDirect())
+        } finally {
+            restoredDb.close()
+        }
+    }
+
+    @Test
     fun test_repeated_backup_restore_is_idempotent_and_preserves_newer_balance_37(): Unit = runBlocking {
         val sourceCustomerId = repository.saveCustomer(
             Customer(name = "مشتری پشتیبان", code = "BACKUP-IDEMPOTENT-37", currentBalance = 450_000L)
