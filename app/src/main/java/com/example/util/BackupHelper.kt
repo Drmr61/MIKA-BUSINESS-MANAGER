@@ -869,7 +869,7 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         val existingInvoices = currentData["invoices"] as? List<Invoice> ?: emptyList()
         val existingInvoicesById = existingInvoices.associateBy { it.id }
-        val existingInvoiceIdsByNumber = existingInvoices.associate { it.invoiceNumber to it.id }
+        val existingInvoicesByNumber = existingInvoices.associateBy { it.invoiceNumber }
         root.optJSONArray("invoices")?.let { array ->
             for (index in 0 until array.length()) {
                 val incoming = array.optJSONObject(index) ?: continue
@@ -879,9 +879,26 @@ object BackupHelper {
                 require(sameId == null || sameId.invoiceNumber == incomingNumber) {
                     "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
                 }
-                val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
-                require(sameNumberId == null || sameNumberId == incomingId) {
-                    "بازیابی متوقف شد: شماره فاکتور در دستگاه با شناسهٔ دیگری ثبت شده است. اطلاعات فعلی حفظ شد."
+
+                // A different device may have assigned a different primary key to the
+                // same invoice. Match by the unique invoice number only when the supplied
+                // financial header agrees with the local document; never overwrite it.
+                val sameNumberInvoice = existingInvoicesByNumber[incomingNumber]
+                if (sameNumberInvoice != null && sameNumberInvoice.id != incomingId) {
+                    val compatibleHeader =
+                        incoming.optString("type", sameNumberInvoice.type) == sameNumberInvoice.type &&
+                            incoming.optString("status", sameNumberInvoice.status) == sameNumberInvoice.status &&
+                            incoming.optLong("subtotal", sameNumberInvoice.subtotal) == sameNumberInvoice.subtotal &&
+                            incoming.optLong("discountAmount", sameNumberInvoice.discountAmount) == sameNumberInvoice.discountAmount &&
+                            incoming.optLong("taxAmount", sameNumberInvoice.taxAmount) == sameNumberInvoice.taxAmount &&
+                            incoming.optLong("finalTotal", sameNumberInvoice.finalTotal) == sameNumberInvoice.finalTotal &&
+                            incoming.optLong("paidAmount", sameNumberInvoice.paidAmount) == sameNumberInvoice.paidAmount &&
+                            incoming.optLong("remainingBalance", sameNumberInvoice.remainingBalance) == sameNumberInvoice.remainingBalance &&
+                            (!incoming.has("dateShamsi") || incoming.optString("dateShamsi") == sameNumberInvoice.dateShamsi) &&
+                            (!incoming.has("customerName") || incoming.optString("customerName") == sameNumberInvoice.customerName)
+                    require(compatibleHeader) {
+                        "بازیابی متوقف شد: شماره فاکتور در دستگاه با شناسهٔ دیگری و اطلاعات مالی متفاوت ثبت شده است. اطلاعات فعلی حفظ شد."
+                    }
                 }
             }
         }
@@ -1193,7 +1210,8 @@ object BackupHelper {
                         "بازیابی متوقف شد: تخصیص به لایه کسری یا ردیف فروش نادرست متصل است."
                     }
                     require(invoiceFacts[fact.purchaseInvoiceId] == ("خرید" to "قطعی") &&
-                        invoiceTimestamps[fact.purchaseInvoiceId] == fact.createdAt) {
+                        (fact.type != "ALLOCATION" ||
+                            invoiceTimestamps[fact.purchaseInvoiceId] == fact.createdAt)) {
                         "بازیابی متوقف شد: تخصیص به فاکتور خرید قطعی یا زمان ثبت نادرست متصل است."
                     }
                     val eventOrder = compareValues(layer.createdAt, fact.createdAt)
