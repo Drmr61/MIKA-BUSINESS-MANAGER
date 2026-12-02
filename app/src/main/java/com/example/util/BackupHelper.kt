@@ -521,6 +521,7 @@ object BackupHelper {
                         "استرداد_چک_وصول_نشده",
                         "ابطال_چک_وصول_نشده"
                     )
+                    "وصول_چک_دریافتی" -> setOf("برگشت_وصول_چک")
                     "تسویه_فاکتور" -> {
                         val originalInvoiceType = (currentData["invoices"] as? List<Invoice>)
                             ?.firstOrNull { it.invoiceNumber == originalInvoiceNumber }?.type
