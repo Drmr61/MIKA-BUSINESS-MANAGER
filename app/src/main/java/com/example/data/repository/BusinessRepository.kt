@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.accounting.NegativeStockFifoAllocator
+import com.example.data.accounting.ProportionalAmountCalculator
 import com.example.data.local.*
 import com.example.util.PersianDateHelper
 import java.math.BigDecimal
@@ -761,13 +762,18 @@ class BusinessRepository(private val database: AppDatabase) {
                     "مقدار ردیف اصلی برای محاسبه برگشت معتبر نیست."
                 }
                 val expectedLineDiscount = (
-                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
+                    ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceItem.discount,
+                    part = BigDecimal.valueOf(returnedItem.quantity),
+                    whole = BigDecimal.valueOf(sourceItem.quantity)
+                )
                 ).toLong().coerceAtLeast(0L)
-                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
-                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
-                    "مبلغ ردیف برگشت از محدوده عددی معتبر خارج است."
-                }
-                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                val expectedLineTotal = (
+                    ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
+                        quantity = returnedItem.quantity,
+                        unitPrice = sourceItem.unitPrice
+                    ) - expectedLineDiscount
+                ).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت باید متناسب با ردیف فاکتور اصلی باشد."
                 }
@@ -781,7 +787,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 "جمع اقلام برگشت با مبلغ ردیف‌ها برابر نیست."
             }
             val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
-                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+                (ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceInvoice.discountAmount,
+                    part = BigDecimal.valueOf(returnSubtotal),
+                    whole = BigDecimal.valueOf(sourceInvoice.subtotal)
+                )).toLong()
             } else 0L
             require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
                 "تخفیف برگشت باید متناسب با تخفیف فاکتور اصلی باشد."
@@ -789,7 +799,11 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+                (ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceInvoice.taxAmount,
+                    part = BigDecimal.valueOf(returnAfterDiscount),
+                    whole = BigDecimal.valueOf(sourceNetBeforeTax)
+                )).toLong()
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
                 normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
@@ -869,13 +883,18 @@ class BusinessRepository(private val database: AppDatabase) {
                     "مقدار ردیف خرید اصلی برای محاسبه برگشت معتبر نیست."
                 }
                 val expectedLineDiscount = (
-                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
+                    ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceItem.discount,
+                    part = BigDecimal.valueOf(returnedItem.quantity),
+                    whole = BigDecimal.valueOf(sourceItem.quantity)
+                )
                 ).toLong().coerceAtLeast(0L)
-                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
-                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
-                    "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
-                }
-                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                val expectedLineTotal = (
+                    ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
+                        quantity = returnedItem.quantity,
+                        unitPrice = sourceItem.unitPrice
+                    ) - expectedLineDiscount
+                ).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت خرید باید متناسب با ردیف فاکتور اصلی باشد."
                 }
@@ -889,7 +908,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 "جمع اقلام برگشت خرید با مبلغ ردیف‌ها برابر نیست."
             }
             val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
-                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+                (ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceInvoice.discountAmount,
+                    part = BigDecimal.valueOf(returnSubtotal),
+                    whole = BigDecimal.valueOf(sourceInvoice.subtotal)
+                )).toLong()
             } else 0L
             require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
                 "تخفیف برگشت خرید باید متناسب با تخفیف فاکتور اصلی باشد."
@@ -897,7 +920,11 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+                (ProportionalAmountCalculator.prorateAmount(
+                    amount = sourceInvoice.taxAmount,
+                    part = BigDecimal.valueOf(returnAfterDiscount),
+                    whole = BigDecimal.valueOf(sourceNetBeforeTax)
+                )).toLong()
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
                 normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
