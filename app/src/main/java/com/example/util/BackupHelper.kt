@@ -1395,7 +1395,24 @@ object BackupHelper {
         }
     }
 
-    suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
+    suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean =
+        restoreBackupFromJsonInternal(jsonString, repository, null)
+
+    /**
+     * Test-only diagnostic entry point. Production callers keep the Boolean contract,
+     * while regression tests can inspect why a valid-looking backup was rejected.
+     */
+    internal suspend fun restoreBackupFromJsonWithDiagnostics(
+        jsonString: String,
+        repository: BusinessRepository,
+        onFailure: (Exception) -> Unit
+    ): Boolean = restoreBackupFromJsonInternal(jsonString, repository, onFailure)
+
+    private suspend fun restoreBackupFromJsonInternal(
+        jsonString: String,
+        repository: BusinessRepository,
+        onFailure: ((Exception) -> Unit)?
+    ): Boolean {
         return try {
             val root = JSONObject(jsonString)
 
@@ -2269,6 +2286,7 @@ object BackupHelper {
             true
         } catch (e: Exception) {
             e.printStackTrace()
+            onFailure?.invoke(e)
             false
         }
     }
