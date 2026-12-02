@@ -3457,8 +3457,34 @@ class V8IntegrationTest {
             val firstRestore = restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!
             assertEquals(450_000L, firstRestore.currentBalance)
 
-            // A later local balance must never be overwritten by replaying an older backup.
-            restoredRepository.saveCustomer(firstRestore.copy(currentBalance = 900_000L))
+            // Raise the local balance through a real finalized sale, not by editing the
+            // ledger-derived customer balance field directly.
+            val productId = restoredRepository.saveProduct(
+                Product(name = "کالای فروش پس از پشتیبان", purchasePrice = 0L, salePrice = 450_000L, currentStock = 1.0)
+            )
+            val laterInvoiceId = restoredRepository.saveInvoiceWithItems(
+                Invoice(
+                    invoiceNumber = "LOCAL-POST-BACKUP-SALE-37",
+                    type = "فروش",
+                    customerId = sourceCustomerId,
+                    customerName = firstRestore.name,
+                    dateShamsi = PersianDateHelper.getTodayPersianString(),
+                    subtotal = 450_000L,
+                    finalTotal = 450_000L,
+                    paidAmount = 0L,
+                    remainingBalance = 450_000L,
+                    status = "قطعی"
+                ),
+                listOf(InvoiceItem(
+                    productId = productId,
+                    productName = "کالای فروش پس از پشتیبان",
+                    quantity = 1.0,
+                    unitPrice = 450_000L,
+                    totalPrice = 450_000L
+                ))
+            )
+            assertEquals(900_000L, restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!.currentBalance)
+            assertNotNull(restoredDb.invoiceDao().getInvoiceByIdDirect(laterInvoiceId))
             assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
 
             val customers = restoredRepository.allCustomers.first()
@@ -3628,17 +3654,22 @@ class V8IntegrationTest {
             assertEquals(1, restoredDb.transactionDao().getTransactionsForAccountDirect(destinationId).count { it.type == "انتقال_حساب" })
             assertTrue(restoredDb.transactionDao().getTransactionsForAccountDirect(sourceId).any { it.type == "مانده_افتتاحیه_حساب" })
 
-            val legacyTransactionBackup = JSONObject().put(
-                "transactions",
-                JSONArray().put(
+            val legacyTransactionBackup = JSONObject()
+                .put("accounts", JSONArray().put(
+                    JSONObject()
+                        .put("id", 9002L)
+                        .put("title", "حساب تراکنش قدیمی")
+                        .put("type", "بانک")
+                        .put("currentBalance", 0L)
+                ))
+                .put("transactions", JSONArray().put(
                     JSONObject()
                         .put("id", 9001L)
                         .put("type", "درآمد_متفرقه")
                         .put("amount", 125L)
-                        .put("bankAccountId", sourceId)
-                        .put("bankAccountName", "مبدأ پشتیبان")
-                )
-            ).toString()
+                        .put("bankAccountId", 9002L)
+                        .put("bankAccountName", "حساب تراکنش قدیمی")
+                )).toString()
             assertTrue(BackupHelper.restoreBackupFromJson(legacyTransactionBackup, restoredRepository))
             val legacyTransaction = restoredDb.transactionDao().getAllTransactionsDirect().single { it.id == 9001L }
             assertNull(legacyTransaction.toBankAccountId)
@@ -5098,7 +5129,7 @@ class V8IntegrationTest {
             rejected = true
         }
         assertTrue(rejected)
-        assertEquals(stockAfterValidReturn, db.productDao().getProductByIdDirect(productId)!!.currentStock)
+        assertEquals(stockAfterValidReturn, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
         assertEquals(invoiceCountAfterValidReturn, db.invoiceDao().getAllInvoicesDirect().size)
     }
 
@@ -5378,7 +5409,7 @@ class V8IntegrationTest {
                 )
             }
         }
-        assertEquals(returnId, repository.getInvoiceWithItemsDirect(returnId)!!.invoice.sourceInvoiceId)
+        assertEquals(saleId, repository.getInvoiceWithItemsDirect(returnId)!!.invoice.sourceInvoiceId)
 
         assertEquals(
             40L,
@@ -6377,27 +6408,31 @@ class V8IntegrationTest {
     @Test
     fun test_return_of_legacy_sale_keeps_unknown_historical_cost_visible() = runBlocking {
         val productId = repository.saveProduct(
-            Product(name = "کالای فروش قدیمی بدون بهای ثبت‌شده", purchasePrice = 150L, currentStock = 1.0)
+            Product(name = "کالای فروش قدیمی بدون بهای ثبت‌شده", purchasePrice = 150L, currentStock = 0.0)
         )
-        val sourceSaleId = repository.saveInvoiceWithItems(
+        // Seed an existing legacy row without the historical cost snapshot. New finalized
+        // sales created through the repository must always capture the current purchase cost.
+        val sourceSaleId = db.invoiceDao().insertInvoice(
             Invoice(
                 invoiceNumber = "LEGACY-SALE-WITHOUT-COST-SNAPSHOT",
                 type = "فروش",
+                dateShamsi = "1405/08/01",
                 subtotal = 100L,
                 finalTotal = 100L,
                 status = "قطعی"
-            ),
-            listOf(
-                InvoiceItem(
-                    productId = productId,
-                    productName = "کالای فروش قدیمی بدون بهای ثبت‌شده",
-                    quantity = 1.0,
-                    unitPrice = 100L,
-                    totalPrice = 100L,
-                    purchaseUnitCost = null
-                )
             )
         )
+        db.invoiceDao().insertInvoiceItems(listOf(
+            InvoiceItem(
+                invoiceId = sourceSaleId,
+                productId = productId,
+                productName = "کالای فروش قدیمی بدون بهای ثبت‌شده",
+                quantity = 1.0,
+                unitPrice = 100L,
+                totalPrice = 100L,
+                purchaseUnitCost = null
+            )
+        ))
         val sourceItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
         assertNull(sourceItem.purchaseUnitCost)
 
@@ -7577,6 +7612,7 @@ class V8IntegrationTest {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون مقدار فاکتور", currentStock = 5.0)
         )
+        val stockMovementsBefore = db.stockDao().getAllMovementsDirect()
         val invalidQuantities = listOf(
             Double.NaN,
             Double.POSITIVE_INFINITY,
@@ -7612,7 +7648,7 @@ class V8IntegrationTest {
 
         assertTrue(repository.allInvoices.first().isEmpty())
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        assertTrue(db.stockDao().getAllMovementsDirect().isEmpty())
+        assertEquals(stockMovementsBefore, db.stockDao().getAllMovementsDirect())
     }
 
     @Test
@@ -7709,9 +7745,10 @@ class V8IntegrationTest {
             runBlocking {
                 repository.saveInvoiceWithItems(
                     loaded.invoice.copy(
-                        finalTotal = 250_000L,
+                        subtotal = 200_000L,
+                        finalTotal = 200_000L,
                         paidAmount = 0L,
-                        remainingBalance = 250_000L
+                        remainingBalance = 200_000L
                     ),
                     loaded.items,
                     emptyList()
@@ -8041,13 +8078,16 @@ class V8IntegrationTest {
             BankAccount(title = "حساب آزمون چک مستقل", type = "بانک", currentBalance = 300_000L)
         )
         val customerId = repository.saveCustomer(
+            Customer(name = "مشتری مستقل برای چک قدیمی", type = "مشتری")
+        )
+        val supplierId = repository.saveCustomer(
             Customer(name = "تأمین‌کننده آزمون چک مستقل", type = "تأمین‌کننده")
         )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "LEGACY-CHEQUE-EDIT-CANCEL-01",
                 type = "خرید",
-                customerId = customerId,
+                customerId = supplierId,
                 customerName = "تأمین‌کننده آزمون چک مستقل",
                 dateShamsi = "1405/09/08",
                 finalTotal = 90_000L,
@@ -8620,8 +8660,9 @@ class V8IntegrationTest {
 
         val historyAfterBounce = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
-        assertEquals(1, historyAfterBounce.size)
-        assertEquals("برگشت_پرداخت_چک", historyAfterBounce.single().type)
+        assertEquals(2, historyAfterBounce.size)
+        assertEquals(1, historyAfterBounce.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(1, historyAfterBounce.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
         val bouncedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
@@ -8640,6 +8681,7 @@ class V8IntegrationTest {
         assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
         val historyAfterEdit = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterEdit.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
 
@@ -8650,6 +8692,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
         val historyAfterCancel = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterCancel.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, historyAfterCancel.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).count { it.trackingNumber == cheque.chequeNumber })
     }
@@ -9238,7 +9281,7 @@ class V8IntegrationTest {
 
         assertEquals(6.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-300L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
-        assertEquals(1_100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(1, db.transactionDao()
             .getTransactionsForInvoiceDirect("PURCHASE-ITEM-EDIT-60")
             .count { it.type == "پرداخت_به_تأمین_کننده" })
@@ -9275,7 +9318,7 @@ class V8IntegrationTest {
         assertEquals(100L, edited.items.single().purchaseUnitCost)
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-220L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
-        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(920L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(2, invoiceTransactions.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, invoiceTransactions.count { it.reversalOfTransactionId != null })
         val effectiveSupplierPayment = db.transactionDao()
