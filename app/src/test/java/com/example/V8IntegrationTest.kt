@@ -12694,7 +12694,11 @@ class V8IntegrationTest {
             .build()
         try {
             val restoreRepository = BusinessRepository(restoreDb)
-            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoreRepository))
+            var restoreFailure: String? = null
+            val restoreSucceeded = BackupHelper.restoreBackupFromJsonWithDiagnostics(
+                backupJson, restoreRepository
+            ) { failure -> restoreFailure = "${failure.javaClass.simpleName}: ${failure.message}" }
+            assertTrue("Restore failed: $restoreFailure", restoreSucceeded)
             val restoredEntries = restoreDb.negativeStockCostDao()
                 .getEntriesForSourceSaleItem(saleItem.id)
             assertEquals(entries.size, restoredEntries.size)
