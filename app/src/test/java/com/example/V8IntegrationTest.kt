@@ -11602,6 +11602,13 @@ class V8IntegrationTest {
         assertEquals(1, chequeHistory.count { it.type == "دریافت_چک_از_مشتری" })
         assertEquals(1, chequeHistory.count { it.type == "وصول_چک_دریافتی" })
         assertEquals(1, chequeHistory.count { it.type == "برگشت_وصول_چک" })
+        val clearedBankEvent = chequeHistory.single { it.type == "وصول_چک_دریافتی" }
+        val bankReversalEvent = chequeHistory.single { it.type == "برگشت_وصول_چک" }
+        assertEquals(clearedBankEvent.id, bankReversalEvent.reversalOfTransactionId)
+        assertEquals(
+            bankReversalEvent.id,
+            db.transactionDao().getReversalForTransactionDirect(clearedBankEvent.id)?.id
+        )
         assertTrue(chequeHistory.all { it.customerId == customerId })
         assertTrue(chequeHistory.all { it.referenceInvoiceNumber.isBlank() })
 
