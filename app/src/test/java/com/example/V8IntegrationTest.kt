@@ -9970,19 +9970,30 @@ class V8IntegrationTest {
     }
  
     @Test
-    fun test_product_validation_rejects_negative_prices_and_alert_threshold_but_allows_negative_stock(): Unit = runBlocking {
+    fun test_product_validation_rejects_negative_prices_alert_threshold_and_negative_opening_stock(): Unit = runBlocking {
+        // Negative stock is permitted only as a result of a sale invoice; a newly
+        // created product must never start with an uncosted negative opening balance.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveProduct(
+                    Product(
+                        name = "کالای دارای موجودی اولیه نامعتبر",
+                        currentStock = -2.5
+                    )
+                )
+            }
+        }
+
         val productId = repository.saveProduct(
             Product(
-                name = "کالای دارای کسری مجاز",
+                name = "کالای آزمون اعتبارسنجی",
                 purchasePrice = 0L,
                 salePrice = 0L,
-                currentStock = -2.5,
+                currentStock = 0.0,
                 minStockAlert = 0.0
             )
         )
         val saved = db.productDao().getProductByIdDirect(productId)!!
-        assertEquals(-2.5, saved.currentStock, 0.001)
-
         val movementCount = db.stockDao().getAllMovementsDirect().count { it.productId == productId }
         val invalidProducts = listOf(
             saved.copy(purchasePrice = -1L),
