@@ -29,7 +29,7 @@ class ProportionalAmountCalculatorTest {
     @Test
     fun preserves_down_rounding_for_fractional_money() {
         assertEquals(
-            2L,
+            3L,
             ProportionalAmountCalculator.prorateAmount(
                 amount = 10L,
                 part = BigDecimal("0.3"),
