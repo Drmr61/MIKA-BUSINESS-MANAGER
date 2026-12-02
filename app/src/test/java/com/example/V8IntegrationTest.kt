@@ -7971,6 +7971,47 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_cross_device_invoice_number_when_financial_header_differs() = runBlocking {
+        val invoiceNumber = "CROSS-DEVICE-HEADER-CONFLICT-9705"
+        val localInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                dateShamsi = "1405/09/05",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+        val original = db.invoiceDao().getInvoiceByIdDirect(localInvoiceId)!!
+        val conflictingBackup = JSONObject()
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 987654321L)
+                        .put("invoiceNumber", invoiceNumber)
+                        .put("type", "فروش")
+                        .put("status", "قطعی")
+                        .put("subtotal", 100_000L)
+                        .put("finalTotal", 90_000L)
+                        .put("paidAmount", 0L)
+                        .put("remainingBalance", 90_000L)
+                )
+            )
+
+        assertFalse(
+            "Restore must reject the same invoice number with a different financial total.",
+            BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository)
+        )
+        assertEquals(original, db.invoiceDao().getInvoiceByIdDirect(localInvoiceId))
+        assertEquals(1, db.invoiceDao().getAllInvoicesDirect().count { it.invoiceNumber == invoiceNumber })
+    }
+
+    @Test
     fun test_restore_keeps_new_invoice_transaction_when_payment_id_collides_with_local_payment() = runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "حساب تعارض محلی", type = "بانک", currentBalance = 0L))
         val existingInvoiceId = repository.saveInvoiceWithItems(
