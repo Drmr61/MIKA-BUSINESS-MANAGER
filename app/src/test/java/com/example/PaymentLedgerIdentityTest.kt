@@ -459,6 +459,8 @@ class PaymentLedgerIdentityTest {
                 type = "خرید",
                 dateShamsi = "1405/09/02",
                 finalTotal = 50_000L,
+                paidAmount = 50_000L,
+                remainingBalance = 0L,
                 status = "قطعی"
             ),
             emptyList(),
@@ -626,13 +628,18 @@ class PaymentLedgerIdentityTest {
 
     @Test
     fun clearing_legacy_cheque_with_dangling_invoice_id_does_not_touch_invoice_with_same_number() = runBlocking {
-        val customerId = repository.saveCustomer(Customer(name = "طرف حساب چک قدیمی"))
+        val customerId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک قدیمی", type = "تأمین‌کننده")
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب چک قدیمی", type = "بانک", currentBalance = 210_000L)
+        )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "LEGACY-DANGLING-CHEQUE-INVOICE",
                 type = "خرید",
                 customerId = customerId,
-                customerName = "طرف حساب چک قدیمی",
+                customerName = "تأمین‌کننده چک قدیمی",
                 dateShamsi = "1405/09/07",
                 finalTotal = 30_000L,
                 paidAmount = 10_000L,
@@ -640,10 +647,13 @@ class PaymentLedgerIdentityTest {
                 status = "قطعی"
             ),
             emptyList(),
-            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 10_000L))
-        )
-        val bankId = repository.saveAccount(
-            BankAccount(title = "حساب چک قدیمی", type = "بانک", currentBalance = 200_000L)
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 10_000L,
+                    bankAccountId = bankId
+                )
+            )
         )
         val chequeId = db.chequeDao().insertCheque(
             Cheque(
