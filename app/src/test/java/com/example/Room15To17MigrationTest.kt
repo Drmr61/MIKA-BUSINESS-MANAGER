@@ -56,7 +56,9 @@ class Room15To17MigrationTest {
                                 (101, 'دریافت_از_مشتری', 125000, 'مشتری قدیمی', 'صندوق',
                                  'دریافت', 'نقدی', 'SALE-101', '', 'تراکنش قدیمی اول', 1001, '1405/09/01'),
                                 (102, 'پرداخت_به_تأمین‌کننده', 75000, 'تأمین‌کننده قدیمی', 'بانک',
-                                 'پرداخت', 'انتقال', 'BUY-102', 'TR-102', 'تراکنش قدیمی دوم', 1002, '1405/09/02')
+                                 'پرداخت', 'انتقال', 'BUY-102', 'TR-102', 'تراکنش قدیمی دوم', 1002, '1405/09/02'),
+                                (103, 'پرداخت_به_تأمین‌کننده', 50000, 'تأمین‌کننده دوم', 'بانک',
+                                 'پرداخت', 'انتقال', 'BUY-103', 'TR-103', 'تراکنش قدیمی سوم', 1003, '1405/09/03')
                             """.trimIndent()
                         )
                     }
@@ -129,6 +131,11 @@ class Room15To17MigrationTest {
                 assertEquals("تأمین‌کننده قدیمی", cursor.getString(3))
                 assertEquals("بانک", cursor.getString(4))
                 assertEquals("BUY-102", cursor.getString(5))
+                assertTrue(cursor.moveToNext())
+                assertEquals(103L, cursor.getLong(0))
+                assertEquals(50000L, cursor.getLong(2))
+                assertEquals("تأمین‌کننده دوم", cursor.getString(3))
+                assertEquals("BUY-103", cursor.getString(5))
                 assertFalse(cursor.moveToNext())
             }
 
@@ -214,12 +221,12 @@ class Room15To17MigrationTest {
             // Multiple legacy NULL reversal references are allowed, but the
             // same non-NULL original transaction may be reversed only once.
             db.execSQL(
-                "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 101"
+                "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 102"
             )
             var duplicateReversalRejected = false
             try {
                 db.execSQL(
-                    "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 102"
+                    "UPDATE financial_transactions SET reversalOfTransactionId = 101 WHERE id = 103"
                 )
             } catch (_: android.database.sqlite.SQLiteConstraintException) {
                 duplicateReversalRejected = true
