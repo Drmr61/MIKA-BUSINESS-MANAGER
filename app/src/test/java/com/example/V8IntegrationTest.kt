@@ -5437,7 +5437,11 @@ class V8IntegrationTest {
             .build()
         try {
             val restoreRepository = BusinessRepository(restoreDb)
-            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoreRepository))
+            var restoreFailure: String? = null
+            val restoreSucceeded = BackupHelper.restoreBackupFromJsonWithDiagnostics(
+                backupJson, restoreRepository
+            ) { failure -> restoreFailure = "${failure.javaClass.simpleName}: ${failure.message}" }
+            assertTrue("Restore failed: $restoreFailure", restoreSucceeded)
             val restoredLayer = restoreDb.negativeStockCostDao().getShortageLayerForSourceItem(saleItem.id)!!
             assertEquals("2", restoredLayer.returnedQuantity)
             assertEquals("0", restoredLayer.openQuantity)
@@ -6460,7 +6464,8 @@ class V8IntegrationTest {
         )
         val returnedItem = repository.getInvoiceWithItemsDirect(returnId)!!.items.single()
         assertNull(returnedItem.purchaseUnitCost)
-        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        // The legacy sale already reduced stock to zero; returning one unit restores it to one.
+        assertEquals(1.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         // The warehouse uses today's average only as the operational estimate,
         // but the return line remains explicitly marked as lacking historical cost.
         val movement = db.stockDao().getAllMovementsDirect()
@@ -7586,7 +7591,11 @@ class V8IntegrationTest {
             .build()
         try {
             val restoredRepository = BusinessRepository(restoredDb)
-            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            var restoreFailure: String? = null
+            val restoreSucceeded = BackupHelper.restoreBackupFromJsonWithDiagnostics(
+                backupJson, restoredRepository
+            ) { failure -> restoreFailure = "${failure.javaClass.simpleName}: ${failure.message}" }
+            assertTrue("Restore failed: $restoreFailure", restoreSucceeded)
             val restoredInvoice = restoredDb.invoiceDao().getInvoiceByNumberDirect(invoiceNumber)!!
             val restoredItem = restoredDb.invoiceDao()
                 .getItemsForInvoiceDirect(restoredInvoice.id)
@@ -7945,7 +7954,11 @@ class V8IntegrationTest {
                     )
             )
 
-        assertTrue(BackupHelper.restoreBackupFromJson(crossDeviceBackup.toString(), repository))
+        var restoreFailure: String? = null
+        val restoreSucceeded = BackupHelper.restoreBackupFromJsonWithDiagnostics(
+            crossDeviceBackup.toString(), repository
+        ) { failure -> restoreFailure = "${failure.javaClass.simpleName}: ${failure.message}" }
+        assertTrue("Restore failed: $restoreFailure", restoreSucceeded)
 
         val restoredInvoice = db.invoiceDao().getInvoiceByIdDirect(currentInvoiceId)!!
         assertEquals(invoiceNumber, restoredInvoice.invoiceNumber)
@@ -8758,7 +8771,8 @@ class V8IntegrationTest {
                 else -> error("وضعیت آزمون پشتیبانی نمی‌شود.")
             }
 
-            val expectedBankBalance = 2_000_000L - (index * 150_000L)
+            // Both refund and void reverse the bank debit from the earlier clearance.
+            val expectedBankBalance = 2_000_000L
             assertEquals(expectedBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
             assertEquals(terminalStatus, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
             assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
