@@ -510,12 +510,17 @@ object BackupHelper {
                     jsonId(incomingOriginal!!, "toBankAccountId")
                 }
 
-                val expectedReversalType = when (originalType) {
-                    "دریافت_از_مشتری" -> "برگشت_دریافت_از_مشتری"
-                    "دریافت_از_تأمین_کننده" -> "برگشت_دریافت_از_تأمین_کننده"
-                    "پرداخت_به_تأمین_کننده" -> "برگشت_پرداخت_به_تأمین_کننده"
-                    "پرداخت_به_مشتری" -> "برگشت_پرداخت_به_مشتری"
-                    "دریافت_چک_از_مشتری" -> "ابطال_دریافت_چک_از_مشتری"
+                val expectedReversalTypes = when (originalType) {
+                    "دریافت_از_مشتری" -> setOf("برگشت_دریافت_از_مشتری")
+                    "دریافت_از_تأمین_کننده" -> setOf("برگشت_دریافت_از_تأمین_کننده")
+                    "پرداخت_به_تأمین_کننده" -> setOf("برگشت_پرداخت_به_تأمین_کننده")
+                    "پرداخت_به_مشتری" -> setOf("برگشت_پرداخت_به_مشتری")
+                    "دریافت_چک_از_مشتری" -> setOf(
+                        "ابطال_دریافت_چک_از_مشتری",
+                        "برگشت_چک_وصول_نشده",
+                        "استرداد_چک_وصول_نشده",
+                        "ابطال_چک_وصول_نشده"
+                    )
                     "تسویه_فاکتور" -> {
                         val originalInvoiceType = (currentData["invoices"] as? List<Invoice>)
                             ?.firstOrNull { it.invoiceNumber == originalInvoiceNumber }?.type
@@ -527,20 +532,20 @@ object BackupHelper {
                                     }?.optString("type")
                             }
                         when (originalInvoiceType) {
-                            "فروش" -> "برگشت_دریافت_از_مشتری"
-                            "برگشت_خرید" -> "برگشت_دریافت_از_تأمین_کننده"
-                            "خرید" -> "برگشت_پرداخت_به_تأمین_کننده"
-                            "برگشت_فروش" -> "برگشت_پرداخت_به_مشتری"
-                            else -> null
+                            "فروش" -> setOf("برگشت_دریافت_از_مشتری")
+                            "برگشت_خرید" -> setOf("برگشت_دریافت_از_تأمین_کننده")
+                            "خرید" -> setOf("برگشت_پرداخت_به_تأمین_کننده")
+                            "برگشت_فروش" -> setOf("برگشت_پرداخت_به_مشتری")
+                            else -> emptySet()
                         }
                     }
-                    else -> null
+                    else -> emptySet()
                 }
 
-                require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE)) {
+                require(originalAmount == reversal.optLong("amount", Long.MAX_VALUE))
                     "بازیابی متوقف شد: مبلغ برگشت با تراکنش اصلی مطابقت ندارد."
                 }
-                require(expectedReversalType != null && reversal.optString("type") == expectedReversalType) {
+                require(reversal.optString("type") in expectedReversalTypes) {
                     "بازیابی متوقف شد: نوع اثر برگشت با نوع تراکنش اصلی مطابقت ندارد."
                 }
                 require(
