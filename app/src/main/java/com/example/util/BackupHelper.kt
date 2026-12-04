@@ -2265,6 +2265,10 @@ object BackupHelper {
                             allocationIdMap[incomingId] = allocationByKey[key]?.id ?: incomingId
                         }
                     }
+                    fun nullableId(obj: JSONObject, field: String): Long? =
+                        if (!obj.has(field) || obj.isNull(field)) null
+                        else obj.optLong(field, 0L).takeIf { it > 0L }
+
                     val newEntries = mutableListOf<InventoryValuationEntry>()
                     for (obj in incomingRows) {
                         val id = obj.optLong("id", 0L)
@@ -2314,7 +2318,7 @@ object BackupHelper {
                                 id = id,
                                 idempotencyKey = key,
                                 productId = productId,
-                                stockMovementId = jsonId(obj, "stockMovementId"),
+                                stockMovementId = nullableId(obj, "stockMovementId"),
                                 sourceInvoiceId = rawSourceInvoiceId.takeIf { it > 0L }
                                     ?.let { invoiceIdMap[it] ?: it },
                                 sourceInvoiceItemId = rawSourceItemId.takeIf { it > 0L }
