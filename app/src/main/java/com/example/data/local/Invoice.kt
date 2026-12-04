@@ -60,5 +60,9 @@ data class InvoiceItem(
     val discount: Long = 0L,
     val totalPrice: Long = 0L, // quantity * unitPrice - discount
     val purchaseUnitCost: Long? = null, // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
-    val sourceInvoiceItemId: Long? = null // ردیف فاکتور فروش اصلی برای برگشت فروش
+    val sourceInvoiceItemId: Long? = null, // ردیف فاکتور فروش اصلی برای برگشت فروش
+    val purchaseLineNetValueExact: String? = null,
+    val purchaseUnitCostExact: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "'LEGACY_ESTIMATED'")
+    val costSnapshotStatus: String = "LEGACY_ESTIMATED"
 )

@@ -28,9 +28,10 @@ import kotlinx.coroutines.launch
         LoanInstallment::class,
         AuditLog::class,
         NegativeStockShortageLayerEntity::class,
-        NegativeStockCostAllocationEntity::class
+        NegativeStockCostAllocationEntity::class,
+        InventoryValuationEntry::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -46,6 +47,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun loanDao(): LoanDao
     abstract fun auditLogDao(): AuditLogDao
     abstract fun negativeStockCostDao(): NegativeStockCostDao
+    abstract fun inventoryValuationDao(): InventoryValuationDao
 
     companion object {
         @Volatile
@@ -721,7 +723,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_13_14,
                         MIGRATION_14_15,
                         MIGRATION_15_16,
-                        MIGRATION_16_17
+                        MIGRATION_16_17,
+                        InventoryValuationMigration.MIGRATION_17_18
                     )
                     .addCallback(DatabaseCallback())
                     .build()
