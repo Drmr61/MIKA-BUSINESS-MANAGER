@@ -12,9 +12,9 @@ import java.math.RoundingMode
  * is a scale-limited snapshot for unit-cost calculations and display; multiplying
  * it back by quantity is not guaranteed to reproduce the exact line value.
  *
- * This pure allocator is intentionally separate from Room persistence. It must
- * be connected to the Room 18 exact-cost fields and inventory valuation ledger
- * only after the migration and ledger reconciliation tests are in place.
+ * The allocator is persisted by finalized purchase invoices in the Room exact-cost
+ * snapshot fields. The separate inventory valuation journal integration remains a
+ * later stage; this allocator is the source of exact per-line acquisition values.
  */
 object ExactPurchaseCostAllocator {
 

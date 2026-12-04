@@ -1559,9 +1559,6 @@ object BackupHelper {
             val incomingRowsById = (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.let { it.optLong("id", 0L) to it }
             }.filter { it.first > 0L }.toMap()
-            val incomingIdempotencyKeys = (0 until array.length()).mapNotNull { index ->
-                array.optJSONObject(index)?.optString("idempotencyKey")?.takeIf { it.isNotBlank() }
-            }.toSet()
             val allocationProductById = mutableMapOf<Long, Long>()
             (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
                 ?: emptyList()).forEach { allocation ->

@@ -6277,7 +6277,7 @@ class V8IntegrationTest {
             Product(name = "کالای سهم تخفیف کل", purchasePrice = 0L)
         )
 
-        repository.saveInvoiceWithItems(
+        val purchaseId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "WEIGHTED-DISCOUNT-ALLOCATION-01",
                 type = "خرید",
@@ -6315,6 +6315,13 @@ class V8IntegrationTest {
             .associateBy { it.productId }
         assertEquals(81L, movements[productA]!!.unitPrice)
         assertEquals(180L, movements[productB]!!.unitPrice)
+        val savedLines = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.associateBy { it.productId }
+        assertEquals("81", savedLines[productA]!!.purchaseLineNetValueExact)
+        assertEquals("81", savedLines[productA]!!.purchaseUnitCostExact)
+        assertEquals("VERIFIED", savedLines[productA]!!.costSnapshotStatus)
+        assertEquals("180", savedLines[productB]!!.purchaseLineNetValueExact)
+        assertEquals("180", savedLines[productB]!!.purchaseUnitCostExact)
+        assertEquals("VERIFIED", savedLines[productB]!!.costSnapshotStatus)
     }
 
     @Test
@@ -13386,6 +13393,42 @@ class V8IntegrationTest {
             it.idempotencyKey == "VALUATION-KEY-CONFLICT-01"
         })
     }
+    @Test
+    fun test_purchase_exact_cost_snapshot_preserves_fractional_line_value() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای بهای دقیق کسری", code = "EXACT-COST-FRACTION-01", purchasePrice = 0L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "EXACT-COST-FRACTION-01",
+                type = "خرید",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای بهای دقیق کسری",
+                    quantity = 3.0,
+                    unitPrice = 34L,
+                    discount = 2L,
+                    totalPrice = 100L
+                )
+            )
+        )
+
+        val savedItem = repository.getInvoiceWithItemsDirect(invoiceId)!!.items.single()
+        // The legacy moving-average field remains rounded for compatibility,
+        // while the exact snapshot preserves the full line acquisition value.
+        assertEquals(33L, savedItem.purchaseUnitCost)
+        assertEquals("100", savedItem.purchaseLineNetValueExact)
+        assertEquals("33.333333333333", savedItem.purchaseUnitCostExact)
+        assertEquals("VERIFIED", savedItem.costSnapshotStatus)
+        assertEquals(33L, db.stockDao().getAllMovementsDirect()
+            .single { it.referenceInvoiceNumber == "EXACT-COST-FRACTION-01" }.unitPrice)
+    }
+
     @Test
     fun test_backup_restore_accepts_multiple_partial_reversals_of_one_valuation_event() = runBlocking {
         val productId = repository.saveProduct(

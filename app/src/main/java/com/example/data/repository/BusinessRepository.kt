@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import androidx.room.withTransaction
 import com.example.data.accounting.NegativeStockFifoAllocator
+import com.example.data.accounting.ExactPurchaseCostAllocator
 import com.example.data.accounting.ProportionalAmountCalculator
 import com.example.data.local.*
 import com.example.util.PersianDateHelper
@@ -1233,6 +1234,9 @@ class BusinessRepository(private val database: AppDatabase) {
         val purchaseUnitCosts = if (normalizedInvoice.type == "خرید") {
             calculatePurchaseUnitCosts(normalizedInvoice, items)
         } else emptyList()
+        val exactPurchaseCosts = if (normalizedInvoice.type == "خرید") {
+            calculateExactPurchaseCostAllocations(normalizedInvoice, items)
+        } else emptyList()
         // Legacy purchase rows may predate immutable unit-cost snapshots. For a
         // linked supplier return, reconstruct only those missing snapshots from
         // the original purchase header/lines (including allocated invoice discount).
@@ -1275,12 +1279,29 @@ class BusinessRepository(private val database: AppDatabase) {
                     sameProductPreviousCost ?: product?.purchasePrice
                 else -> sameProductPreviousCost ?: product?.purchasePrice
             }
+            val exactPurchaseCost = exactPurchaseCosts.getOrNull(index)
+            val sourceExactUnitCost = sourceItem?.purchaseUnitCostExact
+                ?: sourceItem?.purchaseUnitCost?.toString()
+                ?: sourceItem?.id?.let { missingSourcePurchaseCosts[it]?.toString() }
+            val sourceCostStatus = when {
+                sourceItem == null -> "LEGACY_ESTIMATED"
+                sourceItem.purchaseUnitCostExact != null -> sourceItem.costSnapshotStatus
+                sourceExactUnitCost != null -> "ESTIMATED"
+                else -> sourceItem.costSnapshotStatus
+            }
             if (product == null && normalizedInvoice.type != "برگشت_فروش") {
                 throw IllegalArgumentException("کالای ردیف فاکتور برای محاسبه بهای تمام‌شده یافت نشد.")
             }
             item.copy(
                 invoiceId = invoiceId,
                 purchaseUnitCost = purchaseUnitCost,
+                purchaseLineNetValueExact = exactPurchaseCost?.let {
+                    ExactPurchaseCostAllocator.canonicalString(it.netLineValueExact)
+                },
+                purchaseUnitCostExact = exactPurchaseCost?.let {
+                    ExactPurchaseCostAllocator.canonicalString(it.unitCostExact)
+                } ?: sourceExactUnitCost,
+                costSnapshotStatus = if (exactPurchaseCost != null) "VERIFIED" else sourceCostStatus,
                 productName = sourceItem?.productName ?: item.productName,
                 unit = sourceItem?.unit ?: item.unit,
                 unitPrice = sourceItem?.unitPrice ?: item.unitPrice,
@@ -1350,6 +1371,9 @@ class BusinessRepository(private val database: AppDatabase) {
         val replacementPurchaseCosts = if (replacementInvoice.type == "خرید") {
             calculatePurchaseUnitCosts(replacementInvoice, replacementItems)
         } else emptyList()
+        val replacementExactPurchaseCosts = if (replacementInvoice.type == "خرید") {
+            calculateExactPurchaseCostAllocations(replacementInvoice, replacementItems)
+        } else emptyList()
 
         return replacementItems.mapIndexed { index, item ->
             val previous = originalItemsById[item.id] ?: return false
@@ -1359,9 +1383,14 @@ class BusinessRepository(private val database: AppDatabase) {
             ) {
                 return false
             }
-            if (replacementInvoice.type == "خرید" &&
-                previous.purchaseUnitCost != replacementPurchaseCosts[index]
-            ) return false
+            if (replacementInvoice.type == "خرید") {
+                val exact = replacementExactPurchaseCosts[index]
+                if (previous.purchaseUnitCost != replacementPurchaseCosts[index] ||
+                    previous.purchaseLineNetValueExact != ExactPurchaseCostAllocator.canonicalString(exact.netLineValueExact) ||
+                    previous.purchaseUnitCostExact != ExactPurchaseCostAllocator.canonicalString(exact.unitCostExact) ||
+                    previous.costSnapshotStatus != "VERIFIED"
+                ) return false
+            }
             if (replacementInvoice.type in listOf("برگشت_فروش", "برگشت_خرید") &&
                 previous.sourceInvoiceItemId != item.sourceInvoiceItemId
             ) return false
@@ -1448,6 +1477,27 @@ class BusinessRepository(private val database: AppDatabase) {
         require(invoice.finalTotal == expectedFinalTotal) {
             "مبلغ نهایی فاکتور با جمع پس از تخفیف و مالیات همخوانی ندارد."
         }
+    }
+
+    /**
+     * Exact purchase-cost allocation is persisted beside the legacy rounded unit
+     * cost. The stable line key is the persisted item ID when available; new rows
+     * use a deterministic high-range key based on their invoice order.
+     */
+    private fun calculateExactPurchaseCostAllocations(
+        invoice: Invoice,
+        items: List<InvoiceItem>
+    ): List<ExactPurchaseCostAllocator.AllocatedLine> {
+        if (items.isEmpty()) return emptyList()
+        val lines = items.mapIndexed { index, item ->
+            val stableLineId = item.id.takeIf { it > 0L } ?: (Long.MAX_VALUE - index.toLong())
+            ExactPurchaseCostAllocator.PurchaseLine(
+                lineId = stableLineId,
+                grossLineValue = item.totalPrice,
+                quantity = BigDecimal.valueOf(item.quantity)
+            )
+        }
+        return ExactPurchaseCostAllocator.allocate(lines, invoice.discountAmount)
     }
 
     /**
