@@ -1466,9 +1466,19 @@ object BackupHelper {
             old.idempotencyKey != incoming.optString("idempotencyKey") ||
                 old.entryType != incoming.optString("entryType") ||
                 old.shortageLayerId != incoming.optLong("shortageLayerId", 0L) ||
+                old.productId != incoming.optLong("productId", 0L) ||
+                old.sourceInvoiceId != incoming.optLong("sourceInvoiceId", 0L) ||
+                old.sourceInvoiceItemId != incoming.optLong("sourceInvoiceItemId", 0L) ||
+                old.purchaseInvoiceId != incoming.optLong("purchaseInvoiceId", 0L) ||
                 old.purchaseInvoiceItemId != incoming.optLong("purchaseInvoiceItemId", 0L) ||
                 old.allocatedQuantity != incoming.optString("allocatedQuantity") ||
-                old.adjustmentAmount != incoming.optLong("adjustmentAmount", 0L)
+                old.provisionalUnitCost != incoming.optLong("provisionalUnitCost", 0L) ||
+                old.actualUnitCost != incoming.optLong("actualUnitCost", 0L) ||
+                old.adjustmentAmount != incoming.optLong("adjustmentAmount", 0L) ||
+                old.createdAt != incoming.optLong("createdAt", old.createdAt) ||
+                old.reversesAllocationId != jsonId(incoming, "reversesAllocationId") ||
+                old.sourceReturnInvoiceId != jsonId(incoming, "sourceReturnInvoiceId") ||
+                old.sourceReturnInvoiceItemId != jsonId(incoming, "sourceReturnInvoiceItemId")
         }
         @Suppress("UNCHECKED_CAST")
         check("inventory_valuation_entries",
@@ -1508,10 +1518,21 @@ object BackupHelper {
                 }
                 val existing = existingKeys[key] ?: continue
                 require(
-                    existing.shortageLayerId == incoming.optLong("shortageLayerId", 0L) &&
+                    existing.entryType == incoming.optString("entryType") &&
+                        existing.shortageLayerId == incoming.optLong("shortageLayerId", 0L) &&
+                        existing.productId == incoming.optLong("productId", 0L) &&
+                        existing.sourceInvoiceId == incoming.optLong("sourceInvoiceId", 0L) &&
+                        existing.sourceInvoiceItemId == incoming.optLong("sourceInvoiceItemId", 0L) &&
+                        existing.purchaseInvoiceId == incoming.optLong("purchaseInvoiceId", 0L) &&
                         existing.purchaseInvoiceItemId == incoming.optLong("purchaseInvoiceItemId", 0L) &&
                         existing.allocatedQuantity == incoming.optString("allocatedQuantity") &&
-                        existing.adjustmentAmount == incoming.optLong("adjustmentAmount", 0L)
+                        existing.provisionalUnitCost == incoming.optLong("provisionalUnitCost", 0L) &&
+                        existing.actualUnitCost == incoming.optLong("actualUnitCost", 0L) &&
+                        existing.adjustmentAmount == incoming.optLong("adjustmentAmount", 0L) &&
+                        existing.createdAt == incoming.optLong("createdAt", existing.createdAt) &&
+                        existing.reversesAllocationId == jsonId(incoming, "reversesAllocationId") &&
+                        existing.sourceReturnInvoiceId == jsonId(incoming, "sourceReturnInvoiceId") &&
+                        existing.sourceReturnInvoiceItemId == jsonId(incoming, "sourceReturnInvoiceItemId")
                 ) {
                     "بازیابی متوقف شد: کلید تخصیص قبلاً با اطلاعات متفاوتی ثبت شده است."
                 }
