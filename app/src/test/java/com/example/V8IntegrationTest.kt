@@ -13228,5 +13228,163 @@ class V8IntegrationTest {
         assertEquals("100", restored.valueDelta)
         assertEquals(item.id, restored.sourceInvoiceItemId)
     }
+    @Test
+    fun test_backup_restore_rejects_cross_product_and_self_referencing_valuation_links() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون پیوند دفتر", type = "تأمین‌کننده")
+        )
+        val sourceProductId = repository.saveProduct(
+            Product(name = "کالای مبدأ دفتر", code = "VAL-SOURCE-01", purchasePrice = 100L)
+        )
+        val otherProductId = repository.saveProduct(
+            Product(name = "کالای متفاوت دفتر", code = "VAL-OTHER-01", purchasePrice = 200L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "VAL-LINK-RESTORE-01",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                remainingBalance = 100L,
+                status = "قطعی",
+                dateShamsi = "1405/10/01"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = sourceProductId,
+                    productName = "کالای مبدأ دفتر",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 100L,
+                    purchaseLineNetValueExact = "100",
+                    purchaseUnitCostExact = "100",
+                    costSnapshotStatus = "VERIFIED"
+                )
+            )
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(invoiceId)!!.items.single()
+        val valuationId = db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "VALUATION-LINK-RESTORE-01",
+                productId = sourceProductId,
+                sourceInvoiceId = invoiceId,
+                sourceInvoiceItemId = sourceItem.id,
+                entryType = "PURCHASE_RECEIPT",
+                quantityDelta = "1",
+                valueDelta = "100",
+                costOfGoodsSoldDelta = "0",
+                otherExpenseDelta = "0",
+                resultingQuantity = "1",
+                resultingValue = "100",
+                createdAt = 1_800_000_000_000L,
+                valuationStatus = "VERIFIED"
+            )
+        )
+
+        val crossProductBackup = JSONObject(BackupHelper.createBackupJson(repository))
+        val crossProductRow = crossProductBackup.getJSONArray("inventory_valuation_entries")
+            .getJSONObject(0)
+        crossProductRow.put("productId", otherProductId)
+
+        val crossProductDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertFalse(
+                BackupHelper.restoreBackupFromJson(crossProductBackup.toString(), BusinessRepository(crossProductDb))
+            )
+            assertTrue(crossProductDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(crossProductDb.inventoryValuationDao().getAllDirect().isEmpty())
+        } finally {
+            crossProductDb.close()
+        }
+
+        val selfReversalBackup = JSONObject(BackupHelper.createBackupJson(repository))
+        selfReversalBackup.getJSONArray("inventory_valuation_entries")
+            .getJSONObject(0)
+            .put("reversesEntryId", valuationId)
+
+        val selfReversalDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertFalse(
+                BackupHelper.restoreBackupFromJson(selfReversalBackup.toString(), BusinessRepository(selfReversalDb))
+            )
+            assertTrue(selfReversalDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(selfReversalDb.inventoryValuationDao().getAllDirect().isEmpty())
+        } finally {
+            selfReversalDb.close()
+        }
+    }
+
+    @Test
+    fun test_backup_restore_rejects_changed_payload_for_existing_valuation_idempotency_key() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون کلید دفتر", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون کلید دفتر", code = "VAL-KEY-01", purchasePrice = 100L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "VAL-KEY-RESTORE-01",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                remainingBalance = 100L,
+                status = "قطعی",
+                dateShamsi = "1405/10/02"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون کلید دفتر",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 100L,
+                    purchaseLineNetValueExact = "100",
+                    purchaseUnitCostExact = "100",
+                    costSnapshotStatus = "VERIFIED"
+                )
+            )
+        )
+        val item = repository.getInvoiceWithItemsDirect(invoiceId)!!.items.single()
+        db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "VALUATION-KEY-CONFLICT-01",
+                productId = productId,
+                sourceInvoiceId = invoiceId,
+                sourceInvoiceItemId = item.id,
+                entryType = "PURCHASE_RECEIPT",
+                quantityDelta = "1",
+                valueDelta = "100",
+                costOfGoodsSoldDelta = "0",
+                otherExpenseDelta = "0",
+                resultingQuantity = "1",
+                resultingValue = "100",
+                createdAt = 1_800_000_100_000L,
+                valuationStatus = "VERIFIED"
+            )
+        )
+
+        val alteredBackup = JSONObject(BackupHelper.createBackupJson(repository))
+        val alteredEntry = alteredBackup.getJSONArray("inventory_valuation_entries").getJSONObject(0)
+        alteredEntry.put("id", alteredEntry.getLong("id") + 10_000L)
+        alteredEntry.put("valueDelta", "101")
+
+        assertFalse(BackupHelper.restoreBackupFromJson(alteredBackup.toString(), repository))
+        val persisted = db.inventoryValuationDao()
+            .findByIdempotencyKey("VALUATION-KEY-CONFLICT-01")
+        assertNotNull(persisted)
+        assertEquals("100", persisted!!.valueDelta)
+        assertEquals(1, db.inventoryValuationDao().getAllDirect().count {
+            it.idempotencyKey == "VALUATION-KEY-CONFLICT-01"
+        })
+    }
 
 }
