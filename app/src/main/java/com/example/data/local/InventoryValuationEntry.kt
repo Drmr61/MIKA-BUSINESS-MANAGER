@@ -57,7 +57,7 @@ import androidx.room.PrimaryKey
         Index(value = ["sourceInvoiceItemId", "id"]),
         Index(value = ["stockMovementId"]),
         Index(value = ["sourceAllocationId"], unique = true),
-        Index(value = ["reversesEntryId"], unique = true)
+        Index(value = ["reversesEntryId"])
     ]
 )
 data class InventoryValuationEntry(
