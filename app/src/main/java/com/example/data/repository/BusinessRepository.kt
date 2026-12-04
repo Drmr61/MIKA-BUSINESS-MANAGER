@@ -756,6 +756,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(rows.all {
                     it.productId == priorSourceItem.productId &&
                         it.unitPrice == priorSourceItem.unitPrice &&
+                        it.discount >= 0L && it.totalPrice >= 0L &&
                         it.quantity.isFinite() && it.quantity > 0.0
                 }) {
                     "یکی از ردیف‌های برگشت قبلی با کالا، قیمت یا مقدار فاکتور اصلی مطابقت ندارد."
@@ -960,6 +961,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(rows.all {
                     it.productId == priorSourceItem.productId &&
                         it.unitPrice == priorSourceItem.unitPrice &&
+                        it.discount >= 0L && it.totalPrice >= 0L &&
                         it.quantity.isFinite() && it.quantity > 0.0
                 }) {
                     "یکی از ردیف‌های برگشت قبلی با کالا، قیمت یا مقدار فاکتور اصلی مطابقت ندارد."
