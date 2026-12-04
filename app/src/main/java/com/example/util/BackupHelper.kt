@@ -993,6 +993,14 @@ object BackupHelper {
             } else {
                 incoming.optLong("purchaseUnitCost", 0L)
             }
+            val incomingLineNetExact = if (!incoming.has("purchaseLineNetValueExact")) {
+                old.purchaseLineNetValueExact
+            } else if (incoming.isNull("purchaseLineNetValueExact")) null
+            else incoming.optString("purchaseLineNetValueExact")
+            val incomingUnitCostExact = if (!incoming.has("purchaseUnitCostExact")) {
+                old.purchaseUnitCostExact
+            } else if (incoming.isNull("purchaseUnitCostExact")) null
+            else incoming.optString("purchaseUnitCostExact")
             (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
                 old.productId != incoming.optLong("productId", old.productId) ||
                 old.productName != incoming.optString("productName", old.productName) ||
@@ -1000,6 +1008,9 @@ object BackupHelper {
                 old.quantity != incoming.optDouble("quantity", old.quantity) ||
                 old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
                 old.purchaseUnitCost != incomingPurchaseCost ||
+                old.purchaseLineNetValueExact != incomingLineNetExact ||
+                old.purchaseUnitCostExact != incomingUnitCostExact ||
+                old.costSnapshotStatus != incoming.optString("costSnapshotStatus", old.costSnapshotStatus) ||
                 old.discount != incoming.optLong("discount", old.discount) ||
                 old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
         }
@@ -1472,6 +1483,9 @@ object BackupHelper {
                 old.resultingQuantity != incoming.optString("resultingQuantity") ||
                 old.resultingValue != incoming.optString("resultingValue") ||
                 old.valuationStatus != incoming.optString("valuationStatus") ||
+                old.createdAt != incoming.optLong("createdAt", old.createdAt) ||
+                old.documentDateShamsi != incoming.optString("documentDateShamsi", old.documentDateShamsi) ||
+                old.calculationPolicyVersion != incoming.optInt("calculationPolicyVersion", old.calculationPolicyVersion) ||
                 old.sourceInvoiceId != jsonId(incoming, "sourceInvoiceId") ||
                 old.sourceInvoiceItemId != jsonId(incoming, "sourceInvoiceItemId") ||
                 old.stockMovementId != jsonId(incoming, "stockMovementId") ||
@@ -1521,7 +1535,13 @@ object BackupHelper {
                         existing.costOfGoodsSoldDelta == incoming.optString("costOfGoodsSoldDelta") &&
                         existing.otherExpenseDelta == incoming.optString("otherExpenseDelta") &&
                         existing.resultingQuantity == incoming.optString("resultingQuantity") &&
-                        existing.resultingValue == incoming.optString("resultingValue")
+                        existing.resultingValue == incoming.optString("resultingValue") &&
+                        existing.costOfGoodsSoldDelta == incoming.optString("costOfGoodsSoldDelta") &&
+                        existing.otherExpenseDelta == incoming.optString("otherExpenseDelta") &&
+                        existing.valuationStatus == incoming.optString("valuationStatus") &&
+                        existing.createdAt == incoming.optLong("createdAt", existing.createdAt) &&
+                        existing.documentDateShamsi == incoming.optString("documentDateShamsi", existing.documentDateShamsi) &&
+                        existing.calculationPolicyVersion == incoming.optInt("calculationPolicyVersion", existing.calculationPolicyVersion)
                 ) {
                     "بازیابی متوقف شد: کلید دفتر ارزش‌گذاری قبلاً با محتوای متفاوتی ثبت شده است."
                 }
@@ -2013,6 +2033,13 @@ object BackupHelper {
                                 (!sourceItem.has("purchaseUnitCost") ||
                                     local.purchaseUnitCost == if (sourceItem.isNull("purchaseUnitCost")) null
                                     else sourceItem.optLong("purchaseUnitCost", 0L)) &&
+                                (!sourceItem.has("purchaseLineNetValueExact") ||
+                                    local.purchaseLineNetValueExact == if (sourceItem.isNull("purchaseLineNetValueExact")) null
+                                    else sourceItem.optString("purchaseLineNetValueExact")) &&
+                                (!sourceItem.has("purchaseUnitCostExact") ||
+                                    local.purchaseUnitCostExact == if (sourceItem.isNull("purchaseUnitCostExact")) null
+                                    else sourceItem.optString("purchaseUnitCostExact")) &&
+                                local.costSnapshotStatus == sourceItem.optString("costSnapshotStatus", local.costSnapshotStatus) &&
                                 local.discount == sourceItem.optLong("discount", local.discount) &&
                                 local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
                         }
@@ -2217,7 +2244,9 @@ object BackupHelper {
                         ?: emptyList()
                     val existingById = existingEntries.associateBy { it.id }
                     val existingByKey = existingEntries.associateBy { it.idempotencyKey }
-                    val incomingRows = (0 until array.length()).map { array.getJSONObject(it) }
+                    val incomingRows = (0 until array.length())
+                        .map { array.getJSONObject(it) }
+                        .sortedWith(compareBy<JSONObject> { it.optLong("createdAt", 0L) }.thenBy { it.optLong("id", 0L) })
                     val valuationIdMap = incomingRows.associate { obj ->
                         val id = obj.optLong("id", 0L)
                         val key = obj.optString("idempotencyKey")
@@ -2247,6 +2276,30 @@ object BackupHelper {
                         if (existingBySameKey != null) continue
                         require(id !in existingById) {
                             "بازیابی متوقف شد: شناسه دفتر ارزش‌گذاری با سابقه متفاوتی در دستگاه برخورد دارد."
+                        }
+                        fun decimalField(field: String): java.math.BigDecimal {
+                            val raw = obj.optString(field, "")
+                            val parsed = raw.toBigDecimalOrNull()
+                                ?: throw IllegalArgumentException("بازیابی متوقف شد: مقدار اعشاری «$field» در دفتر ارزش‌گذاری معتبر نیست.")
+                            require(raw == parsed.stripTrailingZeros().toPlainString() ||
+                                (parsed.compareTo(java.math.BigDecimal.ZERO) == 0 && raw == "0")) {
+                                "بازیابی متوقف شد: مقدار «$field» در دفتر ارزش‌گذاری قالب استاندارد ندارد."
+                            }
+                            return parsed
+                        }
+                        decimalField("quantityDelta")
+                        decimalField("valueDelta")
+                        decimalField("costOfGoodsSoldDelta")
+                        decimalField("otherExpenseDelta")
+                        decimalField("resultingQuantity")
+                        require(decimalField("resultingValue").signum() >= 0) {
+                            "بازیابی متوقف شد: ارزش نهایی موجودی نمی‌تواند منفی باشد."
+                        }
+                        require(obj.optString("valuationStatus") in setOf("VERIFIED", "ESTIMATED", "NEEDS_REVIEW")) {
+                            "بازیابی متوقف شد: وضعیت ارزش‌گذاری شناخته‌شده نیست."
+                        }
+                        require(obj.optInt("calculationPolicyVersion", 0) > 0) {
+                            "بازیابی متوقف شد: نسخه سیاست محاسبه ارزش‌گذاری معتبر نیست."
                         }
                         val productId = obj.optLong("productId", 0L)
                         require(productId !in existingProductsById) {
