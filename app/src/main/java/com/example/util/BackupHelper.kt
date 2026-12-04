@@ -1827,6 +1827,9 @@ object BackupHelper {
                 val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
                 val existingInvoiceItemIdsForMerge =
                     (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).mapTo(HashSet()) { it.id }
+                fun itemIdIsMissingForExistingInvoice(itemId: Long, invoiceId: Long): Boolean =
+                    itemId > 0L && invoiceId in existingInvoiceIdsForMerge &&
+                        itemId !in existingInvoiceItemIdsForMerge
                 val existingShortageLayers =
                     currentData["negative_stock_shortage_layers"] as? List<NegativeStockShortageLayerEntity> ?: emptyList()
                 val existingShortageLayerIds = existingShortageLayers.mapTo(HashSet()) { it.id }
@@ -1888,7 +1891,8 @@ object BackupHelper {
                             invoiceId in existingInvoiceIdsForMerge ||
                             itemId in existingInvoiceItemIdsForMerge ||
                             invoiceMapsToExistingDifferentId(invoiceId) ||
-                            itemMapsToExistingInvoiceDifferentId(itemId, invoiceId)
+                            itemMapsToExistingInvoiceDifferentId(itemId, invoiceId) ||
+                            itemIdIsMissingForExistingInvoice(itemId, invoiceId)
                         ) {
                             throw IllegalStateException(
                                 "بازیابی ادغامی متوقف شد: لایه کسری جدید به کالا یا فاکتور موجود متصل است؛ تطبیق دفتر انبار و بازپخش اتمی لازم است."
@@ -1923,6 +1927,9 @@ object BackupHelper {
                             itemMapsToExistingInvoiceDifferentId(sourceItemId, sourceInvoiceId) ||
                             itemMapsToExistingInvoiceDifferentId(purchaseItemId, purchaseInvoiceId) ||
                             (returnItemId > 0L && itemMapsToExistingInvoiceDifferentId(returnItemId, returnInvoiceId)) ||
+                            itemIdIsMissingForExistingInvoice(sourceItemId, sourceInvoiceId) ||
+                            itemIdIsMissingForExistingInvoice(purchaseItemId, purchaseInvoiceId) ||
+                            itemIdIsMissingForExistingInvoice(returnItemId, returnInvoiceId) ||
                             layerId in existingShortageLayerIds
                         ) {
                             throw IllegalStateException(
@@ -1959,7 +1966,8 @@ object BackupHelper {
                             allocationId in existingCostAllocationIds ||
                             reversalId in existingValuationIds ||
                             invoiceMapsToExistingDifferentId(sourceInvoiceId) ||
-                            itemMapsToExistingInvoiceDifferentId(sourceItemId, sourceInvoiceId)
+                            itemMapsToExistingInvoiceDifferentId(sourceItemId, sourceInvoiceId) ||
+                            itemIdIsMissingForExistingInvoice(sourceItemId, sourceInvoiceId)
                         ) {
                             throw IllegalStateException(
                                 "بازیابی ادغامی متوقف شد: رویداد ارزش‌گذاری جدید به سابقه موجود یا شناسه متفاوت همان سند متصل است؛ بازپخش کامل دفتر لازم است."
