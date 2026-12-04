@@ -12,6 +12,24 @@ import java.math.BigDecimal
  * existing stock/FIFO history contains orphaned references.
  */
 object InventoryValuationMigration {
+
+    /**
+     * Room 18 -> 19: one original valuation event may be reversed by several
+     * independent partial-return events. Keep the self-reference indexed, but
+     * remove its uniqueness constraint; idempotency remains enforced per event.
+     */
+    val MIGRATION_18_19 = object : Migration(18, 19) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "DROP INDEX IF EXISTS `index_inventory_valuation_entries_reversesEntryId`"
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_inventory_valuation_entries_reversesEntryId` " +
+                    "ON `inventory_valuation_entries` (`reversesEntryId`)"
+            )
+        }
+    }
+
     val MIGRATION_17_18 = object : Migration(17, 18) {
         override fun migrate(db: SupportSQLiteDatabase) {
             assertNoRows(
