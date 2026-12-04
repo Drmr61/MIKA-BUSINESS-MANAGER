@@ -5641,6 +5641,118 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_return_of_covered_older_shortage_is_blocked_while_a_newer_shortage_remains_open() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت بین لایه‌ها", purchasePrice = 60L, currentStock = 0.0)
+        )
+        val firstSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-CROSS-LAYER-FIRST-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 40_000L,
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت بین لایه‌ها",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val firstSaleItem = repository.getInvoiceWithItemsDirect(firstSaleId)!!.items.single()
+        val firstLayer = db.negativeStockCostDao().getShortageLayerForSourceItem(firstSaleItem.id)!!
+
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-CROSS-LAYER-COVER-FIRST",
+                type = "خرید",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 41_000L,
+                subtotal = 160L,
+                finalTotal = 160L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت بین لایه‌ها",
+                    quantity = 2.0,
+                    unitPrice = 80L,
+                    totalPrice = 160L
+                )
+            )
+        )
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(firstLayer.id)!!.openQuantity)
+
+        val secondSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "FIFO-CROSS-LAYER-SECOND-SALE",
+                type = "فروش",
+                dateShamsi = PersianDateHelper.getTodayPersianString(),
+                timestamp = 42_000L,
+                subtotal = 300L,
+                finalTotal = 300L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت بین لایه‌ها",
+                    quantity = 3.0,
+                    unitPrice = 100L,
+                    totalPrice = 300L
+                )
+            )
+        )
+        val secondSaleItem = repository.getInvoiceWithItemsDirect(secondSaleId)!!.items.single()
+        val secondLayer = db.negativeStockCostDao().getShortageLayerForSourceItem(secondSaleItem.id)!!
+        assertEquals(-3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals("3", secondLayer.openQuantity)
+
+        val movementsBeforeReturn = db.stockDao().getAllMovementsDirect().size
+        val allocationsBeforeReturn = db.negativeStockCostDao().getAllCostAllocationsDirect()
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FIFO-CROSS-LAYER-UNSAFE-RETURN",
+                        type = "برگشت_فروش",
+                        sourceInvoiceId = firstSaleId,
+                        dateShamsi = PersianDateHelper.getTodayPersianString(),
+                        timestamp = 43_000L,
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون برگشت بین لایه‌ها",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L,
+                            sourceInvoiceItemId = firstSaleItem.id
+                        )
+                    )
+                )
+            }
+        }
+
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("FIFO-CROSS-LAYER-UNSAFE-RETURN"))
+        assertEquals(movementsBeforeReturn, db.stockDao().getAllMovementsDirect().size)
+        assertEquals(allocationsBeforeReturn, db.negativeStockCostDao().getAllCostAllocationsDirect())
+        assertEquals("0", db.negativeStockCostDao().getShortageLayerById(firstLayer.id)!!.openQuantity)
+        assertEquals("3", db.negativeStockCostDao().getShortageLayerById(secondLayer.id)!!.openQuantity)
+        assertEquals(-3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+    }
+
+    @Test
     fun test_sales_return_before_later_purchase_reduces_shortage_without_reopening_it() : Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای برگشتی پیش از خرید", purchasePrice = 60L, salePrice = 100L, currentStock = 0.0)
