@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
         NegativeStockCostAllocationEntity::class,
         InventoryValuationEntry::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -724,7 +724,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_14_15,
                         MIGRATION_15_16,
                         MIGRATION_16_17,
-                        InventoryValuationMigration.MIGRATION_17_18
+                        InventoryValuationMigration.MIGRATION_17_18,
+                        InventoryValuationMigration.MIGRATION_18_19
                     )
                     .addCallback(DatabaseCallback())
                     .build()
