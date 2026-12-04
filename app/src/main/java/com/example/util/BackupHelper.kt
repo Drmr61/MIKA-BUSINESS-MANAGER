@@ -1514,6 +1514,8 @@ object BackupHelper {
                 ) {
                     "بازیابی متوقف شد: کلید تخصیص قبلاً با اطلاعات متفاوتی ثبت شده است."
                 }
+            }
+        }
 
         root.optJSONArray("inventory_valuation_entries")?.let { array ->
             val seenKeys = HashSet<String>()
@@ -1536,8 +1538,6 @@ object BackupHelper {
                         existing.otherExpenseDelta == incoming.optString("otherExpenseDelta") &&
                         existing.resultingQuantity == incoming.optString("resultingQuantity") &&
                         existing.resultingValue == incoming.optString("resultingValue") &&
-                        existing.costOfGoodsSoldDelta == incoming.optString("costOfGoodsSoldDelta") &&
-                        existing.otherExpenseDelta == incoming.optString("otherExpenseDelta") &&
                         existing.valuationStatus == incoming.optString("valuationStatus") &&
                         existing.createdAt == incoming.optLong("createdAt", existing.createdAt) &&
                         existing.documentDateShamsi == incoming.optString("documentDateShamsi", existing.documentDateShamsi) &&
@@ -1545,8 +1545,6 @@ object BackupHelper {
                 ) {
                     "بازیابی متوقف شد: کلید دفتر ارزش‌گذاری قبلاً با محتوای متفاوتی ثبت شده است."
                 }
-            }
-        }
             }
         }
     }
