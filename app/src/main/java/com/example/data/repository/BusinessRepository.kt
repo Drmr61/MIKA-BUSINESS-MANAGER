@@ -737,20 +737,54 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 .map { it.id }
                 .toSet()
-            val priorReturnRowsBySourceItem = allItems.asSequence()
-                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
-                .groupBy { it.sourceInvoiceItemId!! }
+            val priorReturnRows = allItems.filter { it.invoiceId in priorReturnIds }
+            require(priorReturnRows.all { it.sourceInvoiceItemId != null }) {
+                "سوابق برگشت قبلی شامل ردیفی بدون اتصال به ردیف فاکتور اصلی است؛ ابتدا سوابق تطبیق داده شوند."
+            }
+            val priorReturnRowsBySourceItem = priorReturnRows.groupBy { it.sourceInvoiceItemId!! }
             val priorReturnsBySourceItem = priorReturnRowsBySourceItem.mapValues { (_, rows) ->
                 rows.fold(BigDecimal.ZERO) { total, row ->
                     total.add(BigDecimal.valueOf(row.quantity))
                 }
             }
+            // Validate every previously returned source line, not only the line
+            // selected in this document. Old split returns with independent
+            // rounding must not silently distort later returns of other lines.
+            priorReturnRowsBySourceItem.forEach { (priorSourceItemId, rows) ->
+                val priorSourceItem = sourceItems[priorSourceItemId]
+                    ?: throw IllegalArgumentException("یکی از ردیف‌های برگشت قبلی به فاکتور اصلی تعلق ندارد.")
+                require(rows.all {
+                    it.productId == priorSourceItem.productId &&
+                        it.unitPrice == priorSourceItem.unitPrice &&
+                        it.quantity.isFinite() && it.quantity > 0.0
+                }) {
+                    "یکی از ردیف‌های برگشت قبلی با کالا، قیمت یا مقدار فاکتور اصلی مطابقت ندارد."
+                }
+                val priorQuantity = priorReturnsBySourceItem[priorSourceItemId] ?: BigDecimal.ZERO
+                val sourceQuantity = BigDecimal.valueOf(priorSourceItem.quantity)
+                require(priorQuantity <= sourceQuantity) {
+                    "سوابق برگشت قبلی از مقدار ردیف فاکتور اصلی بیشتر است."
+                }
+                val expectedPriorDiscount = if (priorQuantity.signum() > 0) {
+                    ProportionalAmountCalculator.prorateAmount(
+                        priorSourceItem.discount, priorQuantity, sourceQuantity
+                    )
+                } else 0L
+                require(sumLongExact(rows.map { it.discount }, "تخفیف ردیف‌های برگشت قبلی") == expectedPriorDiscount) {
+                    "تخفیف سوابق برگشت قبلی با تخصیص تجمعی ردیف اصلی سازگار نیست؛ ابتدا سوابق تطبیق داده شوند."
+                }
+                val expectedPriorTotal =
+                    ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
+                        priorQuantity, priorSourceItem.unitPrice
+                    ) - expectedPriorDiscount
+                require(sumLongExact(rows.map { it.totalPrice }, "مبلغ ردیف‌های برگشت قبلی") == expectedPriorTotal) {
+                    "مبلغ سوابق برگشت قبلی با تخصیص تجمعی ردیف اصلی سازگار نیست؛ ابتدا سوابق تطبیق داده شوند."
+                }
+            }
             // Only item-linked returns participate in inventory return allocation;
             // receipt-only/supplier-credit documents must not consume item return value.
             val priorReturnInvoices = allInvoices.filter { priorInvoice ->
-                priorInvoice.id in priorReturnIds && allItems.any { row ->
-                    row.invoiceId == priorInvoice.id && row.sourceInvoiceItemId != null
-                }
+                priorReturnRows.any { row -> row.invoiceId == priorInvoice.id }
             }
             val priorReturnSubtotal = sumLongExact(priorReturnInvoices.map { it.subtotal }, "جمع برگشت‌های قبلی")
             val priorReturnDiscount = sumLongExact(priorReturnInvoices.map { it.discountAmount }, "تخفیف برگشت‌های قبلی")
@@ -781,25 +815,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 val cumulativeReturnedQuantity = previousReturnedQuantity.add(currentReturnedQuantity)
                 require(cumulativeReturnedQuantity <= sourceQuantity) {
                     "مقدار برگشتی از مقدار ردیف فاکتور اصلی بیشتر است."
-                }
-
-                val priorRows = priorReturnRowsBySourceItem[sourceItemId].orEmpty()
-                val expectedPriorLineDiscount = if (previousReturnedQuantity.signum() > 0) {
-                    ProportionalAmountCalculator.prorateAmount(
-                        sourceItem.discount, previousReturnedQuantity, sourceQuantity
-                    )
-                } else 0L
-                val recordedPriorLineDiscount = sumLongExact(priorRows.map { it.discount }, "تخفیف ردیف‌های برگشت قبلی")
-                require(recordedPriorLineDiscount == expectedPriorLineDiscount) {
-                    "سوابق تخفیف برگشت قبلی با روش تخصیص تجمعی سازگار نیست؛ ابتدا سوابق این ردیف باید تطبیق داده شوند."
-                }
-                val previousGrossAmount = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
-                    previousReturnedQuantity, sourceItem.unitPrice
-                )
-                val expectedPriorLineTotal = previousGrossAmount - expectedPriorLineDiscount
-                val recordedPriorLineTotal = sumLongExact(priorRows.map { it.totalPrice }, "مبلغ ردیف‌های برگشت قبلی")
-                require(recordedPriorLineTotal == expectedPriorLineTotal) {
-                    "سوابق مبلغ برگشت قبلی با روش تخصیص تجمعی سازگار نیست؛ ابتدا سوابق این ردیف باید تطبیق داده شوند."
                 }
 
                 val expectedLineDiscount = ProportionalAmountCalculator.proratedDelta(
@@ -926,20 +941,54 @@ class BusinessRepository(private val database: AppDatabase) {
                 }
                 .map { it.id }
                 .toSet()
-            val priorReturnRowsBySourceItem = allItems.asSequence()
-                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
-                .groupBy { it.sourceInvoiceItemId!! }
+            val priorReturnRows = allItems.filter { it.invoiceId in priorReturnIds }
+            require(priorReturnRows.all { it.sourceInvoiceItemId != null }) {
+                "سوابق برگشت قبلی شامل ردیفی بدون اتصال به ردیف فاکتور اصلی است؛ ابتدا سوابق تطبیق داده شوند."
+            }
+            val priorReturnRowsBySourceItem = priorReturnRows.groupBy { it.sourceInvoiceItemId!! }
             val priorReturnsBySourceItem = priorReturnRowsBySourceItem.mapValues { (_, rows) ->
                 rows.fold(BigDecimal.ZERO) { total, row ->
                     total.add(BigDecimal.valueOf(row.quantity))
                 }
             }
+            // Validate every previously returned source line, not only the line
+            // selected in this document. Old split returns with independent
+            // rounding must not silently distort later returns of other lines.
+            priorReturnRowsBySourceItem.forEach { (priorSourceItemId, rows) ->
+                val priorSourceItem = sourceItems[priorSourceItemId]
+                    ?: throw IllegalArgumentException("یکی از ردیف‌های برگشت قبلی به فاکتور اصلی تعلق ندارد.")
+                require(rows.all {
+                    it.productId == priorSourceItem.productId &&
+                        it.unitPrice == priorSourceItem.unitPrice &&
+                        it.quantity.isFinite() && it.quantity > 0.0
+                }) {
+                    "یکی از ردیف‌های برگشت قبلی با کالا، قیمت یا مقدار فاکتور اصلی مطابقت ندارد."
+                }
+                val priorQuantity = priorReturnsBySourceItem[priorSourceItemId] ?: BigDecimal.ZERO
+                val sourceQuantity = BigDecimal.valueOf(priorSourceItem.quantity)
+                require(priorQuantity <= sourceQuantity) {
+                    "سوابق برگشت قبلی از مقدار ردیف فاکتور اصلی بیشتر است."
+                }
+                val expectedPriorDiscount = if (priorQuantity.signum() > 0) {
+                    ProportionalAmountCalculator.prorateAmount(
+                        priorSourceItem.discount, priorQuantity, sourceQuantity
+                    )
+                } else 0L
+                require(sumLongExact(rows.map { it.discount }, "تخفیف ردیف‌های برگشت قبلی") == expectedPriorDiscount) {
+                    "تخفیف سوابق برگشت قبلی با تخصیص تجمعی ردیف اصلی سازگار نیست؛ ابتدا سوابق تطبیق داده شوند."
+                }
+                val expectedPriorTotal =
+                    ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
+                        priorQuantity, priorSourceItem.unitPrice
+                    ) - expectedPriorDiscount
+                require(sumLongExact(rows.map { it.totalPrice }, "مبلغ ردیف‌های برگشت قبلی") == expectedPriorTotal) {
+                    "مبلغ سوابق برگشت قبلی با تخصیص تجمعی ردیف اصلی سازگار نیست؛ ابتدا سوابق تطبیق داده شوند."
+                }
+            }
             // Only item-linked returns participate in inventory return allocation;
             // receipt-only/supplier-credit documents must not consume item return value.
             val priorReturnInvoices = allInvoices.filter { priorInvoice ->
-                priorInvoice.id in priorReturnIds && allItems.any { row ->
-                    row.invoiceId == priorInvoice.id && row.sourceInvoiceItemId != null
-                }
+                priorReturnRows.any { row -> row.invoiceId == priorInvoice.id }
             }
             val priorReturnSubtotal = sumLongExact(priorReturnInvoices.map { it.subtotal }, "جمع برگشت‌های قبلی")
             val priorReturnDiscount = sumLongExact(priorReturnInvoices.map { it.discountAmount }, "تخفیف برگشت‌های قبلی")
@@ -970,25 +1019,6 @@ class BusinessRepository(private val database: AppDatabase) {
                 val cumulativeReturnedQuantity = previousReturnedQuantity.add(currentReturnedQuantity)
                 require(cumulativeReturnedQuantity <= sourceQuantity) {
                     "مقدار برگشتی از مقدار ردیف فاکتور اصلی بیشتر است."
-                }
-
-                val priorRows = priorReturnRowsBySourceItem[sourceItemId].orEmpty()
-                val expectedPriorLineDiscount = if (previousReturnedQuantity.signum() > 0) {
-                    ProportionalAmountCalculator.prorateAmount(
-                        sourceItem.discount, previousReturnedQuantity, sourceQuantity
-                    )
-                } else 0L
-                val recordedPriorLineDiscount = sumLongExact(priorRows.map { it.discount }, "تخفیف ردیف‌های برگشت قبلی")
-                require(recordedPriorLineDiscount == expectedPriorLineDiscount) {
-                    "سوابق تخفیف برگشت قبلی با روش تخصیص تجمعی سازگار نیست؛ ابتدا سوابق این ردیف باید تطبیق داده شوند."
-                }
-                val previousGrossAmount = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDown(
-                    previousReturnedQuantity, sourceItem.unitPrice
-                )
-                val expectedPriorLineTotal = previousGrossAmount - expectedPriorLineDiscount
-                val recordedPriorLineTotal = sumLongExact(priorRows.map { it.totalPrice }, "مبلغ ردیف‌های برگشت قبلی")
-                require(recordedPriorLineTotal == expectedPriorLineTotal) {
-                    "سوابق مبلغ برگشت قبلی با روش تخصیص تجمعی سازگار نیست؛ ابتدا سوابق این ردیف باید تطبیق داده شوند."
                 }
 
                 val expectedLineDiscount = ProportionalAmountCalculator.proratedDelta(
