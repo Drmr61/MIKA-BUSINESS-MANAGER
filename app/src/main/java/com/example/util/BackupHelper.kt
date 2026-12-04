@@ -1518,6 +1518,144 @@ object BackupHelper {
             }
         }
 
+        // Validate valuation journal links semantically before restore. Foreign keys
+        // alone cannot ensure that a reversal belongs to the same product/source event,
+        // nor that it reverses an earlier original entry rather than another reversal.
+        root.optJSONArray("inventory_valuation_entries")?.let { array ->
+            data class ValuationRef(
+                val id: Long,
+                val productId: Long,
+                val createdAt: Long,
+                val reversesEntryId: Long?
+            )
+            val valuationRefsById = mutableMapOf<Long, ValuationRef>()
+            (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
+                ?: emptyList()).forEach { entry ->
+                valuationRefsById[entry.id] = ValuationRef(
+                    entry.id, entry.productId, entry.createdAt, entry.reversesEntryId
+                )
+            }
+            val incomingReversalTargets = HashSet<Long>()
+            val incomingRowsById = (0 until array.length()).mapNotNull { index ->
+                array.optJSONObject(index)?.let { it.optLong("id", 0L) to it }
+            }.filter { it.first > 0L }.toMap()
+
+            val allocationProductById = mutableMapOf<Long, Long>()
+            (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                ?: emptyList()).forEach { allocation ->
+                allocationProductById[allocation.id] = allocation.productId
+            }
+            root.optJSONArray("negative_stock_cost_allocations")?.let { allocations ->
+                for (index in 0 until allocations.length()) {
+                    val allocation = allocations.optJSONObject(index) ?: continue
+                    val allocationId = allocation.optLong("id", 0L)
+                    if (allocationId > 0L) {
+                        allocationProductById.putIfAbsent(
+                            allocationId, allocation.optLong("productId", 0L)
+                        )
+                    }
+                }
+            }
+
+            val invoiceItemFacts = mutableMapOf<Long, Pair<Long, Long>>()
+            (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()).forEach { item ->
+                invoiceItemFacts[item.id] = item.invoiceId to item.productId
+            }
+            root.optJSONArray("invoice_items")?.let { items ->
+                for (index in 0 until items.length()) {
+                    val item = items.optJSONObject(index) ?: continue
+                    val itemId = item.optLong("id", 0L)
+                    if (itemId > 0L) {
+                        invoiceItemFacts.putIfAbsent(
+                            itemId, item.optLong("invoiceId", 0L) to item.optLong("productId", 0L)
+                        )
+                    }
+                }
+            }
+
+            val movementProductById = mutableMapOf<Long, Long>()
+            (currentData["stock_movements"] as? List<StockMovement> ?: emptyList()).forEach { movement ->
+                movementProductById[movement.id] = movement.productId
+            }
+            root.optJSONArray("stock_movements")?.let { movements ->
+                for (index in 0 until movements.length()) {
+                    val movement = movements.optJSONObject(index) ?: continue
+                    val movementId = movement.optLong("id", 0L)
+                    if (movementId > 0L) {
+                        movementProductById.putIfAbsent(
+                            movementId, movement.optLong("productId", 0L)
+                        )
+                    }
+                }
+            }
+
+            for (index in 0 until array.length()) {
+                val row = array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد دفتر ارزش‌گذاری معتبر نیست.")
+                val id = row.optLong("id", 0L)
+                val productId = row.optLong("productId", 0L)
+                require(id > 0L && productId > 0L) {
+                    "بازیابی متوقف شد: شناسه رکورد یا کالای دفتر ارزش‌گذاری معتبر نیست."
+                }
+
+                val movementId = jsonId(row, "stockMovementId")
+                if (movementId != null) {
+                    require(movementProductById[movementId] == productId) {
+                        "بازیابی متوقف شد: گردش انبار دفتر ارزش‌گذاری به کالای دیگری تعلق دارد."
+                    }
+                }
+                val sourceItemId = jsonId(row, "sourceInvoiceItemId")
+                if (sourceItemId != null) {
+                    val sourceItem = invoiceItemFacts[sourceItemId]
+                    require(sourceItem != null && sourceItem.second == productId) {
+                        "بازیابی متوقف شد: ردیف مبدأ دفتر ارزش‌گذاری با کالای ثبت‌شده همخوانی ندارد."
+                    }
+                    val sourceInvoiceId = jsonId(row, "sourceInvoiceId")
+                    require(sourceInvoiceId == null || sourceInvoiceId == sourceItem.first) {
+                        "بازیابی متوقف شد: فاکتور و ردیف مبدأ دفتر ارزش‌گذاری به یک سند تعلق ندارند."
+                    }
+                }
+                val allocationId = jsonId(row, "sourceAllocationId")
+                if (allocationId != null) {
+                    require(allocationProductById[allocationId] == productId) {
+                        "بازیابی متوقف شد: تخصیص FIFO دفتر ارزش‌گذاری به کالای دیگری تعلق دارد."
+                    }
+                }
+
+                val reversalId = jsonId(row, "reversesEntryId")
+                if (reversalId != null) {
+                    require(reversalId != id && incomingReversalTargets.add(reversalId)) {
+                        "بازیابی متوقف شد: پیوند برگشت دفتر ارزش‌گذاری خودارجاع یا تکراری است."
+                    }
+                    val incomingOriginal = incomingRowsById[reversalId]
+                    val original = valuationRefsById[reversalId] ?: incomingOriginal?.let { originalRow ->
+                        ValuationRef(
+                            originalRow.optLong("id", 0L),
+                            originalRow.optLong("productId", 0L),
+                            originalRow.optLong("createdAt", 0L),
+                            jsonId(originalRow, "reversesEntryId")
+                        )
+                    }
+                    require(original != null && original.reversesEntryId == null) {
+                        "بازیابی متوقف شد: برگشت دفتر ارزش‌گذاری باید به یک رویداد اصلی موجود متصل باشد، نه به برگشت دیگری."
+                    }
+                    require(original.productId == productId) {
+                        "بازیابی متوقف شد: برگشت دفتر ارزش‌گذاری به کالای متفاوتی متصل شده است."
+                    }
+                    require(
+                        original.createdAt < row.optLong("createdAt", 0L) ||
+                            (original.createdAt == row.optLong("createdAt", 0L) && original.id < id)
+                    ) {
+                        "بازیابی متوقف شد: رویداد برگشت دفتر ارزش‌گذاری پیش از رویداد اصلی ثبت شده است."
+                    }
+                }
+                valuationRefsById.putIfAbsent(
+                    id,
+                    ValuationRef(id, productId, row.optLong("createdAt", 0L), reversalId)
+                )
+            }
+        }
+
         root.optJSONArray("inventory_valuation_entries")?.let { array ->
             val seenKeys = HashSet<String>()
             val existingByKey = (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
