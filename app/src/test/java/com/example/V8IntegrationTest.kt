@@ -5641,6 +5641,82 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_untracked_negative_stock_blocks_new_sales_purchases_and_manual_adjustments() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون کسری بدون لایه", code = "FIFO-UNTRACKED-NEGATIVE-01", purchasePrice = 60L)
+        )
+        // Simulate a legacy/corrupt negative balance that has no source sale layer.
+        db.productDao().updateStock(productId, -2.0)
+        val movementsBefore = db.stockDao().getAllMovementsDirect().size
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FIFO-UNTRACKED-NEGATIVE-SALE",
+                        type = "فروش",
+                        subtotal = 100L,
+                        finalTotal = 100L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون کسری بدون لایه",
+                            quantity = 1.0,
+                            unitPrice = 100L,
+                            totalPrice = 100L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("FIFO-UNTRACKED-NEGATIVE-SALE"))
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect().size)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    Invoice(
+                        invoiceNumber = "FIFO-UNTRACKED-NEGATIVE-PURCHASE",
+                        type = "خرید",
+                        subtotal = 300L,
+                        finalTotal = 300L,
+                        status = "قطعی"
+                    ),
+                    listOf(
+                        InvoiceItem(
+                            productId = productId,
+                            productName = "کالای آزمون کسری بدون لایه",
+                            quantity = 3.0,
+                            unitPrice = 100L,
+                            totalPrice = 300L
+                        )
+                    )
+                )
+            }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("FIFO-UNTRACKED-NEGATIVE-PURCHASE"))
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect().size)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordManualStockAdjustment(
+                    productId = productId,
+                    quantityDelta = 3.0,
+                    type = "ورود_دستی",
+                    reason = "آزمون جلوگیری از پنهان شدن کسری بدون لایه"
+                )
+            }
+        }
+        assertEquals(-2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertEquals(movementsBefore, db.stockDao().getAllMovementsDirect().size)
+        assertTrue(db.negativeStockCostDao().getAllShortageLayersDirect().isEmpty())
+    }
+
+    @Test
     fun test_return_of_covered_older_shortage_is_blocked_while_a_newer_shortage_remains_open() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون برگشت بین لایه‌ها", purchasePrice = 60L, currentStock = 0.0)
