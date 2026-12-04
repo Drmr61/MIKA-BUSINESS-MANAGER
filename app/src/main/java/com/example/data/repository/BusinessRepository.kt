@@ -3,6 +3,7 @@ package com.example.data.repository
 import androidx.room.withTransaction
 import com.example.data.accounting.NegativeStockFifoAllocator
 import com.example.data.accounting.ExactPurchaseCostAllocator
+import com.example.data.accounting.InventoryValuationCalculator
 import com.example.data.accounting.ProportionalAmountCalculator
 import com.example.data.local.*
 import com.example.util.PersianDateHelper
@@ -53,6 +54,146 @@ class BusinessRepository(private val database: AppDatabase) {
         val exactNetAdjustment: BigDecimal,
         val postedNetAdjustment: BigDecimal
     )
+
+    private data class InventoryValuationSnapshot(
+        val state: InventoryValuationCalculator.State,
+        val latestEntry: InventoryValuationEntry?
+    )
+
+    private val inventoryQuantityTolerance = BigDecimal("0.00000001")
+
+    /**
+     * Reads the append-only valuation projection and verifies that it still agrees
+     * with the physical Product balance before any new stock event is posted.
+     * Room 19 migration creates an estimated opening row for every non-zero balance.
+     */
+    private suspend fun getInventoryValuationSnapshot(
+        productId: Long,
+        expectedPhysicalStock: Double
+    ): InventoryValuationSnapshot {
+        require(expectedPhysicalStock.isFinite()) {
+            "موجودی فیزیکی کالا برای تطبیق دفتر ارزش‌گذاری معتبر نیست."
+        }
+        val latest = database.inventoryValuationDao().getLatestForProductDirect(productId)
+        val state = InventoryValuationCalculator.State(
+            quantity = latest?.resultingQuantity?.toBigDecimal() ?: BigDecimal.ZERO,
+            value = latest?.resultingValue?.toBigDecimal() ?: BigDecimal.ZERO
+        )
+        require(state.value.signum() >= 0) {
+            "ارزش دفتری موجودی منفی است؛ ثبت رویداد جدید تا اصلاح دفتر متوقف شد."
+        }
+        val expected = BigDecimal.valueOf(expectedPhysicalStock)
+        require(state.quantity.subtract(expected).abs() <= inventoryQuantityTolerance) {
+            "مانده مقداری دفتر ارزش‌گذاری با موجودی فیزیکی کالا تطبیق ندارد؛ ابتدا مغایرت انبار را بررسی کنید."
+        }
+        return InventoryValuationSnapshot(state, latest)
+    }
+
+    /**
+     * Appends one immutable journal event in the same Room transaction as its
+     * source stock movement. Duplicate idempotency keys are accepted only when the
+     * complete payload is byte-for-byte equivalent.
+     */
+    private suspend fun appendInventoryValuationEntry(
+        idempotencyKey: String,
+        productId: Long,
+        entryType: String,
+        posting: InventoryValuationCalculator.Posting,
+        valuationStatus: String,
+        createdAt: Long,
+        documentDateShamsi: String,
+        movement: StockMovement? = null,
+        sourceInvoiceId: Long? = null,
+        sourceInvoiceItemId: Long? = null,
+        sourceAllocationId: Long? = null,
+        reversesEntryId: Long? = null
+    ): InventoryValuationEntry {
+        require(idempotencyKey.isNotBlank()) { "کلید یکتای دفتر ارزش‌گذاری نمی‌تواند خالی باشد." }
+        require(entryType.isNotBlank()) { "نوع رویداد دفتر ارزش‌گذاری مشخص نشده است." }
+        require(valuationStatus in setOf("VERIFIED", "ESTIMATED", "NEEDS_REVIEW")) {
+            "وضعیت اطمینان رویداد ارزش‌گذاری معتبر نیست."
+        }
+        require((sourceInvoiceId == null) == (sourceInvoiceItemId == null)) {
+            "پیوند فاکتور و ردیف مبدأ دفتر ارزش‌گذاری باید هم‌زمان ثبت شود."
+        }
+        require(sourceAllocationId == null || sourceInvoiceId != null) {
+            "تخصیص FIFO بدون سند مبدأ قابل ثبت نیست."
+        }
+
+        val entry = InventoryValuationEntry(
+            idempotencyKey = idempotencyKey,
+            productId = productId,
+            stockMovementId = movement?.id,
+            sourceInvoiceId = sourceInvoiceId,
+            sourceInvoiceItemId = sourceInvoiceItemId,
+            sourceAllocationId = sourceAllocationId,
+            entryType = entryType,
+            quantityDelta = InventoryValuationCalculator.canonical(posting.quantityDelta),
+            valueDelta = InventoryValuationCalculator.canonical(posting.valueDelta),
+            costOfGoodsSoldDelta = InventoryValuationCalculator.canonical(posting.costOfGoodsSoldDelta),
+            otherExpenseDelta = InventoryValuationCalculator.canonical(posting.otherExpenseDelta),
+            resultingQuantity = InventoryValuationCalculator.canonical(posting.resultingQuantity),
+            resultingValue = InventoryValuationCalculator.canonical(posting.resultingValue),
+            createdAt = createdAt,
+            documentDateShamsi = documentDateShamsi,
+            reversesEntryId = reversesEntryId,
+            valuationStatus = valuationStatus,
+            calculationPolicyVersion = 1
+        )
+
+        val dao = database.inventoryValuationDao()
+        val existing = dao.findByIdempotencyKey(idempotencyKey)
+        if (existing != null) {
+            require(existing.copy(id = 0L) == entry) {
+                "کلید تکراری دفتر ارزش‌گذاری با محتوای متفاوت یافت شد؛ ثبت برای جلوگیری از دوباره‌شماری متوقف شد."
+            }
+            return existing
+        }
+
+        val latest = dao.getLatestForProductDirect(productId)
+        val previousState = InventoryValuationCalculator.State(
+            quantity = latest?.resultingQuantity?.toBigDecimal() ?: BigDecimal.ZERO,
+            value = latest?.resultingValue?.toBigDecimal() ?: BigDecimal.ZERO
+        )
+        require(previousState.value.signum() >= 0) {
+            "ارزش دفتری قبلی کالا منفی است؛ رویداد جدید ثبت نشد."
+        }
+        require(
+            previousState.value.add(posting.valueDelta).compareTo(posting.resultingValue) == 0
+        ) {
+            "تغییر ارزش رویداد با مانده دفتری قبلی تطبیق ندارد."
+        }
+        require(
+            previousState.quantity.add(posting.quantityDelta)
+                .subtract(posting.resultingQuantity).abs() <= inventoryQuantityTolerance
+        ) {
+            "تغییر مقدار رویداد با مانده مقداری دفتر تطبیق ندارد."
+        }
+
+        if (movement != null) {
+            require(
+                previousState.quantity.subtract(BigDecimal.valueOf(movement.previousStock))
+                    .abs() <= inventoryQuantityTolerance &&
+                    posting.quantityDelta.subtract(BigDecimal.valueOf(movement.quantity))
+                        .abs() <= inventoryQuantityTolerance &&
+                    posting.resultingQuantity.subtract(BigDecimal.valueOf(movement.newStock))
+                        .abs() <= inventoryQuantityTolerance
+            ) {
+                "گردش انبار و رویداد دفتر ارزش‌گذاری با یکدیگر همخوانی ندارند."
+            }
+        } else {
+            require(
+                posting.quantityDelta.signum() == 0 &&
+                    posting.resultingQuantity.subtract(previousState.quantity)
+                        .abs() <= inventoryQuantityTolerance
+            ) {
+                "رویداد اصلاحی بدون گردش انبار نمی‌تواند موجودی فیزیکی را تغییر دهد."
+            }
+        }
+
+        val insertedId = dao.insert(entry)
+        return entry.copy(id = insertedId)
+    }
 
     /**
      * Rebuilds the exact outstanding adjustment and its posted integer ledger total
