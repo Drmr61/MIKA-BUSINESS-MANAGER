@@ -1680,7 +1680,12 @@ object BackupHelper {
                         existing.valuationStatus == incoming.optString("valuationStatus") &&
                         existing.createdAt == incoming.optLong("createdAt", existing.createdAt) &&
                         existing.documentDateShamsi == incoming.optString("documentDateShamsi", existing.documentDateShamsi) &&
-                        existing.calculationPolicyVersion == incoming.optInt("calculationPolicyVersion", existing.calculationPolicyVersion)
+                        existing.calculationPolicyVersion == incoming.optInt("calculationPolicyVersion", existing.calculationPolicyVersion) &&
+                        existing.stockMovementId == jsonId(incoming, "stockMovementId") &&
+                        existing.sourceInvoiceId == jsonId(incoming, "sourceInvoiceId") &&
+                        existing.sourceInvoiceItemId == jsonId(incoming, "sourceInvoiceItemId") &&
+                        existing.sourceAllocationId == jsonId(incoming, "sourceAllocationId") &&
+                        existing.reversesEntryId == jsonId(incoming, "reversesEntryId")
                 ) {
                     "بازیابی متوقف شد: کلید دفتر ارزش‌گذاری قبلاً با محتوای متفاوتی ثبت شده است."
                 }
