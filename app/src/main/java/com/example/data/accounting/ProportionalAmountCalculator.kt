@@ -24,15 +24,51 @@ object ProportionalAmountCalculator {
             .longValueExact()
     }
 
+    /**
+     * Allocate only the incremental amount between two cumulative return points.
+     * Using cumulative floors guarantees that split returns sum to the same amount
+     * as a single return when the full source quantity/value is returned.
+     */
+    fun proratedDelta(
+        amount: Long,
+        previousPart: BigDecimal,
+        currentPart: BigDecimal,
+        whole: BigDecimal
+    ): Long {
+        require(previousPart.signum() >= 0) { "Previous part cannot be negative." }
+        require(currentPart >= previousPart) { "Current cumulative part cannot be below previous part." }
+        require(currentPart <= whole) { "Current cumulative part cannot exceed the whole." }
+        return prorateAmount(amount, currentPart, whole) -
+            prorateAmount(amount, previousPart, whole)
+    }
+
     fun multiplyQuantityByUnitPriceDown(quantity: Double, unitPrice: Long): Long {
         require(quantity.isFinite() && quantity > 0.0) {
             "Quantity must be finite and positive."
         }
+        return multiplyQuantityByUnitPriceDown(BigDecimal.valueOf(quantity), unitPrice)
+    }
+
+    fun multiplyQuantityByUnitPriceDown(quantity: BigDecimal, unitPrice: Long): Long {
+        require(quantity.signum() >= 0) { "Quantity cannot be negative." }
         require(unitPrice >= 0L) { "Unit price cannot be negative." }
 
-        return BigDecimal.valueOf(quantity)
+        return quantity
             .multiply(BigDecimal.valueOf(unitPrice))
             .setScale(0, RoundingMode.DOWN)
             .longValueExact()
+    }
+
+    fun multiplyQuantityByUnitPriceDelta(
+        previousQuantity: BigDecimal,
+        currentQuantity: BigDecimal,
+        unitPrice: Long
+    ): Long {
+        require(previousQuantity.signum() >= 0) { "Previous quantity cannot be negative." }
+        require(currentQuantity >= previousQuantity) {
+            "Current cumulative quantity cannot be below previous quantity."
+        }
+        return multiplyQuantityByUnitPriceDown(currentQuantity, unitPrice) -
+            multiplyQuantityByUnitPriceDown(previousQuantity, unitPrice)
     }
 }
