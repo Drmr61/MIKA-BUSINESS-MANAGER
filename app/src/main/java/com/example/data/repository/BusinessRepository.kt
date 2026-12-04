@@ -1731,12 +1731,22 @@ class BusinessRepository(private val database: AppDatabase) {
     ) {
         require(item.id > 0L) { "برای ثبت کسری انبار، شناسه پایدار ردیف فروش لازم است." }
         require(provisionalUnitCost >= 0L) { "بهای موقت کالا برای ثبت کسری موجودی معتبر نیست." }
+        val dao = database.negativeStockCostDao()
+        val existingOpenLayers = dao.getOpenShortageLayers(product.id)
+        val existingOpenQuantity = existingOpenLayers.fold(BigDecimal.ZERO) { total, layer ->
+            total.add(layer.openQuantity.toBigDecimal())
+        }
+        val physicalShortage = if (product.currentStock < 0.0) {
+            BigDecimal.valueOf(-product.currentStock)
+        } else BigDecimal.ZERO
+        require(existingOpenQuantity.subtract(physicalShortage).abs() <= BigDecimal("0.00000001")) {
+            "کسری فیزیکی کالا با لایه‌های باز FIFO تطبیق ندارد؛ فروش جدید تا تعیین تکلیف مغایرت ثبت نمی‌شود."
+        }
         val soldQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
         val availablePositiveStock = NegativeStockFifoAllocator.quantity(product.currentStock.coerceAtLeast(0.0))
         val shortage = soldQuantity.subtract(availablePositiveStock).max(BigDecimal.ZERO).stripTrailingZeros()
         if (shortage.signum() <= 0) return
 
-        val dao = database.negativeStockCostDao()
         require(dao.getShortageLayerForSourceItem(item.id) == null) {
             "برای این ردیف فروش قبلاً لایه کسری ثبت شده است؛ از ثبت دوباره اثر انبار جلوگیری شد."
         }
@@ -1765,7 +1775,12 @@ class BusinessRepository(private val database: AppDatabase) {
         require(actualUnitCost >= 0L) { "بهای واقعی خرید برای تخصیص کسری معتبر نیست." }
         val dao = database.negativeStockCostDao()
         val storedLayers = dao.getOpenShortageLayers(product.id)
-        if (storedLayers.isEmpty()) return
+        if (storedLayers.isEmpty()) {
+            require(product.currentStock >= -1e-8) {
+                "موجودی کالا منفی است اما لایه FIFO متناظر وجود ندارد؛ تخصیص خرید تا بازسازی کسری تاریخی متوقف شد."
+            }
+            return
+        }
 
         val openShortageQuantity = storedLayers.fold(BigDecimal.ZERO) { total, layer ->
             val quantity = layer.openQuantity.toBigDecimal()
@@ -3788,6 +3803,9 @@ class BusinessRepository(private val database: AppDatabase) {
         val openShortageLayers = database.negativeStockCostDao().getOpenShortageLayers(productId)
         require(openShortageLayers.isEmpty()) {
             "این کالا لایه کسری باز در دفتر FIFO دارد؛ اصلاح دستی موجودی تا زمان تطبیق کامل آن مجاز نیست."
+        }
+        require(product.currentStock >= -1e-8) {
+            "موجودی کالا منفی است اما لایه FIFO متناظر ندارد؛ اصلاح دستی تا بازسازی سابقه کسری مجاز نیست."
         }
         val newStock = product.currentStock + quantityDelta
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
