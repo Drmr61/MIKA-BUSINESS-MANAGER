@@ -46,6 +46,65 @@ class ProportionalAmountCalculatorTest {
     }
 
     @Test
+    fun split_returns_allocate_the_full_discount_without_losing_rounding_remainders() {
+        val first = ProportionalAmountCalculator.proratedDelta(
+            amount = 10L,
+            previousPart = BigDecimal.ZERO,
+            currentPart = BigDecimal("0.3"),
+            whole = BigDecimal.ONE
+        )
+        val second = ProportionalAmountCalculator.proratedDelta(
+            amount = 10L,
+            previousPart = BigDecimal("0.3"),
+            currentPart = BigDecimal("0.6"),
+            whole = BigDecimal.ONE
+        )
+        val final = ProportionalAmountCalculator.proratedDelta(
+            amount = 10L,
+            previousPart = BigDecimal("0.6"),
+            currentPart = BigDecimal.ONE,
+            whole = BigDecimal.ONE
+        )
+
+        assertEquals(3L, first)
+        assertEquals(3L, second)
+        assertEquals(4L, final)
+        assertEquals(10L, first + second + final)
+    }
+
+    @Test
+    fun split_fractional_quantities_allocate_the_exact_cumulative_gross_value() {
+        val first = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDelta(
+            BigDecimal.ZERO, BigDecimal("0.3"), 10L
+        )
+        val second = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDelta(
+            BigDecimal("0.3"), BigDecimal("0.6"), 10L
+        )
+        val final = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDelta(
+            BigDecimal("0.6"), BigDecimal.ONE, 10L
+        )
+
+        assertEquals(3L, first)
+        assertEquals(3L, second)
+        assertEquals(4L, final)
+        assertEquals(10L, first + second + final)
+    }
+
+    @Test
+    fun rejects_non_monotonic_cumulative_return_parts() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ProportionalAmountCalculator.proratedDelta(
+                10L, BigDecimal("0.6"), BigDecimal("0.3"), BigDecimal.ONE
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            ProportionalAmountCalculator.multiplyQuantityByUnitPriceDelta(
+                BigDecimal("0.6"), BigDecimal("0.3"), 10L
+            )
+        }
+    }
+
+    @Test
     fun handles_large_long_amounts_without_intermediate_overflow() {
         assertEquals(
             Long.MAX_VALUE,
