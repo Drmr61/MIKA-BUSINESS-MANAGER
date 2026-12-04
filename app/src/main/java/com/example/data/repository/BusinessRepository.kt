@@ -440,21 +440,42 @@ class BusinessRepository(private val database: AppDatabase) {
             val id = productDao.insertProduct(normalizedProduct)
             if (initialStock != 0.0) {
                 val movementType = if (initialStock > 0.0) "ورود_دستی" else "خروج_دستی"
-                stockDao.insertMovement(
-                    StockMovement(
-                        productId = id,
-                        productName = normalizedProduct.name,
-                        type = movementType,
-                        quantity = initialStock,
-                        previousStock = 0.0,
-                        newStock = initialStock,
-                        unitPrice = normalizedProduct.purchasePrice,
-                        previousPurchaseUnitCost = normalizedProduct.purchasePrice,
-                        newPurchaseUnitCost = normalizedProduct.purchasePrice,
-                        reason = "ثبت موجودی اولیه هنگام تعریف کالا",
-                        timestamp = System.currentTimeMillis(),
-                        dateShamsi = PersianDateHelper.getTodayPersianString()
-                    )
+                val movementTimestamp = System.currentTimeMillis()
+                val movementDate = PersianDateHelper.getTodayPersianString()
+                val openingMovement = StockMovement(
+                    productId = id,
+                    productName = normalizedProduct.name,
+                    type = movementType,
+                    quantity = initialStock,
+                    previousStock = 0.0,
+                    newStock = initialStock,
+                    unitPrice = normalizedProduct.purchasePrice,
+                    previousPurchaseUnitCost = normalizedProduct.purchasePrice,
+                    newPurchaseUnitCost = normalizedProduct.purchasePrice,
+                    reason = "ثبت موجودی اولیه هنگام تعریف کالا",
+                    timestamp = movementTimestamp,
+                    dateShamsi = movementDate
+                )
+                val movementId = stockDao.insertMovement(openingMovement)
+                val initialValue = BigDecimal.valueOf(initialStock)
+                    .multiply(BigDecimal.valueOf(normalizedProduct.purchasePrice))
+                val posting = InventoryValuationCalculator.Posting(
+                    quantityDelta = BigDecimal.valueOf(initialStock),
+                    valueDelta = initialValue,
+                    costOfGoodsSoldDelta = BigDecimal.ZERO,
+                    otherExpenseDelta = BigDecimal.ZERO,
+                    resultingQuantity = BigDecimal.valueOf(initialStock),
+                    resultingValue = initialValue
+                )
+                appendInventoryValuationEntry(
+                    idempotencyKey = "stock-movement:$movementId",
+                    productId = id,
+                    entryType = "OPENING",
+                    posting = posting,
+                    valuationStatus = "ESTIMATED",
+                    createdAt = movementTimestamp,
+                    documentDateShamsi = movementDate,
+                    movement = openingMovement.copy(id = movementId)
                 )
             }
             id
@@ -501,21 +522,50 @@ class BusinessRepository(private val database: AppDatabase) {
                 (current.currentStock != 0.0 || productMovements.isNotEmpty())
             ) {
                 val correctionTimestamp = System.currentTimeMillis()
-                stockDao.insertMovement(
-                    StockMovement(
-                        productId = current.id,
-                        productName = product.name,
-                        type = "اصلاح_بهای_افتتاحیه",
-                        quantity = 0.0,
-                        previousStock = current.currentStock,
-                        newStock = current.currentStock,
-                        unitPrice = effectivePurchasePrice,
-                        previousPurchaseUnitCost = current.purchasePrice,
-                        newPurchaseUnitCost = effectivePurchasePrice,
-                        reason = "اصلاح بهای مبنای موجودی افتتاحیه هنگام ویرایش کالا",
-                        timestamp = correctionTimestamp,
-                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                val correctionDate = PersianDateHelper.getTodayPersianString()
+                val correctionMovement = StockMovement(
+                    productId = current.id,
+                    productName = product.name,
+                    type = "اصلاح_بهای_افتتاحیه",
+                    quantity = 0.0,
+                    previousStock = current.currentStock,
+                    newStock = current.currentStock,
+                    unitPrice = effectivePurchasePrice,
+                    previousPurchaseUnitCost = current.purchasePrice,
+                    newPurchaseUnitCost = effectivePurchasePrice,
+                    reason = "اصلاح بهای مبنای موجودی افتتاحیه هنگام ویرایش کالا",
+                    timestamp = correctionTimestamp,
+                    dateShamsi = correctionDate
+                )
+                val movementId = stockDao.insertMovement(correctionMovement)
+                val snapshot = getInventoryValuationSnapshot(current.id, current.currentStock)
+                val valueDelta = if (current.currentStock > 0.0) {
+                    BigDecimal.valueOf(current.currentStock).multiply(
+                        BigDecimal.valueOf(effectivePurchasePrice - current.purchasePrice)
                     )
+                } else BigDecimal.ZERO
+                val resultingValue = snapshot.state.value.add(valueDelta)
+                require(resultingValue.signum() >= 0) {
+                    "اصلاح بهای افتتاحیه ارزش دفتری موجودی را منفی می‌کند؛ عملیات متوقف شد."
+                }
+                val posting = InventoryValuationCalculator.Posting(
+                    quantityDelta = BigDecimal.ZERO,
+                    valueDelta = valueDelta,
+                    costOfGoodsSoldDelta = BigDecimal.ZERO,
+                    otherExpenseDelta = BigDecimal.ZERO,
+                    resultingQuantity = snapshot.state.quantity,
+                    resultingValue = resultingValue
+                )
+                appendInventoryValuationEntry(
+                    idempotencyKey = "stock-movement:$movementId",
+                    productId = current.id,
+                    entryType = "OPENING_COST_ADJUSTMENT",
+                    posting = posting,
+                    valuationStatus = if (current.currentStock < 0.0) "NEEDS_REVIEW"
+                        else snapshot.latestEntry?.valuationStatus ?: "ESTIMATED",
+                    createdAt = correctionTimestamp,
+                    documentDateShamsi = correctionDate,
+                    movement = correctionMovement.copy(id = movementId)
                 )
             }
             current.id
