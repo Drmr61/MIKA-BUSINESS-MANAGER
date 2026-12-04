@@ -3998,6 +3998,14 @@ class BusinessRepository(private val database: AppDatabase) {
         require(product.currentStock >= -1e-8) {
             "موجودی کالا منفی است اما لایه FIFO متناظر ندارد؛ اصلاح دستی تا بازسازی سابقه کسری مجاز نیست."
         }
+        val valuationSnapshot = getInventoryValuationSnapshot(productId, product.currentStock)
+        val averageCostExact = if (valuationSnapshot.state.quantity.signum() > 0) {
+            valuationSnapshot.state.value.divide(
+                valuationSnapshot.state.quantity,
+                InventoryValuationCalculator.VALUE_SCALE,
+                RoundingMode.HALF_EVEN
+            )
+        } else BigDecimal.valueOf(product.purchasePrice)
         val newStock = product.currentStock + quantityDelta
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
         require(quantityDelta > 0.0 || newStock >= -1e-8) {
@@ -4022,7 +4030,7 @@ class BusinessRepository(private val database: AppDatabase) {
             }
             try {
                 BigDecimal.valueOf(appliedQuantityDelta).negate()
-                    .multiply(BigDecimal.valueOf(product.purchasePrice))
+                    .multiply(averageCostExact)
                     .setScale(0, RoundingMode.DOWN)
                     .longValueExact()
             } catch (_: ArithmeticException) {
@@ -4034,21 +4042,53 @@ class BusinessRepository(private val database: AppDatabase) {
         val operationDateShamsi = PersianDateHelper.getTodayPersianString()
         productDao.updateStock(productId, normalizedNewStock)
 
-        val stockMovementId = stockDao.insertMovement(
-            StockMovement(
-                productId = productId,
-                productName = product.name,
-                type = type,
-                quantity = appliedQuantityDelta,
-                previousStock = product.currentStock,
-                newStock = normalizedNewStock,
-                unitPrice = product.purchasePrice,
-                previousPurchaseUnitCost = product.purchasePrice,
-                newPurchaseUnitCost = product.purchasePrice,
-                reason = reason,
-                timestamp = operationTimestamp,
-                dateShamsi = operationDateShamsi
-            )
+        val stockMovement = StockMovement(
+            productId = productId,
+            productName = product.name,
+            type = type,
+            quantity = appliedQuantityDelta,
+            previousStock = product.currentStock,
+            newStock = normalizedNewStock,
+            unitPrice = product.purchasePrice,
+            previousPurchaseUnitCost = product.purchasePrice,
+            newPurchaseUnitCost = product.purchasePrice,
+            reason = reason,
+            timestamp = operationTimestamp,
+            dateShamsi = operationDateShamsi
+        )
+        val stockMovementId = stockDao.insertMovement(stockMovement)
+        val calculationState = if (
+            valuationSnapshot.state.quantity.signum() < 0 &&
+            valuationSnapshot.state.quantity.abs() <= inventoryQuantityTolerance
+        ) {
+            valuationSnapshot.state.copy(quantity = BigDecimal.ZERO)
+        } else valuationSnapshot.state
+        val valuationPosting = InventoryValuationCalculator.manualAdjustment(
+            state = calculationState,
+            quantityDelta = BigDecimal.valueOf(appliedQuantityDelta),
+            unitCost = if (appliedQuantityDelta > 0.0) {
+                BigDecimal.valueOf(product.purchasePrice)
+            } else averageCostExact,
+            isWriteOff = type == "ضایعات"
+        ).copy(resultingQuantity = BigDecimal.valueOf(normalizedNewStock))
+        val valuationStatus = when (type) {
+            "ورود_دستی" -> "ESTIMATED"
+            "خروج_دستی" -> "NEEDS_REVIEW"
+            else -> valuationSnapshot.latestEntry?.valuationStatus ?: "ESTIMATED"
+        }
+        appendInventoryValuationEntry(
+            idempotencyKey = "stock-movement:$stockMovementId",
+            productId = productId,
+            entryType = when (type) {
+                "ورود_دستی" -> "MANUAL_IN"
+                "خروج_دستی" -> "MANUAL_OUT"
+                else -> "WRITE_OFF"
+            },
+            posting = valuationPosting,
+            valuationStatus = valuationStatus,
+            createdAt = operationTimestamp,
+            documentDateShamsi = operationDateShamsi,
+            movement = stockMovement.copy(id = stockMovementId)
         )
 
         if (type == "ضایعات" && writeOffExpenseAmount != null && writeOffExpenseAmount > 0L) {
