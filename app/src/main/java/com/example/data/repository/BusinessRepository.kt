@@ -1481,8 +1481,8 @@ class BusinessRepository(private val database: AppDatabase) {
 
     /**
      * Exact purchase-cost allocation is persisted beside the legacy rounded unit
-     * cost. The stable line key is the persisted item ID when available; new rows
-     * use a deterministic high-range key based on their invoice order.
+     * cost. The current invoice line position is the deterministic tie-break key;
+     * this remains stable between save and edit as long as the line order is unchanged.
      */
     private fun calculateExactPurchaseCostAllocations(
         invoice: Invoice,
@@ -1490,9 +1490,8 @@ class BusinessRepository(private val database: AppDatabase) {
     ): List<ExactPurchaseCostAllocator.AllocatedLine> {
         if (items.isEmpty()) return emptyList()
         val lines = items.mapIndexed { index, item ->
-            val stableLineId = item.id.takeIf { it > 0L } ?: (Long.MAX_VALUE - index.toLong())
             ExactPurchaseCostAllocator.PurchaseLine(
-                lineId = stableLineId,
+                lineId = index.toLong(),
                 grossLineValue = item.totalPrice,
                 quantity = BigDecimal.valueOf(item.quantity)
             )
