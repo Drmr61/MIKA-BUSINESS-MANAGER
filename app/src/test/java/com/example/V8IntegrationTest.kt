@@ -13386,5 +13386,77 @@ class V8IntegrationTest {
             it.idempotencyKey == "VALUATION-KEY-CONFLICT-01"
         })
     }
+    @Test
+    fun test_backup_restore_accepts_multiple_partial_reversals_of_one_valuation_event() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت جزئی", code = "VAL-PARTIAL-REV-01", purchasePrice = 100L)
+        )
+        val originalId = db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "PARTIAL-REV-ORIGINAL",
+                productId = productId,
+                entryType = "SALE_ISSUE",
+                quantityDelta = "-1",
+                valueDelta = "-100",
+                costOfGoodsSoldDelta = "100",
+                otherExpenseDelta = "0",
+                resultingQuantity = "0",
+                resultingValue = "0",
+                createdAt = 1_800_001_000_000L,
+                valuationStatus = "VERIFIED"
+            )
+        )
+        db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "PARTIAL-REV-FIRST",
+                productId = productId,
+                entryType = "SALES_RETURN",
+                quantityDelta = "0.4",
+                valueDelta = "40",
+                costOfGoodsSoldDelta = "-40",
+                otherExpenseDelta = "0",
+                resultingQuantity = "0.4",
+                resultingValue = "40",
+                createdAt = 1_800_001_001_000L,
+                reversesEntryId = originalId,
+                valuationStatus = "VERIFIED"
+            )
+        )
+        db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "PARTIAL-REV-SECOND",
+                productId = productId,
+                entryType = "SALES_RETURN",
+                quantityDelta = "0.6",
+                valueDelta = "60",
+                costOfGoodsSoldDelta = "-60",
+                otherExpenseDelta = "0",
+                resultingQuantity = "1",
+                resultingValue = "100",
+                createdAt = 1_800_001_002_000L,
+                reversesEntryId = originalId,
+                valuationStatus = "VERIFIED"
+            )
+        )
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            assertTrue(
+                "Backup restore must preserve multiple partial reversals linked to one original event",
+                BackupHelper.restoreBackupFromJson(backupJson, BusinessRepository(restoredDb))
+            )
+            val restoredEntries = restoredDb.inventoryValuationDao().getAllDirect()
+            assertEquals(3, restoredEntries.size)
+            assertEquals(
+                2,
+                restoredEntries.count { it.reversesEntryId == restoredEntries.single { e -> e.idempotencyKey == "PARTIAL-REV-ORIGINAL" }.id }
+            )
+        } finally {
+            restoredDb.close()
+        }
+    }
 
 }
