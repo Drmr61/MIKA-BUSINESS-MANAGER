@@ -1113,6 +1113,7 @@ class BusinessRepository(private val database: AppDatabase) {
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
         var originalInvoiceWasFinalized = false
         var preserveInventoryEffectsOnEdit = false
+        var preserveExistingInvoiceItemRows = false
         var allowReceiptOnlySaleEdit = false
         val invoiceId = if (invoice.id == 0L) {
             require(items.none { it.id > 0L }) {
@@ -1178,6 +1179,17 @@ class BusinessRepository(private val database: AppDatabase) {
                     originalItemsById = originalItemsById,
                     replacementItems = items
                 )
+                val existingValuationHistory =
+                    database.inventoryValuationDao().getForSourceInvoiceDirect(existingInvoice.id)
+                if (existingValuationHistory.isNotEmpty()) {
+                    require(preserveInventoryEffectsOnEdit) {
+                        "این فاکتور دارای دفتر ارزش‌گذاری immutable است؛ تغییر کالا، مقدار، بهای تمام‌شده یا تاریخ انبارداری آن مجاز نیست. برای اصلاح، سند برگشت یا اصلاحی جداگانه ثبت کنید."
+                    }
+                    require(items.sortedBy { it.id } == existingItemRows.sortedBy { it.id }) {
+                        "ردیف‌های فاکتور دارای سابقه ارزش‌گذاری قابل جایگزینی نیستند؛ برای حفظ تاریخچه، سند اصلاحی جداگانه ثبت کنید."
+                    }
+                    preserveExistingInvoiceItemRows = true
+                }
                 if (!preserveInventoryEffectsOnEdit) {
                     ensureNoLaterInventoryMovementsForInvoice(
                         invoice = existingInvoice,
@@ -1311,7 +1323,9 @@ class BusinessRepository(private val database: AppDatabase) {
         // Room-generated item IDs are required by the inventory cost ledger.
         // Capture them immediately so every shortage/allocation record can point to
         // the exact persisted invoice line rather than a transient UI identity.
-        val persistedItems = if (mappedItems.isNotEmpty()) {
+        val persistedItems = if (preserveExistingInvoiceItemRows) {
+            originalItemsById.values.sortedBy { it.id }
+        } else if (mappedItems.isNotEmpty()) {
             val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(mappedItems)
             require(insertedItemIds.size == mappedItems.size && insertedItemIds.all { it > 0L }) {
                 "شناسه ردیف‌های ثبت‌شده فاکتور معتبر نیست."
@@ -2748,7 +2762,11 @@ class BusinessRepository(private val database: AppDatabase) {
         // Cancellation is different: keep invoice items and payment rows as an immutable
         // historical record for customer statements and invoice review.
         if (!isCancel) {
-            invoiceDao.deleteItemsForInvoice(invoice.id)
+            val hasValuationHistory =
+                database.inventoryValuationDao().getForSourceInvoiceDirect(invoice.id).isNotEmpty()
+            if (!preserveInventoryEffects || !hasValuationHistory) {
+                invoiceDao.deleteItemsForInvoice(invoice.id)
+            }
             invoiceDao.deletePaymentsForInvoice(invoice.id)
         }
 
