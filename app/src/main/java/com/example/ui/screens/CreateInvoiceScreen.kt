@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.*
+import com.example.data.accounting.ProportionalAmountCalculator
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
@@ -55,6 +56,33 @@ internal fun calculateInvoiceLineTotal(
         val grossTotal = gross.setScale(0, RoundingMode.DOWN).longValueExact()
         if (discount > grossTotal) null else Math.subtractExact(grossTotal, discount)
     } catch (_: ArithmeticException) {
+        null
+    }
+}
+
+/** Exact incremental line amount for a partial return, including prior returns. */
+internal fun calculateReturnInvoiceLineAmounts(
+    sourceLine: InvoiceItem,
+    previousReturnedQuantity: BigDecimal,
+    returnedQuantity: Double
+): Pair<Long, Long>? {
+    if (!returnedQuantity.isFinite() || returnedQuantity <= 0.0 || sourceLine.quantity <= 0.0) return null
+    return try {
+        val sourceQuantity = BigDecimal.valueOf(sourceLine.quantity)
+        val currentQuantity = BigDecimal.valueOf(returnedQuantity)
+        val cumulativeQuantity = previousReturnedQuantity.add(currentQuantity)
+        if (previousReturnedQuantity.signum() < 0 || cumulativeQuantity > sourceQuantity) return null
+
+        val discount = ProportionalAmountCalculator.proratedDelta(
+            sourceLine.discount, previousReturnedQuantity, cumulativeQuantity, sourceQuantity
+        )
+        val total = ProportionalAmountCalculator.multiplyQuantityByUnitPriceDelta(
+            previousReturnedQuantity, cumulativeQuantity, sourceLine.unitPrice
+        ) - discount
+        if (total < 0L) null else discount to total
+    } catch (_: ArithmeticException) {
+        null
+    } catch (_: IllegalArgumentException) {
         null
     }
 }
@@ -146,18 +174,39 @@ fun CreateInvoiceScreen(
         invoices.filter { it.type == returnType && it.sourceInvoiceId == selectedSourceInvoice?.id && it.id != editKey && it.status == "قطعی" }
             .map { it.id }.toSet()
     }
-    val returnedQuantityBySourceItem = remember(allInvoiceItems, priorReturnIds) {
+    val priorReturnRowsBySourceItem = remember(allInvoiceItems, priorReturnIds) {
         allInvoiceItems.filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
             .groupBy { it.sourceInvoiceItemId!! }
-            .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+    }
+    val returnedQuantityBySourceItem = remember(priorReturnRowsBySourceItem) {
+        priorReturnRowsBySourceItem.mapValues { (_, rows) ->
+            rows.fold(BigDecimal.ZERO) { total, row -> total.add(BigDecimal.valueOf(row.quantity)) }
+        }
+    }
+    val priorReturnInvoices = remember(invoices, allInvoiceItems, priorReturnIds) {
+        invoices.filter { priorInvoice ->
+            priorInvoice.id in priorReturnIds && allInvoiceItems.any { row ->
+                row.invoiceId == priorInvoice.id && row.sourceInvoiceItemId != null
+            }
+        }
+    }
+    val priorReturnSubtotal = remember(priorReturnInvoices) {
+        priorReturnInvoices.fold(0L) { total, prior -> Math.addExact(total, prior.subtotal) }
+    }
+    val priorReturnDiscount = remember(priorReturnInvoices) {
+        priorReturnInvoices.fold(0L) { total, prior -> Math.addExact(total, prior.discountAmount) }
+    }
+    val priorReturnTax = remember(priorReturnInvoices) {
+        priorReturnInvoices.fold(0L) { total, prior -> Math.addExact(total, prior.taxAmount) }
     }
     val sourceItems = remember(allInvoiceItems, selectedSourceInvoice) {
         allInvoiceItems.filter { it.invoiceId == selectedSourceInvoice?.id }
     }
     val availableSourceItems = remember(sourceItems, returnedQuantityBySourceItem, invoiceItems.toList()) {
         sourceItems.filter { sourceItem ->
-            val remaining = sourceItem.quantity - (returnedQuantityBySourceItem[sourceItem.id] ?: 0.0)
-            remaining > 1e-9 && invoiceItems.none { it.sourceInvoiceItemId == sourceItem.id }
+            val remaining = BigDecimal.valueOf(sourceItem.quantity)
+                .subtract(returnedQuantityBySourceItem[sourceItem.id] ?: BigDecimal.ZERO)
+            remaining.signum() > 0 && invoiceItems.none { it.sourceInvoiceItemId == sourceItem.id }
         }
     }
     var showAddProductDialog by remember { mutableStateOf(false) }
@@ -232,26 +281,67 @@ fun CreateInvoiceScreen(
     val subtotal = remember(invoiceItems.toList()) {
         invoiceItems.sumOf { it.totalPrice }
     }
-    val discount = if (
-        isReturnInvoice &&
-        selectedSourceInvoice != null &&
-        selectedSourceInvoice!!.subtotal > 0L
+    val sourceNetBeforeTax = selectedSourceInvoice?.let {
+        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+    } ?: 0L
+    val cumulativeReturnSubtotal = runCatching { Math.addExact(priorReturnSubtotal, subtotal) }.getOrNull()
+    val expectedPriorReturnDiscount = if (
+        selectedSourceInvoice != null && selectedSourceInvoice!!.subtotal > 0L &&
+        priorReturnSubtotal <= selectedSourceInvoice!!.subtotal
     ) {
-        (subtotal.toDouble() * selectedSourceInvoice!!.discountAmount / selectedSourceInvoice!!.subtotal).toLong()
+        ProportionalAmountCalculator.prorateAmount(
+            selectedSourceInvoice!!.discountAmount,
+            BigDecimal.valueOf(priorReturnSubtotal),
+            BigDecimal.valueOf(selectedSourceInvoice!!.subtotal)
+        )
+    } else 0L
+    val priorReturnNetBeforeTax = priorReturnSubtotal - priorReturnDiscount
+    val expectedPriorReturnTax = if (
+        selectedSourceInvoice != null && sourceNetBeforeTax > 0L &&
+        priorReturnNetBeforeTax in 0L..sourceNetBeforeTax
+    ) {
+        ProportionalAmountCalculator.prorateAmount(
+            selectedSourceInvoice!!.taxAmount,
+            BigDecimal.valueOf(priorReturnNetBeforeTax),
+            BigDecimal.valueOf(sourceNetBeforeTax)
+        )
+    } else 0L
+    val returnHistoryAligned = !isReturnInvoice || selectedSourceInvoice == null ||
+        (priorReturnSubtotal <= selectedSourceInvoice!!.subtotal &&
+            priorReturnDiscount == expectedPriorReturnDiscount &&
+            priorReturnTax == expectedPriorReturnTax)
+    val discount = if (isReturnInvoice && selectedSourceInvoice != null) {
+        if (returnHistoryAligned && cumulativeReturnSubtotal != null &&
+            cumulativeReturnSubtotal <= selectedSourceInvoice!!.subtotal
+        ) {
+            val cumulativeDiscount = if (selectedSourceInvoice!!.subtotal > 0L) {
+                ProportionalAmountCalculator.prorateAmount(
+                    selectedSourceInvoice!!.discountAmount,
+                    BigDecimal.valueOf(cumulativeReturnSubtotal),
+                    BigDecimal.valueOf(selectedSourceInvoice!!.subtotal)
+                )
+            } else 0L
+            cumulativeDiscount - priorReturnDiscount
+        } else 0L
     } else {
         CurrencyFormatter.parseLongInput(discountInput) ?: 0L
     }
     val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
     val taxRate = (CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0) / 100.0
-    val sourceNetBeforeTax = selectedSourceInvoice?.let {
-        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
-    } ?: 0L
-    val taxAmount = if (
-        isReturnInvoice &&
-        selectedSourceInvoice != null &&
-        sourceNetBeforeTax > 0L
-    ) {
-        (afterDiscount.toDouble() * selectedSourceInvoice!!.taxAmount / sourceNetBeforeTax).toLong()
+    val cumulativeReturnNetBeforeTax = runCatching {
+        Math.addExact(priorReturnNetBeforeTax, afterDiscount)
+    }.getOrNull()
+    val taxAmount = if (isReturnInvoice && selectedSourceInvoice != null) {
+        if (returnHistoryAligned && cumulativeReturnNetBeforeTax != null &&
+            sourceNetBeforeTax > 0L && cumulativeReturnNetBeforeTax <= sourceNetBeforeTax
+        ) {
+            val cumulativeTax = ProportionalAmountCalculator.prorateAmount(
+                selectedSourceInvoice!!.taxAmount,
+                BigDecimal.valueOf(cumulativeReturnNetBeforeTax),
+                BigDecimal.valueOf(sourceNetBeforeTax)
+            )
+            cumulativeTax - priorReturnTax
+        } else 0L
     } else if (isTaxEnabled) {
         (afterDiscount * taxRate).toLong()
     } else 0L
@@ -806,6 +896,14 @@ fun CreateInvoiceScreen(
 
                         Divider(modifier = Modifier.padding(vertical = 12.dp))
 
+                        if (isReturnInvoice && !returnHistoryAligned) {
+                            Text(
+                                "سوابق برگشت‌های قبلی با تخصیص تجمعی تخفیف و مالیات سازگار نیست؛ برای جلوگیری از اختلاف حساب، ابتدا باید سوابق تطبیق داده شوند.",
+                                color = RoseExpense,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+
                         // Summary lines
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1345,16 +1443,17 @@ fun CreateInvoiceScreen(
                                         .clickable {
                                             selectedProduct = p
                                             val sourceLine = if (isReturnInvoice) {
-                                                availableSourceItems.filter { it.productId == p.id }.maxByOrNull { it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0) }
+                                                availableSourceItems.filter { it.productId == p.id }.maxByOrNull { it.quantity - ((returnedQuantityBySourceItem[it.id] ?: BigDecimal.ZERO).toDouble()) }
                                             } else null
                                             selectedSourceLine = sourceLine
                                             if (sourceLine != null) {
-                                                val remaining = sourceLine.quantity - (returnedQuantityBySourceItem[sourceLine.id] ?: 0.0)
+                                                val remaining = sourceLine.quantity - ((returnedQuantityBySourceItem[sourceLine.id] ?: BigDecimal.ZERO).toDouble())
                                                 val initialReturnQty = minOf(1.0, remaining).coerceAtLeast(0.0)
                                                 quantityInput = CurrencyFormatter.formatQuantityInput(initialReturnQty.toString())
-                                                val proratedDiscount = if (sourceLine.quantity > 0.0) {
-                                                    (sourceLine.discount * initialReturnQty / sourceLine.quantity).toLong().coerceAtLeast(0L)
-                                                } else 0L
+                                                val previousReturnedQuantity = returnedQuantityBySourceItem[sourceLine.id] ?: BigDecimal.ZERO
+                                                val proratedDiscount = calculateReturnInvoiceLineAmounts(
+                                                    sourceLine, previousReturnedQuantity, initialReturnQty
+                                                )?.first ?: 0L
                                                 discountItemInput = CurrencyFormatter.formatInput(proratedDiscount.toString())
                                             }
                                             unitPriceInput = CurrencyFormatter.formatInput(
@@ -1414,9 +1513,10 @@ fun CreateInvoiceScreen(
                                     quantityInput = CurrencyFormatter.formatQuantityInput(it)
                                     if (isReturnInvoice && selectedSourceLine != null) {
                                         val enteredQty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
-                                        val proportionalDiscount = if (selectedSourceLine!!.quantity > 0.0 && enteredQty.isFinite()) {
-                                            (selectedSourceLine!!.discount * enteredQty / selectedSourceLine!!.quantity).toLong().coerceAtLeast(0L)
-                                        } else 0L
+                                        val previousReturnedQuantity = returnedQuantityBySourceItem[selectedSourceLine!!.id] ?: BigDecimal.ZERO
+                                        val proportionalDiscount = calculateReturnInvoiceLineAmounts(
+                                            selectedSourceLine!!, previousReturnedQuantity, enteredQty
+                                        )?.first ?: 0L
                                         discountItemInput = CurrencyFormatter.formatInput(proportionalDiscount.toString())
                                     }
                                 },
@@ -1451,13 +1551,21 @@ fun CreateInvoiceScreen(
                         val qty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                         val isQuantityValid = qty.isFinite() && qty > 0.0
                         val sourceRemaining = selectedSourceLine?.let {
-                            it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
+                            it.quantity - ((returnedQuantityBySourceItem[it.id] ?: BigDecimal.ZERO).toDouble())
                         } ?: 0.0
                         val withinReturnableQuantity = !isReturnInvoice ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: -1L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: -1L
-                        val rowTotal = calculateInvoiceLineTotal(qty, prc, disc)
+                        val returnLineAmounts = if (isReturnInvoice && selectedSourceLine != null) {
+                            calculateReturnInvoiceLineAmounts(
+                                selectedSourceLine!!,
+                                returnedQuantityBySourceItem[selectedSourceLine!!.id] ?: BigDecimal.ZERO,
+                                qty
+                            )
+                        } else null
+                        val rowTotal = if (isReturnInvoice) returnLineAmounts?.second
+                            else calculateInvoiceLineTotal(qty, prc, disc)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
@@ -1529,11 +1637,19 @@ fun CreateInvoiceScreen(
                     val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
                     // Insufficient stock is a warning only; only invalid quantities block adding the item.
                     val sourceRemaining = selectedSourceLine?.let {
-                        it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
+                        it.quantity - ((returnedQuantityBySourceItem[it.id] ?: BigDecimal.ZERO).toDouble())
                     } ?: 0.0
                     val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: -1L
                     val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: -1L
-                    val calculatedRowTotal = calculateInvoiceLineTotal(qty, prc, disc)
+                    val returnLineAmounts = if (isReturnInvoice && selectedSourceLine != null) {
+                        calculateReturnInvoiceLineAmounts(
+                            selectedSourceLine!!,
+                            returnedQuantityBySourceItem[selectedSourceLine!!.id] ?: BigDecimal.ZERO,
+                            qty
+                        )
+                    } else null
+                    val calculatedRowTotal = if (isReturnInvoice) returnLineAmounts?.second
+                        else calculateInvoiceLineTotal(qty, prc, disc)
                     val isQuantityValid = qty.isFinite() && qty > 0.0
                     val canAdd = isQuantityValid &&
                         calculatedRowTotal != null &&
@@ -1546,7 +1662,16 @@ fun CreateInvoiceScreen(
                             val prod = selectedProduct!!
                             val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: return@Button
                             val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: return@Button
-                            val rowTotal = calculateInvoiceLineTotal(qty, prc, disc) ?: return@Button
+                            val rowTotal = if (isReturnInvoice) {
+                                calculateReturnInvoiceLineAmounts(
+                                    selectedSourceLine ?: return@Button,
+                                    returnedQuantityBySourceItem[selectedSourceLine!!.id] ?: BigDecimal.ZERO,
+                                    qty
+                                )?.let { amounts ->
+                                    if (disc != amounts.first) return@Button
+                                    amounts.second
+                                } ?: return@Button
+                            } else calculateInvoiceLineTotal(qty, prc, disc) ?: return@Button
 
                             invoiceItems.add(
                                 InvoiceItem(
