@@ -1865,10 +1865,22 @@ class BusinessRepository(private val database: AppDatabase) {
         val remainingShortage = original.subtract(alreadyReturned).max(BigDecimal.ZERO)
         val returnQuantity = NegativeStockFifoAllocator.quantity(item.quantity)
         val shortageReturnQuantity = returnQuantity.min(remainingShortage).stripTrailingZeros()
+        val openQuantity = layer.openQuantity.toBigDecimal()
+        require(openQuantity.signum() >= 0 && openQuantity <= remainingShortage) {
+            "مانده لایه کسری از مقدار باقیمانده فروش بیشتر است؛ برگشت برای جلوگیری از مغایرت متوقف شد."
+        }
+        val consumedOpen = shortageReturnQuantity.min(openQuantity).stripTrailingZeros()
+        val otherOpenLayers = dao.getOpenShortageLayers(item.productId)
+            .filter { it.id != layer.id }
+        // A return may first close its own still-open shortage. Any additional
+        // returned quantity would physically reduce another sale's open shortage
+        // without replaying/reallocating that layer. Until cross-layer FIFO replay
+        // exists, fail closed rather than leave physical stock and open layers apart.
+        require(otherOpenLayers.isEmpty() || returnQuantity <= consumedOpen) {
+            "برای این کالا کسری فروش دیگری باز است؛ برگشت این ردیف بیش از کسری بازِ خودش است و به بازتخصیص کامل FIFO نیاز دارد."
+        }
         if (shortageReturnQuantity.signum() <= 0) return
 
-        val openQuantity = layer.openQuantity.toBigDecimal()
-        val consumedOpen = shortageReturnQuantity.min(openQuantity).stripTrailingZeros()
         var quantityToReverse = shortageReturnQuantity.subtract(consumedOpen).stripTrailingZeros()
 
         if (quantityToReverse.signum() > 0) {
