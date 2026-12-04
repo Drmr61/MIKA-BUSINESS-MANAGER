@@ -1802,6 +1802,27 @@ object BackupHelper {
                 val existingProductIds = existingProductsById.keys
                 val existingInvoiceIdsForMerge = existingInvoices.mapTo(HashSet()) { it.id }
                 val existingInvoiceNumbersForMerge = existingInvoices.mapTo(HashSet()) { it.invoiceNumber }
+                val existingInvoicesByNumberForMerge = existingInvoices.associateBy { it.invoiceNumber }
+                val incomingInvoiceNumbersById = mutableMapOf<Long, String>()
+                root.optJSONArray("invoices")?.let { incomingInvoices ->
+                    for (index in 0 until incomingInvoices.length()) {
+                        val incoming = incomingInvoices.optJSONObject(index) ?: continue
+                        val id = incoming.optLong("id", 0L)
+                        val number = incoming.optString("invoiceNumber")
+                        if (id > 0L && number.isNotBlank()) incomingInvoiceNumbersById[id] = number
+                    }
+                }
+                fun invoiceMapsToExistingDifferentId(invoiceId: Long): Boolean {
+                    val number = incomingInvoiceNumbersById[invoiceId] ?: return false
+                    val existing = existingInvoicesByNumberForMerge[number] ?: return false
+                    return existing.id != invoiceId
+                }
+                fun itemMapsToExistingInvoiceDifferentId(itemId: Long, invoiceId: Long): Boolean {
+                    if (itemId <= 0L) return false
+                    val number = incomingInvoiceNumbersById[invoiceId] ?: return false
+                    val existing = existingInvoicesByNumberForMerge[number] ?: return false
+                    return existing.id != invoiceId
+                }
                 val existingTransactionIds = existingTransactions.mapTo(HashSet()) { it.id }
                 val existingMovementIds = existingMovements.mapTo(HashSet()) { it.id }
                 val existingInvoiceItemIdsForMerge =
@@ -1865,7 +1886,9 @@ object BackupHelper {
                         val itemId = layer.optLong("sourceInvoiceItemId", 0L)
                         if (productId in existingProductIds ||
                             invoiceId in existingInvoiceIdsForMerge ||
-                            itemId in existingInvoiceItemIdsForMerge
+                            itemId in existingInvoiceItemIdsForMerge ||
+                            invoiceMapsToExistingDifferentId(invoiceId) ||
+                            itemMapsToExistingInvoiceDifferentId(itemId, invoiceId)
                         ) {
                             throw IllegalStateException(
                                 "بازیابی ادغامی متوقف شد: لایه کسری جدید به کالا یا فاکتور موجود متصل است؛ تطبیق دفتر انبار و بازپخش اتمی لازم است."
@@ -1884,16 +1907,62 @@ object BackupHelper {
                         val sourceItemId = entry.optLong("sourceInvoiceItemId", 0L)
                         val purchaseInvoiceId = entry.optLong("purchaseInvoiceId", 0L)
                         val purchaseItemId = entry.optLong("purchaseInvoiceItemId", 0L)
+                        val returnInvoiceId = entry.optLong("sourceReturnInvoiceId", 0L)
+                        val returnItemId = entry.optLong("sourceReturnInvoiceItemId", 0L)
                         val layerId = entry.optLong("shortageLayerId", 0L)
                         if (productId in existingProductIds ||
                             sourceInvoiceId in existingInvoiceIdsForMerge ||
                             purchaseInvoiceId in existingInvoiceIdsForMerge ||
                             sourceItemId in existingInvoiceItemIdsForMerge ||
                             purchaseItemId in existingInvoiceItemIdsForMerge ||
+                            (returnInvoiceId > 0L && returnInvoiceId in existingInvoiceIdsForMerge) ||
+                            (returnItemId > 0L && returnItemId in existingInvoiceItemIdsForMerge) ||
+                            invoiceMapsToExistingDifferentId(sourceInvoiceId) ||
+                            invoiceMapsToExistingDifferentId(purchaseInvoiceId) ||
+                            (returnInvoiceId > 0L && invoiceMapsToExistingDifferentId(returnInvoiceId)) ||
+                            itemMapsToExistingInvoiceDifferentId(sourceItemId, sourceInvoiceId) ||
+                            itemMapsToExistingInvoiceDifferentId(purchaseItemId, purchaseInvoiceId) ||
+                            (returnItemId > 0L && itemMapsToExistingInvoiceDifferentId(returnItemId, returnInvoiceId)) ||
                             layerId in existingShortageLayerIds
                         ) {
                             throw IllegalStateException(
                                 "بازیابی ادغامی متوقف شد: تخصیص بهای کسری جدید به سابقه انبار موجود متصل است؛ برای جلوگیری از تغییر سود بدون بازپخش کامل، عملیات متوقف شد."
+                            )
+                        }
+                    }
+                }
+
+                // A new valuation event may not be attached to a document or source
+                // row that this device already owns under a different primary key.
+                // Invoice-number matching is used for normal document merge, but the
+                // immutable inventory journal requires exact source identities/replay.
+                val existingValuationEntries =
+                    currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry> ?: emptyList()
+                val existingValuationIds = existingValuationEntries.mapTo(HashSet()) { it.id }
+                val existingValuationKeys = existingValuationEntries.mapTo(HashSet()) { it.idempotencyKey }
+                root.optJSONArray("inventory_valuation_entries")?.let { incomingEntries ->
+                    for (index in 0 until incomingEntries.length()) {
+                        val entry = incomingEntries.optJSONObject(index) ?: continue
+                        val id = entry.optLong("id", 0L)
+                        val key = entry.optString("idempotencyKey")
+                        if (id in existingValuationIds || key in existingValuationKeys) continue
+                        val productId = entry.optLong("productId", 0L)
+                        val sourceInvoiceId = entry.optLong("sourceInvoiceId", 0L)
+                        val sourceItemId = entry.optLong("sourceInvoiceItemId", 0L)
+                        val movementId = entry.optLong("stockMovementId", 0L)
+                        val allocationId = entry.optLong("sourceAllocationId", 0L)
+                        val reversalId = entry.optLong("reversesEntryId", 0L)
+                        if (productId in existingProductIds ||
+                            sourceInvoiceId in existingInvoiceIdsForMerge ||
+                            sourceItemId in existingInvoiceItemIdsForMerge ||
+                            movementId in existingMovementIds ||
+                            allocationId in existingCostAllocationIds ||
+                            reversalId in existingValuationIds ||
+                            invoiceMapsToExistingDifferentId(sourceInvoiceId) ||
+                            itemMapsToExistingInvoiceDifferentId(sourceItemId, sourceInvoiceId)
+                        ) {
+                            throw IllegalStateException(
+                                "بازیابی ادغامی متوقف شد: رویداد ارزش‌گذاری جدید به سابقه موجود یا شناسه متفاوت همان سند متصل است؛ بازپخش کامل دفتر لازم است."
                             )
                         }
                     }
