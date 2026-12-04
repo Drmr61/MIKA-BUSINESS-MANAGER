@@ -79,8 +79,10 @@ class BusinessRepository(private val database: AppDatabase) {
             quantity = latest?.resultingQuantity?.toBigDecimal() ?: BigDecimal.ZERO,
             value = latest?.resultingValue?.toBigDecimal() ?: BigDecimal.ZERO
         )
-        require(state.value.signum() >= 0) {
-            "ارزش دفتری موجودی منفی است؛ ثبت رویداد جدید تا اصلاح دفتر متوقف شد."
+        require(state.value.signum() >= 0 && (
+            state.quantity.signum() >= 0 || state.value.signum() == 0
+        )) {
+            "ارزش دفتری موجودی منفی است یا برای موجودی فیزیکی منفی دارایی ثبت شده؛ رویداد جدید متوقف شد."
         }
         val expected = BigDecimal.valueOf(expectedPhysicalStock)
         require(state.quantity.subtract(expected).abs() <= inventoryQuantityTolerance) {
@@ -2242,6 +2244,396 @@ class BusinessRepository(private val database: AppDatabase) {
         val nonShortagePart = returnQuantity.subtract(shortageReturnQuantity)
         returnedCost = returnedCost.add(nonShortagePart.multiply(BigDecimal.valueOf(fallbackUnitCost)))
         return returnedCost.divide(returnQuantity, 0, RoundingMode.HALF_UP).longValueExact()
+    }
+
+    private suspend fun postSaleValuation(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        movement: StockMovement
+    ): InventoryValuationEntry {
+        val snapshot = getInventoryValuationSnapshot(product.id, movement.previousStock)
+        val soldQuantity = BigDecimal.valueOf(movement.quantity).negate()
+        require(soldQuantity.signum() > 0) { "مقدار خروج فروش برای دفتر ارزش‌گذاری معتبر نیست." }
+        val provisionalUnitCost = BigDecimal.valueOf(item.purchaseUnitCost ?: product.purchasePrice)
+        val posting = InventoryValuationCalculator.sale(
+            state = snapshot.state,
+            soldQuantity = soldQuantity,
+            provisionalUnitCost = provisionalUnitCost
+        ).copy(resultingQuantity = BigDecimal.valueOf(movement.newStock))
+        val positiveAvailable = snapshot.state.quantity.max(BigDecimal.ZERO)
+        val shortageQuantity = soldQuantity.subtract(soldQuantity.min(positiveAvailable))
+        val status = when {
+            snapshot.latestEntry?.valuationStatus == "NEEDS_REVIEW" -> "NEEDS_REVIEW"
+            shortageQuantity.signum() > 0 -> "ESTIMATED"
+            else -> snapshot.latestEntry?.valuationStatus ?: "ESTIMATED"
+        }
+        return appendInventoryValuationEntry(
+            idempotencyKey = "stock-movement:${movement.id}",
+            productId = product.id,
+            entryType = "SALE_ISSUE",
+            posting = posting,
+            valuationStatus = status,
+            createdAt = invoice.timestamp,
+            documentDateShamsi = invoice.dateShamsi,
+            movement = movement,
+            sourceInvoiceId = invoice.id,
+            sourceInvoiceItemId = item.id
+        )
+    }
+
+    private suspend fun postPurchaseValuation(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        movement: StockMovement,
+        allocations: List<NegativeStockCostAllocationEntity>
+    ): InventoryValuationEntry {
+        val snapshot = getInventoryValuationSnapshot(product.id, movement.previousStock)
+        val receiptQuantity = BigDecimal.valueOf(movement.quantity)
+        require(receiptQuantity.signum() > 0) { "مقدار ورود خرید برای دفتر ارزش‌گذاری معتبر نیست." }
+        val exactLineNetValue = item.purchaseLineNetValueExact?.toBigDecimal()
+            ?: BigDecimal.valueOf(item.purchaseUnitCost ?: product.purchasePrice).multiply(receiptQuantity)
+        val fifoCoverage = allocations.map { allocation ->
+            InventoryValuationCalculator.FifoCoverage(
+                quantity = allocation.allocatedQuantity.toBigDecimal(),
+                provisionalUnitCost = BigDecimal.valueOf(allocation.provisionalUnitCost)
+            )
+        }
+        val calculation = InventoryValuationCalculator.purchaseReceipt(
+            state = snapshot.state,
+            receiptQuantity = receiptQuantity,
+            exactLineNetValue = exactLineNetValue,
+            fifoCoverage = fifoCoverage
+        )
+        require(calculation.fifoAdjustments.size == allocations.size) {
+            "تعداد تعدیلات FIFO با تخصیص‌های ذخیره‌شده برابر نیست؛ ثبت ارزش‌گذاری خرید متوقف شد."
+        }
+        val mainStatus = when {
+            snapshot.latestEntry?.valuationStatus == "NEEDS_REVIEW" -> "NEEDS_REVIEW"
+            item.purchaseLineNetValueExact == null -> "ESTIMATED"
+            snapshot.state.quantity.signum() > 0 &&
+                snapshot.latestEntry?.valuationStatus == "ESTIMATED" -> "ESTIMATED"
+            else -> "VERIFIED"
+        }
+        val mainEntry = appendInventoryValuationEntry(
+            idempotencyKey = "stock-movement:${movement.id}",
+            productId = product.id,
+            entryType = "PURCHASE_RECEIPT",
+            posting = calculation.posting.copy(
+                resultingQuantity = BigDecimal.valueOf(movement.newStock)
+            ),
+            valuationStatus = mainStatus,
+            createdAt = invoice.timestamp,
+            documentDateShamsi = invoice.dateShamsi,
+            movement = movement,
+            sourceInvoiceId = invoice.id,
+            sourceInvoiceItemId = item.id
+        )
+
+        allocations.zip(calculation.fifoAdjustments).forEach { (allocation, adjustment) ->
+            val current = getInventoryValuationSnapshot(product.id, movement.newStock).state
+            val adjustmentPosting = InventoryValuationCalculator.Posting(
+                quantityDelta = BigDecimal.ZERO,
+                valueDelta = BigDecimal.ZERO,
+                costOfGoodsSoldDelta = adjustment.costOfGoodsSoldDelta,
+                otherExpenseDelta = BigDecimal.ZERO,
+                resultingQuantity = current.quantity,
+                resultingValue = current.value
+            )
+            appendInventoryValuationEntry(
+                idempotencyKey = "fifo-allocation:${allocation.id}",
+                productId = product.id,
+                entryType = "FIFO_COGS_ADJUSTMENT",
+                posting = adjustmentPosting,
+                valuationStatus = if (item.purchaseLineNetValueExact != null) "VERIFIED" else "ESTIMATED",
+                createdAt = invoice.timestamp,
+                documentDateShamsi = invoice.dateShamsi,
+                sourceInvoiceId = invoice.id,
+                sourceInvoiceItemId = item.id,
+                sourceAllocationId = allocation.id
+            )
+        }
+        return mainEntry
+    }
+
+    private data class SalesReturnCostSegment(
+        val quantity: BigDecimal,
+        val unitCost: BigDecimal
+    )
+
+    private data class SalesReturnValuationCosts(
+        val baseCostOfGoodsSoldReversal: BigDecimal,
+        val inventoryAssetIncrease: BigDecimal
+    )
+
+    private suspend fun calculateSalesReturnValuationCosts(
+        product: Product,
+        sourceSaleItem: InvoiceItem,
+        sourceSaleEntry: InventoryValuationEntry?,
+        sourceLayerBeforeReturn: NegativeStockShortageLayerEntity?,
+        fifoReversals: List<NegativeStockCostAllocationEntity>,
+        movement: StockMovement
+    ): SalesReturnValuationCosts {
+        val returnQuantity = BigDecimal.valueOf(movement.quantity)
+        val originalSaleQuantity = BigDecimal.valueOf(sourceSaleItem.quantity)
+        val layerOriginalQuantity = sourceLayerBeforeReturn?.originalQuantity?.toBigDecimal()
+            ?: BigDecimal.ZERO
+        require(layerOriginalQuantity <= originalSaleQuantity) {
+            "مقدار لایه کسری از مقدار ردیف فروش بیشتر است؛ بهای برگشت قابل بازسازی نیست."
+        }
+        val alreadyReturned = sourceLayerBeforeReturn?.returnedQuantity?.toBigDecimal()
+            ?: BigDecimal.ZERO
+        val remainingShortage = layerOriginalQuantity.subtract(alreadyReturned).max(BigDecimal.ZERO)
+        val shortageReturnQuantity = returnQuantity.min(remainingShortage)
+        val provisionalUnitCost = BigDecimal.valueOf(
+            sourceLayerBeforeReturn?.provisionalUnitCost
+                ?: (sourceSaleItem.purchaseUnitCost ?: product.purchasePrice)
+        )
+        val openPart = shortageReturnQuantity.min(
+            sourceLayerBeforeReturn?.openQuantity?.toBigDecimal() ?: BigDecimal.ZERO
+        )
+        val allocatedPart = shortageReturnQuantity.subtract(openPart)
+        val nonShortagePart = returnQuantity.subtract(shortageReturnQuantity)
+        val nonShortageQuantity = originalSaleQuantity.subtract(layerOriginalQuantity)
+
+        val nonShortageUnitCost = if (sourceSaleEntry != null) {
+            val totalBaseCost = sourceSaleEntry.costOfGoodsSoldDelta.toBigDecimal()
+            val originalProvisionalShortageCost = layerOriginalQuantity.multiply(provisionalUnitCost)
+            val nonShortageTotalCost = totalBaseCost.subtract(originalProvisionalShortageCost)
+            require(nonShortageTotalCost.signum() >= 0) {
+                "بهای تمام‌شده ثبت‌شده فروش با بهای موقت لایه کسری همخوانی ندارد."
+            }
+            if (nonShortageQuantity.signum() > 0) {
+                nonShortageTotalCost.divide(
+                    nonShortageQuantity,
+                    InventoryValuationCalculator.VALUE_SCALE,
+                    RoundingMode.HALF_EVEN
+                )
+            } else {
+                require(nonShortageTotalCost.signum() == 0) {
+                    "برای ردیف فروش بدون موجودی مثبت، بهای اضافی غیرقابل انتساب وجود دارد."
+                }
+                BigDecimal.ZERO
+            }
+        } else {
+            sourceSaleItem.purchaseUnitCostExact?.toBigDecimal()
+                ?: BigDecimal.valueOf(sourceSaleItem.purchaseUnitCost ?: product.purchasePrice)
+        }
+
+        val baseCogsReversal = shortageReturnQuantity.multiply(provisionalUnitCost)
+            .add(nonShortagePart.multiply(nonShortageUnitCost))
+        val segments = mutableListOf<SalesReturnCostSegment>()
+        if (openPart.signum() > 0) segments.add(SalesReturnCostSegment(openPart, provisionalUnitCost))
+
+        val negativeStockDao = database.negativeStockCostDao()
+        val sourceAllocations = negativeStockDao.getEntriesForSourceSaleItem(sourceSaleItem.id)
+        val allocatedReversalQuantity = fifoReversals.fold(BigDecimal.ZERO) { total, reversal ->
+            total.add(reversal.allocatedQuantity.toBigDecimal())
+        }
+        require(allocatedReversalQuantity.compareTo(allocatedPart) == 0) {
+            "مقدار معکوس‌سازی تخصیص FIFO با بخش پوشش‌یافته برگشت برابر نیست."
+        }
+        fifoReversals.forEach { reversal ->
+            val allocation = sourceAllocations.firstOrNull {
+                it.id == reversal.reversesAllocationId && it.entryType == "ALLOCATION"
+            } ?: throw IllegalStateException("تخصیص اصلی FIFO برای محاسبه بهای برگشت یافت نشد.")
+            val purchaseItem = invoiceDao.getItemsForInvoiceDirect(allocation.purchaseInvoiceId)
+                .firstOrNull { it.id == allocation.purchaseInvoiceItemId }
+            val actualUnitCost = purchaseItem?.purchaseUnitCostExact?.toBigDecimal()
+                ?: BigDecimal.valueOf(allocation.actualUnitCost)
+            segments.add(SalesReturnCostSegment(reversal.allocatedQuantity.toBigDecimal(), actualUnitCost))
+        }
+        if (nonShortagePart.signum() > 0) segments.add(SalesReturnCostSegment(nonShortagePart, nonShortageUnitCost))
+
+        val previousPositiveStock = BigDecimal.valueOf(movement.previousStock).max(BigDecimal.ZERO)
+        val newPositiveStock = BigDecimal.valueOf(movement.newStock).max(BigDecimal.ZERO)
+        val inventoryAssetQuantity = newPositiveStock.subtract(previousPositiveStock)
+            .max(BigDecimal.ZERO).min(returnQuantity)
+        var remainingAssetQuantity = inventoryAssetQuantity
+        var inventoryAssetIncrease = BigDecimal.ZERO
+        for (segment in segments.asReversed()) {
+            if (remainingAssetQuantity.signum() <= 0) break
+            val take = segment.quantity.min(remainingAssetQuantity)
+            inventoryAssetIncrease = inventoryAssetIncrease.add(take.multiply(segment.unitCost))
+            remainingAssetQuantity = remainingAssetQuantity.subtract(take)
+        }
+        require(remainingAssetQuantity.abs() <= inventoryQuantityTolerance) {
+            "مقدار برگشتی واردشده به موجودی مثبت از بهای تاریخی ردیف قابل تفکیک نیست."
+        }
+        return SalesReturnValuationCosts(baseCogsReversal, inventoryAssetIncrease)
+    }
+
+    private suspend fun postSalesReturnValuation(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        movement: StockMovement,
+        sourceLayerBeforeReturn: NegativeStockShortageLayerEntity?,
+        fifoReversals: List<NegativeStockCostAllocationEntity>
+    ): InventoryValuationEntry {
+        val sourceInvoiceId = invoice.sourceInvoiceId
+            ?: throw IllegalArgumentException("فاکتور مبدأ برگشت فروش مشخص نشده است.")
+        val sourceItemId = item.sourceInvoiceItemId
+            ?: throw IllegalArgumentException("ردیف فروش مبدأ برای برگشت مشخص نشده است.")
+        val sourceSaleItem = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId)
+            .firstOrNull { it.id == sourceItemId }
+            ?: throw IllegalArgumentException("ردیف مبدأ برگشت فروش یافت نشد.")
+        val valuationDao = database.inventoryValuationDao()
+        val sourceSaleEntry = valuationDao.getForSourceInvoiceDirect(sourceInvoiceId)
+            .firstOrNull { it.sourceInvoiceItemId == sourceItemId && it.entryType == "SALE_ISSUE" }
+        if (sourceSaleEntry != null) {
+            require(invoice.timestamp >= sourceSaleEntry.createdAt) {
+                "تاریخ برگشت فروش نمی‌تواند پیش از رویداد فروش اصلی باشد."
+            }
+        }
+        val breakdown = calculateSalesReturnValuationCosts(
+            product = product,
+            sourceSaleItem = sourceSaleItem,
+            sourceSaleEntry = sourceSaleEntry,
+            sourceLayerBeforeReturn = sourceLayerBeforeReturn,
+            fifoReversals = fifoReversals,
+            movement = movement
+        )
+        val snapshot = getInventoryValuationSnapshot(product.id, movement.previousStock)
+        val posting = InventoryValuationCalculator.salesReturn(
+            state = snapshot.state,
+            returnedQuantity = BigDecimal.valueOf(movement.quantity),
+            inventoryAssetIncrease = breakdown.inventoryAssetIncrease,
+            baseCostOfGoodsSoldReversal = breakdown.baseCostOfGoodsSoldReversal
+        ).copy(resultingQuantity = BigDecimal.valueOf(movement.newStock))
+        val status = when {
+            sourceSaleEntry == null -> "NEEDS_REVIEW"
+            sourceSaleEntry.valuationStatus == "NEEDS_REVIEW" -> "NEEDS_REVIEW"
+            else -> sourceSaleEntry.valuationStatus
+        }
+        val mainEntry = appendInventoryValuationEntry(
+            idempotencyKey = "stock-movement:${movement.id}",
+            productId = product.id,
+            entryType = "SALES_RETURN",
+            posting = posting,
+            valuationStatus = status,
+            createdAt = invoice.timestamp,
+            documentDateShamsi = invoice.dateShamsi,
+            movement = movement,
+            sourceInvoiceId = invoice.id,
+            sourceInvoiceItemId = item.id,
+            reversesEntryId = sourceSaleEntry?.id
+        )
+
+        val negativeStockDao = database.negativeStockCostDao()
+        fifoReversals.forEach { reversal ->
+            val allocation = negativeStockDao.getEntriesForSourceSaleItem(sourceItemId)
+                .firstOrNull { it.id == reversal.reversesAllocationId && it.entryType == "ALLOCATION" }
+                ?: throw IllegalStateException("تخصیص FIFO برای ثبت معکوس‌سازی دفتر ارزش‌گذاری یافت نشد.")
+            val originalValuation = valuationDao.getForSourceAllocationDirect(allocation.id)
+            val cogsDelta: BigDecimal
+            val reversalStatus: String
+            if (originalValuation != null) {
+                val allReversals = negativeStockDao.getEntriesForSourceSaleItem(sourceItemId)
+                    .filter { it.entryType == "REVERSAL" && it.reversesAllocationId == allocation.id }
+                    .sortedBy { it.id }
+                val previousQuantity = allReversals.asSequence()
+                    .filter { it.id < reversal.id }
+                    .fold(BigDecimal.ZERO) { total, row -> total.add(row.allocatedQuantity.toBigDecimal()) }
+                val cumulativeQuantity = previousQuantity.add(reversal.allocatedQuantity.toBigDecimal())
+                val totalAllocationQuantity = allocation.allocatedQuantity.toBigDecimal()
+                require(cumulativeQuantity <= totalAllocationQuantity) {
+                    "مقدار معکوس‌سازی FIFO از تخصیص اصلی بیشتر است."
+                }
+                fun cumulativeAdjustment(quantity: BigDecimal): BigDecimal =
+                    if (quantity.compareTo(totalAllocationQuantity) == 0) {
+                        originalValuation.costOfGoodsSoldDelta.toBigDecimal()
+                    } else {
+                        originalValuation.costOfGoodsSoldDelta.toBigDecimal()
+                            .multiply(quantity)
+                            .divide(totalAllocationQuantity, InventoryValuationCalculator.VALUE_SCALE, RoundingMode.HALF_EVEN)
+                    }
+                val adjustmentToReverse = cumulativeAdjustment(cumulativeQuantity)
+                    .subtract(cumulativeAdjustment(previousQuantity))
+                cogsDelta = adjustmentToReverse.negate()
+                reversalStatus = originalValuation.valuationStatus
+            } else {
+                cogsDelta = BigDecimal.valueOf(reversal.adjustmentAmount)
+                reversalStatus = "NEEDS_REVIEW"
+            }
+            val current = getInventoryValuationSnapshot(product.id, movement.newStock).state
+            val reversalPosting = InventoryValuationCalculator.Posting(
+                quantityDelta = BigDecimal.ZERO,
+                valueDelta = BigDecimal.ZERO,
+                costOfGoodsSoldDelta = cogsDelta,
+                otherExpenseDelta = BigDecimal.ZERO,
+                resultingQuantity = current.quantity,
+                resultingValue = current.value
+            )
+            appendInventoryValuationEntry(
+                idempotencyKey = "fifo-reversal:${reversal.id}",
+                productId = product.id,
+                entryType = "FIFO_COGS_REVERSAL",
+                posting = reversalPosting,
+                valuationStatus = reversalStatus,
+                createdAt = invoice.timestamp,
+                documentDateShamsi = invoice.dateShamsi,
+                sourceInvoiceId = invoice.id,
+                sourceInvoiceItemId = item.id,
+                reversesEntryId = originalValuation?.id
+            )
+        }
+        return mainEntry
+    }
+
+    private suspend fun postPurchaseReturnValuation(
+        invoice: Invoice,
+        item: InvoiceItem,
+        product: Product,
+        movement: StockMovement
+    ): InventoryValuationEntry {
+        val sourceInvoiceId = invoice.sourceInvoiceId
+            ?: throw IllegalArgumentException("فاکتور خرید مبدأ برای برگشت خرید مشخص نشده است.")
+        val sourceItemId = item.sourceInvoiceItemId
+            ?: throw IllegalArgumentException("ردیف خرید مبدأ برای برگشت خرید مشخص نشده است.")
+        val sourcePurchaseItem = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId)
+            .firstOrNull { it.id == sourceItemId }
+            ?: throw IllegalArgumentException("ردیف خرید مبدأ برای برگشت یافت نشد.")
+        val sourcePurchaseEntry = database.inventoryValuationDao()
+            .getForSourceInvoiceDirect(sourceInvoiceId)
+            .firstOrNull { it.sourceInvoiceItemId == sourceItemId && it.entryType == "PURCHASE_RECEIPT" }
+        if (sourcePurchaseEntry != null) {
+            require(invoice.timestamp >= sourcePurchaseEntry.createdAt) {
+                "تاریخ برگشت خرید نمی‌تواند پیش از رویداد خرید اصلی باشد."
+            }
+        }
+        val returnedQuantity = BigDecimal.valueOf(movement.quantity).negate()
+        val historicalUnitCost = sourcePurchaseItem.purchaseUnitCostExact?.toBigDecimal()
+            ?: BigDecimal.valueOf(
+                sourcePurchaseItem.purchaseUnitCost ?: item.purchaseUnitCost ?: product.purchasePrice
+            )
+        val historicalReturnedCost = historicalUnitCost.multiply(returnedQuantity)
+        val snapshot = getInventoryValuationSnapshot(product.id, movement.previousStock)
+        val posting = InventoryValuationCalculator.purchaseReturn(
+            state = snapshot.state,
+            returnedQuantity = returnedQuantity,
+            historicalReturnedCost = historicalReturnedCost
+        ).copy(resultingQuantity = BigDecimal.valueOf(movement.newStock))
+        val status = when {
+            sourcePurchaseEntry == null -> "NEEDS_REVIEW"
+            sourcePurchaseEntry.valuationStatus == "NEEDS_REVIEW" -> "NEEDS_REVIEW"
+            sourcePurchaseItem.costSnapshotStatus != "VERIFIED" -> "ESTIMATED"
+            else -> "VERIFIED"
+        }
+        return appendInventoryValuationEntry(
+            idempotencyKey = "stock-movement:${movement.id}",
+            productId = product.id,
+            entryType = "PURCHASE_RETURN",
+            posting = posting,
+            valuationStatus = status,
+            createdAt = invoice.timestamp,
+            documentDateShamsi = invoice.dateShamsi,
+            movement = movement,
+            sourceInvoiceId = invoice.id,
+            sourceInvoiceItemId = item.id,
+            reversesEntryId = sourcePurchaseEntry?.id
+        )
     }
 
     private suspend fun applyFinalizedInvoiceEffects(
