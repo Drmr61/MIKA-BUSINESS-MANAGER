@@ -13,6 +13,11 @@ import java.io.FileOutputStream
 
 object BackupHelper {
 
+    /** Reads nullable positive database IDs from backup JSON. */
+    private fun jsonId(obj: JSONObject, field: String): Long? =
+        if (!obj.has(field) || obj.isNull(field)) null
+        else obj.optLong(field, 0L).takeIf { it > 0L }
+
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
         root.put("version", 5)
@@ -514,10 +519,6 @@ object BackupHelper {
                 ) {
                     "بازیابی متوقف شد: زنجیره یا برگشت تو در تو در تاریخچه مالی مجاز نیست."
                 }
-                fun jsonId(obj: JSONObject, field: String): Long? =
-                    if (!obj.has(field) || obj.isNull(field)) null
-                    else obj.optLong(field, 0L).takeIf { it > 0L }
-
                 val originalAmount = existingOriginal?.amount ?: incomingOriginal!!.optLong("amount", Long.MIN_VALUE)
                 val originalType = existingOriginal?.type ?: incomingOriginal!!.optString("type")
                 val originalInvoiceNumber = existingOriginal?.referenceInvoiceNumber
