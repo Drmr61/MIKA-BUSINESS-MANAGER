@@ -1374,6 +1374,17 @@ class BusinessRepository(private val database: AppDatabase) {
             require(item.quantity.isFinite() && item.quantity > 0.0 && item.unitPrice >= 0L) {
                 "تعداد و قیمت واحد ردیف فاکتور معتبر نیست."
             }
+            if (invoice.type in listOf("برگشت_فروش", "برگشت_خرید")) {
+                // A split return line is the difference between two cumulative
+                // rounded amounts, so its value may differ from floor(qty * price)
+                // for this individual return document. The linked-source validation
+                // below verifies its exact discount and value.
+                require(item.discount >= 0L && item.totalPrice >= 0L) {
+                    "تخفیف و مبلغ ردیف برگشت نمی‌توانند منفی باشند."
+                }
+                computedSubtotal = addLongExact(computedSubtotal, item.totalPrice, "جمع ردیف‌های برگشت")
+                return@forEach
+            }
             val grossLineAmount = BigDecimal.valueOf(item.quantity)
                 .multiply(BigDecimal.valueOf(item.unitPrice))
             require(
