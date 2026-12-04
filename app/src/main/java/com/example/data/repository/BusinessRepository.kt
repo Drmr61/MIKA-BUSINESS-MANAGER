@@ -1961,7 +1961,7 @@ class BusinessRepository(private val database: AppDatabase) {
         item: InvoiceItem,
         product: Product,
         actualUnitCost: Long
-    ) {
+    ): List<NegativeStockCostAllocationEntity> {
         require(item.id > 0L) { "برای تخصیص بهای خرید، شناسه پایدار ردیف فاکتور لازم است." }
         require(actualUnitCost >= 0L) { "بهای واقعی خرید برای تخصیص کسری معتبر نیست." }
         val dao = database.negativeStockCostDao()
@@ -1970,7 +1970,7 @@ class BusinessRepository(private val database: AppDatabase) {
             require(product.currentStock >= -1e-8) {
                 "موجودی کالا منفی است اما لایه FIFO متناظر وجود ندارد؛ تخصیص خرید تا بازسازی کسری تاریخی متوقف شد."
             }
-            return
+            return emptyList()
         }
 
         val openShortageQuantity = storedLayers.fold(BigDecimal.ZERO) { total, layer ->
@@ -2036,29 +2036,31 @@ class BusinessRepository(private val database: AppDatabase) {
             }
         }
 
+        val insertedAllocations = mutableListOf<NegativeStockCostAllocationEntity>()
         result.allocations.forEach { allocation ->
             val key = "purchase-item:" + allocation.purchaseInvoiceItemId + ":shortage-layer:" + allocation.shortageLayerId
             require(dao.getAllocationByIdempotencyKey(key) == null) {
                 "این ردیف خرید قبلاً به لایه کسری تخصیص یافته است؛ از تعدیل دوباره بهای تمام‌شده جلوگیری شد."
             }
-            dao.insertCostAllocation(
-                NegativeStockCostAllocationEntity(
-                    idempotencyKey = key,
-                    entryType = "ALLOCATION",
-                    shortageLayerId = allocation.shortageLayerId,
-                    productId = product.id,
-                    sourceInvoiceId = allocation.sourceInvoiceId,
-                    sourceInvoiceItemId = allocation.sourceInvoiceItemId,
-                    purchaseInvoiceId = allocation.purchaseInvoiceId,
-                    purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
-                    allocatedQuantity = allocation.quantity.stripTrailingZeros().toPlainString(),
-                    provisionalUnitCost = allocation.provisionalUnitCost,
-                    actualUnitCost = allocation.actualUnitCost,
-                    adjustmentAmount = allocation.adjustmentAmount,
-                    createdAt = invoice.timestamp
-                )
+            val entry = NegativeStockCostAllocationEntity(
+                idempotencyKey = key,
+                entryType = "ALLOCATION",
+                shortageLayerId = allocation.shortageLayerId,
+                productId = product.id,
+                sourceInvoiceId = allocation.sourceInvoiceId,
+                sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                purchaseInvoiceId = allocation.purchaseInvoiceId,
+                purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                allocatedQuantity = allocation.quantity.stripTrailingZeros().toPlainString(),
+                provisionalUnitCost = allocation.provisionalUnitCost,
+                actualUnitCost = allocation.actualUnitCost,
+                adjustmentAmount = allocation.adjustmentAmount,
+                createdAt = invoice.timestamp
             )
+            val insertedId = dao.insertCostAllocation(entry)
+            insertedAllocations.add(entry.copy(id = insertedId))
         }
+        return insertedAllocations
     }
 
     /**
@@ -2068,8 +2070,8 @@ class BusinessRepository(private val database: AppDatabase) {
     private suspend fun applySalesReturnToNegativeStockShortage(
         invoice: Invoice,
         item: InvoiceItem
-    ) {
-        val sourceItemId = item.sourceInvoiceItemId ?: return
+    ): List<NegativeStockCostAllocationEntity> {
+        val sourceItemId = item.sourceInvoiceItemId ?: return emptyList()
         require(item.id > 0L) { "برای ثبت معکوس‌سازی بهای کسری، شناسه ردیف برگشت لازم است." }
         val dao = database.negativeStockCostDao()
         val layer = dao.getShortageLayerForSourceItem(sourceItemId)
@@ -2077,7 +2079,7 @@ class BusinessRepository(private val database: AppDatabase) {
             require(dao.getOpenShortageLayers(item.productId).isEmpty()) {
                 "این برگشت از فروش به ردیفی مربوط است که لایه کسری ندارد، اما برای همین کالا کسری فروش دیگری باز است؛ تا زمان تخصیص امن کالای برگشتی به کسری‌های قدیمی، ثبت برگشت متوقف شد."
             }
-            return
+            return emptyList()
         }
 
         val original = layer.originalQuantity.toBigDecimal()
@@ -2099,8 +2101,9 @@ class BusinessRepository(private val database: AppDatabase) {
         require(otherOpenLayers.isEmpty() || returnQuantity <= consumedOpen) {
             "برای این کالا کسری فروش دیگری باز است؛ برگشت این ردیف بیش از کسری بازِ خودش است و به بازتخصیص کامل FIFO نیاز دارد."
         }
-        if (shortageReturnQuantity.signum() <= 0) return
+        if (shortageReturnQuantity.signum() <= 0) return emptyList()
 
+        val insertedReversals = mutableListOf<NegativeStockCostAllocationEntity>()
         var quantityToReverse = shortageReturnQuantity.subtract(consumedOpen).stripTrailingZeros()
 
         if (quantityToReverse.signum() > 0) {
@@ -2146,26 +2149,26 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(dao.getAllocationByIdempotencyKey(key) == null) {
                     "این ردیف برگشت قبلاً تخصیص خرید را معکوس کرده است؛ عملیات تکراری متوقف شد."
                 }
-                dao.insertCostAllocation(
-                    NegativeStockCostAllocationEntity(
-                        idempotencyKey = key,
-                        entryType = "REVERSAL",
-                        shortageLayerId = allocation.shortageLayerId,
-                        productId = allocation.productId,
-                        sourceInvoiceId = allocation.sourceInvoiceId,
-                        sourceInvoiceItemId = allocation.sourceInvoiceItemId,
-                        purchaseInvoiceId = allocation.purchaseInvoiceId,
-                        purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
-                        allocatedQuantity = take.toPlainString(),
-                        provisionalUnitCost = allocation.provisionalUnitCost,
-                        actualUnitCost = allocation.actualUnitCost,
-                        adjustmentAmount = reversalAdjustment,
-                        createdAt = invoice.timestamp,
-                        reversesAllocationId = allocation.id,
-                        sourceReturnInvoiceId = invoice.id,
-                        sourceReturnInvoiceItemId = item.id
-                    )
+                val reversalEntry = NegativeStockCostAllocationEntity(
+                    idempotencyKey = key,
+                    entryType = "REVERSAL",
+                    shortageLayerId = allocation.shortageLayerId,
+                    productId = allocation.productId,
+                    sourceInvoiceId = allocation.sourceInvoiceId,
+                    sourceInvoiceItemId = allocation.sourceInvoiceItemId,
+                    purchaseInvoiceId = allocation.purchaseInvoiceId,
+                    purchaseInvoiceItemId = allocation.purchaseInvoiceItemId,
+                    allocatedQuantity = take.toPlainString(),
+                    provisionalUnitCost = allocation.provisionalUnitCost,
+                    actualUnitCost = allocation.actualUnitCost,
+                    adjustmentAmount = reversalAdjustment,
+                    createdAt = invoice.timestamp,
+                    reversesAllocationId = allocation.id,
+                    sourceReturnInvoiceId = invoice.id,
+                    sourceReturnInvoiceItemId = item.id
                 )
+                val insertedId = dao.insertCostAllocation(reversalEntry)
+                insertedReversals.add(reversalEntry.copy(id = insertedId))
                 netExactAdjustment = exactNetAfterReversal
                 postedNetAdjustment = postedNetAdjustment.add(BigDecimal.valueOf(reversalAdjustment))
                 quantityToReverse = quantityToReverse.subtract(take)
@@ -2187,6 +2190,7 @@ class BusinessRepository(private val database: AppDatabase) {
         require(changed == 1) {
             "لایه کسری هنگام ثبت برگشت تغییر کرده است؛ عملیات برای حفظ صحت سوابق متوقف شد."
         }
+        return insertedReversals
     }
 
     /**
