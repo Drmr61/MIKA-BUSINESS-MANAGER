@@ -13585,7 +13585,8 @@ class V8IntegrationTest {
         )
 
         // A header-only edit may proceed, but must retain the exact source item row.
-        assertTrue(
+        assertEquals(
+            invoiceId,
             repository.saveInvoiceWithItems(
                 originalInvoice.invoice.copy(notes = "ویرایش توضیحات بدون تغییر انبار"),
                 originalInvoice.items
