@@ -2733,30 +2733,42 @@ class BusinessRepository(private val database: AppDatabase) {
                     else -> "تغییر_فاکتور"
                 }
 
-                stockDao.insertMovement(
-                    StockMovement(
-                        productId = product.id,
-                        productName = product.name,
-                        type = movementType,
-                        quantity = appliedStockDelta,
-                        previousStock = product.currentStock,
-                        newStock = newStock,
-                        unitPrice = inventoryUnitCost,
-                        previousPurchaseUnitCost = product.purchasePrice,
-                        newPurchaseUnitCost = newAverageCost,
-                        referenceInvoiceNumber = invoice.invoiceNumber,
-                        reason = "ثبت در فاکتور شماره ${invoice.invoiceNumber}",
-                        timestamp = invoice.timestamp,
-                        dateShamsi = invoice.dateShamsi
-                    )
+                val stockMovement = StockMovement(
+                    productId = product.id,
+                    productName = product.name,
+                    type = movementType,
+                    quantity = appliedStockDelta,
+                    previousStock = product.currentStock,
+                    newStock = newStock,
+                    unitPrice = inventoryUnitCost,
+                    previousPurchaseUnitCost = product.purchasePrice,
+                    newPurchaseUnitCost = newAverageCost,
+                    referenceInvoiceNumber = invoice.invoiceNumber,
+                    reason = "ثبت در فاکتور شماره ${invoice.invoiceNumber}",
+                    timestamp = invoice.timestamp,
+                    dateShamsi = invoice.dateShamsi
                 )
+                val stockMovementId = stockDao.insertMovement(stockMovement)
+                val persistedMovement = stockMovement.copy(id = stockMovementId)
+                val sourceLayerBeforeReturn = if (isReturnSale && item.sourceInvoiceItemId != null) {
+                    database.negativeStockCostDao()
+                        .getShortageLayerForSourceItem(item.sourceInvoiceItemId)
+                } else null
 
-                // Cost ledger events are written in this same Room transaction as the
-                // stock movement and invoice rows.
+                // Cost-ledger rows and the valuation journal are committed together
+                // with this stock movement and the invoice rows.
+                val fifoAllocations = when {
+                    isPurchase -> allocatePurchaseToNegativeStockShortages(
+                        invoice, item, product, inventoryUnitCost
+                    )
+                    else -> emptyList()
+                }
+                val fifoReversals = when {
+                    isReturnSale -> applySalesReturnToNegativeStockShortage(invoice, item)
+                    else -> emptyList()
+                }
                 when {
                     isSale -> recordNegativeStockShortage(invoice, item, product, inventoryUnitCost)
-                    isPurchase -> allocatePurchaseToNegativeStockShortages(invoice, item, product, inventoryUnitCost)
-                    isReturnSale -> applySalesReturnToNegativeStockShortage(invoice, item)
                     isReturnPurchase && item.sourceInvoiceItemId != null -> {
                         require(
                             database.negativeStockCostDao()
@@ -2765,6 +2777,19 @@ class BusinessRepository(private val database: AppDatabase) {
                             "این خرید قبلاً برای پوشش کسری موجودی استفاده شده است؛ برگشت خرید تا زمان بازسازی زنجیره بهای تمام‌شده مجاز نیست."
                         }
                     }
+                }
+
+                when {
+                    isSale -> postSaleValuation(invoice, item, product, persistedMovement)
+                    isPurchase -> postPurchaseValuation(
+                        invoice, item, product, persistedMovement, fifoAllocations
+                    )
+                    isReturnSale -> postSalesReturnValuation(
+                        invoice, item, product, persistedMovement, sourceLayerBeforeReturn, fifoReversals
+                    )
+                    isReturnPurchase -> postPurchaseReturnValuation(
+                        invoice, item, product, persistedMovement
+                    )
                 }
             }
         }
