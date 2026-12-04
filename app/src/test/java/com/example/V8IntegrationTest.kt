@@ -13159,4 +13159,74 @@ class V8IntegrationTest {
         }
     }
 
+
+    @Test
+    fun test_backup_restore_preserves_room18_valuation_journal_and_exact_purchase_cost_snapshot() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون پشتیبان Room18", type = "تأمین‌کننده")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون پشتیبان Room18", purchasePrice = 100L, currentStock = 0.0)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "ROOM18-BACKUP-ROUNDTRIP",
+                type = "خرید",
+                customerId = supplierId,
+                subtotal = 100L,
+                finalTotal = 100L,
+                remainingBalance = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون پشتیبان Room18",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 100L,
+                    purchaseLineNetValueExact = "100",
+                    purchaseUnitCostExact = "100",
+                    costSnapshotStatus = "VERIFIED"
+                )
+            )
+        )
+        val item = repository.getInvoiceWithItemsDirect(invoiceId)!!.items.single()
+        val valuation = InventoryValuationEntry(
+            idempotencyKey = "ROOM18-BACKUP-ROUNDTRIP-ENTRY",
+            productId = productId,
+            sourceInvoiceId = invoiceId,
+            sourceInvoiceItemId = item.id,
+            entryType = "PURCHASE_RECEIPT",
+            quantityDelta = "1",
+            valueDelta = "100",
+            costOfGoodsSoldDelta = "0",
+            otherExpenseDelta = "0",
+            resultingQuantity = "1",
+            resultingValue = "100",
+            createdAt = 1_700_000_000_000L,
+            valuationStatus = "VERIFIED"
+        )
+        val valuationId = db.inventoryValuationDao().insert(valuation)
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val root = JSONObject(backupJson)
+        assertEquals(5, root.getInt("version"))
+        assertTrue(root.has("inventory_valuation_entries"))
+        val backedUpItem = (0 until root.getJSONArray("invoice_items").length())
+            .map { root.getJSONArray("invoice_items").getJSONObject(it) }
+            .single { it.getLong("id") == item.id }
+        assertEquals("100", backedUpItem.getString("purchaseLineNetValueExact"))
+        assertEquals("100", backedUpItem.getString("purchaseUnitCostExact"))
+        assertEquals("VERIFIED", backedUpItem.getString("costSnapshotStatus"))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backupJson, repository))
+        val restored = db.inventoryValuationDao().findByIdempotencyKey("ROOM18-BACKUP-ROUNDTRIP-ENTRY")
+        assertNotNull(restored)
+        assertEquals(valuationId, restored!!.id)
+        assertEquals("100", restored.valueDelta)
+        assertEquals(item.id, restored.sourceInvoiceItemId)
+    }
+
 }

@@ -19,4 +19,10 @@ interface InventoryValuationDao {
 
     @Query("SELECT * FROM inventory_valuation_entries WHERE productId = :productId ORDER BY id ASC")
     suspend fun getForProductDirect(productId: Long): List<InventoryValuationEntry>
+
+    @Query("SELECT * FROM inventory_valuation_entries ORDER BY id ASC")
+    suspend fun getAllDirect(): List<InventoryValuationEntry>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAll(entries: List<InventoryValuationEntry>)
 }

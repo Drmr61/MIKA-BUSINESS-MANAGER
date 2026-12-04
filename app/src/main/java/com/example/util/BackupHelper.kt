@@ -146,6 +146,9 @@ object BackupHelper {
             obj.put("unitPrice", item.unitPrice)
             if (item.purchaseUnitCost != null) obj.put("purchaseUnitCost", item.purchaseUnitCost)
             if (item.sourceInvoiceItemId != null) obj.put("sourceInvoiceItemId", item.sourceInvoiceItemId)
+            item.purchaseLineNetValueExact?.let { obj.put("purchaseLineNetValueExact", it) }
+            item.purchaseUnitCostExact?.let { obj.put("purchaseUnitCostExact", it) }
+            obj.put("costSnapshotStatus", item.costSnapshotStatus)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -241,6 +244,35 @@ object BackupHelper {
             })
         }
         root.put("negative_stock_cost_allocations", costAllocationsArray)
+
+        // 8C. Exact inventory valuation journal (Room 18+).
+        @Suppress("UNCHECKED_CAST")
+        val valuationEntries = data["inventory_valuation_entries"] as? List<InventoryValuationEntry> ?: emptyList()
+        val valuationArray = JSONArray()
+        for (entry in valuationEntries) {
+            valuationArray.put(JSONObject().apply {
+                put("id", entry.id)
+                put("idempotencyKey", entry.idempotencyKey)
+                put("productId", entry.productId)
+                entry.stockMovementId?.let { put("stockMovementId", it) }
+                entry.sourceInvoiceId?.let { put("sourceInvoiceId", it) }
+                entry.sourceInvoiceItemId?.let { put("sourceInvoiceItemId", it) }
+                entry.sourceAllocationId?.let { put("sourceAllocationId", it) }
+                put("entryType", entry.entryType)
+                put("quantityDelta", entry.quantityDelta)
+                put("valueDelta", entry.valueDelta)
+                put("costOfGoodsSoldDelta", entry.costOfGoodsSoldDelta)
+                put("otherExpenseDelta", entry.otherExpenseDelta)
+                put("resultingQuantity", entry.resultingQuantity)
+                put("resultingValue", entry.resultingValue)
+                put("createdAt", entry.createdAt)
+                put("documentDateShamsi", entry.documentDateShamsi)
+                entry.reversesEntryId?.let { put("reversesEntryId", it) }
+                put("valuationStatus", entry.valuationStatus)
+                put("calculationPolicyVersion", entry.calculationPolicyVersion)
+            })
+        }
+        root.put("inventory_valuation_entries", valuationArray)
 
         // 9. Financial Transactions
         @Suppress("UNCHECKED_CAST")
@@ -423,7 +455,7 @@ object BackupHelper {
         val identityArrays = listOf(
             "accounts", "customers", "products", "invoices", "invoice_items", "payments",
             "stock_movements", "negative_stock_shortage_layers", "negative_stock_cost_allocations",
-            "transactions", "cheques", "cheque_books", "notes", "loans", "loan_installments", "audit_logs"
+            "inventory_valuation_entries", "transactions", "cheques", "cheque_books", "notes", "loans", "loan_installments", "audit_logs"
         )
         identityArrays.forEach { key ->
             val array = root.optJSONArray(key) ?: return@forEach
@@ -730,6 +762,45 @@ object BackupHelper {
             parentKey = "invoice_items",
             foreignKey = "sourceReturnInvoiceItemId",
             existingParentIds = existingInvoiceItemIds
+        )
+
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "products",
+            foreignKey = "productId",
+            existingParentIds = (currentData["products"] as? List<Product> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateOptionalParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "stock_movements",
+            foreignKey = "stockMovementId",
+            existingParentIds = (currentData["stock_movements"] as? List<StockMovement> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        validateOptionalParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "invoices",
+            foreignKey = "sourceInvoiceId",
+            existingParentIds = existingInvoiceIds
+        )
+        validateOptionalParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "invoice_items",
+            foreignKey = "sourceInvoiceItemId",
+            existingParentIds = existingInvoiceItemIds
+        )
+        validateOptionalParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "negative_stock_cost_allocations",
+            foreignKey = "sourceAllocationId",
+            existingParentIds = (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity> ?: emptyList()).mapTo(HashSet()) { it.id }
+        )
+        validateOptionalParentReferences(
+            childKey = "inventory_valuation_entries",
+            parentKey = "inventory_valuation_entries",
+            foreignKey = "reversesEntryId",
+            existingParentIds = (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry> ?: emptyList()).mapTo(HashSet()) { it.id }
         )
         @Suppress("UNCHECKED_CAST")
         validateParentReferences(
@@ -1387,6 +1458,26 @@ object BackupHelper {
                 old.allocatedQuantity != incoming.optString("allocatedQuantity") ||
                 old.adjustmentAmount != incoming.optLong("adjustmentAmount", 0L)
         }
+        @Suppress("UNCHECKED_CAST")
+        check("inventory_valuation_entries",
+            currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.idempotencyKey != incoming.optString("idempotencyKey") ||
+                old.productId != incoming.optLong("productId", 0L) ||
+                old.entryType != incoming.optString("entryType") ||
+                old.quantityDelta != incoming.optString("quantityDelta") ||
+                old.valueDelta != incoming.optString("valueDelta") ||
+                old.costOfGoodsSoldDelta != incoming.optString("costOfGoodsSoldDelta") ||
+                old.otherExpenseDelta != incoming.optString("otherExpenseDelta") ||
+                old.resultingQuantity != incoming.optString("resultingQuantity") ||
+                old.resultingValue != incoming.optString("resultingValue") ||
+                old.valuationStatus != incoming.optString("valuationStatus") ||
+                old.sourceInvoiceId != jsonId(incoming, "sourceInvoiceId") ||
+                old.sourceInvoiceItemId != jsonId(incoming, "sourceInvoiceItemId") ||
+                old.stockMovementId != jsonId(incoming, "stockMovementId") ||
+                old.sourceAllocationId != jsonId(incoming, "sourceAllocationId") ||
+                old.reversesEntryId != jsonId(incoming, "reversesEntryId")
+        }
 
         // The business idempotency key is unique independently of the Room row ID.
         root.optJSONArray("negative_stock_cost_allocations")?.let { array ->
@@ -1409,6 +1500,33 @@ object BackupHelper {
                 ) {
                     "بازیابی متوقف شد: کلید تخصیص قبلاً با اطلاعات متفاوتی ثبت شده است."
                 }
+
+        root.optJSONArray("inventory_valuation_entries")?.let { array ->
+            val seenKeys = HashSet<String>()
+            val existingByKey = (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
+                ?: emptyList()).associateBy { it.idempotencyKey }
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: رکورد دفتر ارزش‌گذاری معتبر نیست.")
+                val key = incoming.optString("idempotencyKey").trim()
+                require(key.isNotEmpty() && seenKeys.add(key)) {
+                    "بازیابی متوقف شد: کلید یکتای دفتر ارزش‌گذاری خالی یا تکراری است."
+                }
+                val existing = existingByKey[key] ?: continue
+                require(
+                    existing.productId == incoming.optLong("productId", 0L) &&
+                        existing.entryType == incoming.optString("entryType") &&
+                        existing.quantityDelta == incoming.optString("quantityDelta") &&
+                        existing.valueDelta == incoming.optString("valueDelta") &&
+                        existing.costOfGoodsSoldDelta == incoming.optString("costOfGoodsSoldDelta") &&
+                        existing.otherExpenseDelta == incoming.optString("otherExpenseDelta") &&
+                        existing.resultingQuantity == incoming.optString("resultingQuantity") &&
+                        existing.resultingValue == incoming.optString("resultingValue")
+                ) {
+                    "بازیابی متوقف شد: کلید دفتر ارزش‌گذاری قبلاً با محتوای متفاوتی ثبت شده است."
+                }
+            }
+        }
             }
         }
     }
@@ -1869,6 +1987,13 @@ object BackupHelper {
                             val sourceItemId = incomingItem.optLong("sourceInvoiceItemId", 0L)
                             if (sourceItemId > 0L) add(sourceItemId)
                         }
+                        root.optJSONArray("inventory_valuation_entries")?.let { valuationRows ->
+                            for (index in 0 until valuationRows.length()) {
+                                val row = valuationRows.optJSONObject(index) ?: continue
+                                val sourceItemId = row.optLong("sourceInvoiceItemId", 0L)
+                                if (sourceItemId > 0L) add(sourceItemId)
+                            }
+                        }
                     }
                     val localItems = currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()
                     for (index in 0 until incomingItems.length()) {
@@ -1922,6 +2047,9 @@ object BackupHelper {
                                     obj.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
                                         ?.let { sourceInvoiceItemIdMap[it] ?: it }
                                 } else null,
+                                purchaseLineNetValueExact = if (obj.has("purchaseLineNetValueExact") && !obj.isNull("purchaseLineNetValueExact")) obj.optString("purchaseLineNetValueExact") else null,
+                                purchaseUnitCostExact = if (obj.has("purchaseUnitCostExact") && !obj.isNull("purchaseUnitCostExact")) obj.optString("purchaseUnitCostExact") else null,
+                                costSnapshotStatus = obj.optString("costSnapshotStatus", "LEGACY_ESTIMATED"),
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
                             )
@@ -2077,7 +2205,86 @@ object BackupHelper {
                     val existingKeys = existingEntries.mapTo(HashSet()) { it.idempotencyKey }
                     val existingIds = existingEntries.mapTo(HashSet()) { it.id }
                     val newEntries = records.filter { it.id !in existingIds && it.idempotencyKey !in existingKeys }
+
                     repository.insertNegativeStockCostAllocationsDirect(newEntries)
+                }
+
+                // Step 8C: Restore append-only valuation entries after all referenced
+                // products, invoices, invoice items, movements and FIFO allocations.
+                if (root.has("inventory_valuation_entries")) {
+                    val array = root.getJSONArray("inventory_valuation_entries")
+                    val existingEntries = currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
+                        ?: emptyList()
+                    val existingById = existingEntries.associateBy { it.id }
+                    val existingByKey = existingEntries.associateBy { it.idempotencyKey }
+                    val incomingRows = (0 until array.length()).map { array.getJSONObject(it) }
+                    val valuationIdMap = incomingRows.associate { obj ->
+                        val id = obj.optLong("id", 0L)
+                        val key = obj.optString("idempotencyKey")
+                        id to (existingByKey[key]?.id ?: id)
+                    }
+                    val incomingAllocations = root.optJSONArray("negative_stock_cost_allocations")
+                    val existingAllocations = currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
+                        ?: emptyList()
+                    val allocationByKey = existingAllocations.associateBy { it.idempotencyKey }.toMutableMap()
+                    val allocationIdMap = mutableMapOf<Long, Long>()
+                    if (incomingAllocations != null) {
+                        for (index in 0 until incomingAllocations.length()) {
+                            val allocation = incomingAllocations.optJSONObject(index) ?: continue
+                            val incomingId = allocation.optLong("id", 0L)
+                            val key = allocation.optString("idempotencyKey")
+                            allocationIdMap[incomingId] = allocationByKey[key]?.id ?: incomingId
+                        }
+                    }
+                    val newEntries = mutableListOf<InventoryValuationEntry>()
+                    for (obj in incomingRows) {
+                        val id = obj.optLong("id", 0L)
+                        val key = obj.optString("idempotencyKey").trim()
+                        require(id > 0L && key.isNotEmpty()) {
+                            "بازیابی متوقف شد: شناسه یا کلید دفتر ارزش‌گذاری معتبر نیست."
+                        }
+                        val existingBySameKey = existingByKey[key]
+                        if (existingBySameKey != null) continue
+                        require(id !in existingById) {
+                            "بازیابی متوقف شد: شناسه دفتر ارزش‌گذاری با سابقه متفاوتی در دستگاه برخورد دارد."
+                        }
+                        val productId = obj.optLong("productId", 0L)
+                        require(productId !in existingProductsById) {
+                            "بازیابی ادغامی متوقف شد: رویداد ارزش‌گذاری جدید به کالای موجود متصل است؛ برای جلوگیری از اختلاف موجودی و سود، ابتدا باید بازپخش کامل دفتر انجام شود."
+                        }
+                        val rawSourceItemId = obj.optLong("sourceInvoiceItemId", 0L)
+                        val rawSourceInvoiceId = obj.optLong("sourceInvoiceId", 0L)
+                        val rawAllocationId = obj.optLong("sourceAllocationId", 0L)
+                        val rawReversalId = obj.optLong("reversesEntryId", 0L)
+                        newEntries.add(
+                            InventoryValuationEntry(
+                                id = id,
+                                idempotencyKey = key,
+                                productId = productId,
+                                stockMovementId = jsonId(obj, "stockMovementId"),
+                                sourceInvoiceId = rawSourceInvoiceId.takeIf { it > 0L }
+                                    ?.let { invoiceIdMap[it] ?: it },
+                                sourceInvoiceItemId = rawSourceItemId.takeIf { it > 0L }
+                                    ?.let { sourceInvoiceItemIdMap[it] ?: it },
+                                sourceAllocationId = rawAllocationId.takeIf { it > 0L }
+                                    ?.let { allocationIdMap[it] ?: it },
+                                entryType = obj.optString("entryType"),
+                                quantityDelta = obj.optString("quantityDelta"),
+                                valueDelta = obj.optString("valueDelta"),
+                                costOfGoodsSoldDelta = obj.optString("costOfGoodsSoldDelta"),
+                                otherExpenseDelta = obj.optString("otherExpenseDelta"),
+                                resultingQuantity = obj.optString("resultingQuantity"),
+                                resultingValue = obj.optString("resultingValue"),
+                                createdAt = obj.optLong("createdAt", 0L),
+                                documentDateShamsi = obj.optString("documentDateShamsi"),
+                                reversesEntryId = rawReversalId.takeIf { it > 0L }
+                                    ?.let { valuationIdMap[it] ?: it },
+                                valuationStatus = obj.optString("valuationStatus"),
+                                calculationPolicyVersion = obj.optInt("calculationPolicyVersion", 1)
+                            )
+                        )
+                    }
+                    repository.insertInventoryValuationEntriesDirect(newEntries)
                 }
 
                 // Step 9: Financial Transactions

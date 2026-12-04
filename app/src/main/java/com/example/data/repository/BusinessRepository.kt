@@ -4895,6 +4895,9 @@ class BusinessRepository(private val database: AppDatabase) {
         if (items.isNotEmpty()) database.negativeStockCostDao().insertCostAllocations(items)
     }
 
+    suspend fun insertInventoryValuationEntriesDirect(items: List<InventoryValuationEntry>) {
+        if (items.isNotEmpty()) database.inventoryValuationDao().insertAll(items)
+    }
 
     suspend fun getAllDataForBackup(): Map<String, Any> =
         database.withTransaction { getAllDataForBackupSnapshot() }
@@ -4918,6 +4921,7 @@ class BusinessRepository(private val database: AppDatabase) {
             "stock_movements" to stockDao.getAllMovementsDirect(),
             "negative_stock_shortage_layers" to database.negativeStockCostDao().getAllShortageLayersDirect(),
             "negative_stock_cost_allocations" to database.negativeStockCostDao().getAllCostAllocationsDirect(),
+            "inventory_valuation_entries" to database.inventoryValuationDao().getAllDirect(),
             "transactions" to transactionDao.getAllTransactionsDirect(),
             "accounts" to accountAndSettingsDao.getAllAccountsDirect(),
             "settings" to sanitizedSettings,
