@@ -13542,6 +13542,79 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_finalized_invoice_with_valuation_history_keeps_source_rows_immutable() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون ردیف تغییرناپذیر", code = "VAL-IMMUTABLE-ITEM-01", purchasePrice = 0L)
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "VAL-IMMUTABLE-ITEM-01",
+                type = "خرید",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ردیف تغییرناپذیر",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val originalInvoice = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val originalItem = originalInvoice.items.single()
+        val valuationId = db.inventoryValuationDao().insert(
+            InventoryValuationEntry(
+                idempotencyKey = "IMMUTABLE-SOURCE-ITEM-01",
+                productId = productId,
+                sourceInvoiceId = invoiceId,
+                sourceInvoiceItemId = originalItem.id,
+                entryType = "PURCHASE_RECEIPT",
+                quantityDelta = "1",
+                valueDelta = "100",
+                costOfGoodsSoldDelta = "0",
+                otherExpenseDelta = "0",
+                resultingQuantity = "1",
+                resultingValue = "100",
+                createdAt = 1_800_002_000_000L,
+                valuationStatus = "VERIFIED"
+            )
+        )
+
+        // A header-only edit may proceed, but must retain the exact source item row.
+        assertTrue(
+            repository.saveInvoiceWithItems(
+                originalInvoice.invoice.copy(notes = "ویرایش توضیحات بدون تغییر انبار"),
+                originalInvoice.items
+            )
+        )
+        val afterHeaderEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals("ویرایش توضیحات بدون تغییر انبار", afterHeaderEdit.invoice.notes)
+        assertEquals(originalItem, afterHeaderEdit.items.single())
+        assertEquals(valuationId, db.inventoryValuationDao()
+            .findByIdempotencyKey("IMMUTABLE-SOURCE-ITEM-01")!!.id)
+
+        // Changing an item under an immutable valuation event must fail before
+        // deleting or replacing the row referenced by the journal.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    afterHeaderEdit.invoice.copy(subtotal = 200L, finalTotal = 200L),
+                    listOf(afterHeaderEdit.items.single().copy(quantity = 2.0, totalPrice = 200L))
+                )
+            }
+        }
+        val afterRejectedEdit = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(originalItem, afterRejectedEdit.items.single())
+        assertEquals("ویرایش توضیحات بدون تغییر انبار", afterRejectedEdit.invoice.notes)
+        assertEquals(valuationId, db.inventoryValuationDao()
+            .findByIdempotencyKey("IMMUTABLE-SOURCE-ITEM-01")!!.id)
+    }
+
+    @Test
     fun test_backup_restore_accepts_multiple_partial_reversals_of_one_valuation_event() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون برگشت جزئی", code = "VAL-PARTIAL-REV-01", purchasePrice = 100L)
