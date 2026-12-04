@@ -160,6 +160,30 @@ object InventoryValuationCalculator {
         )
     }
 
+    fun salesReturn(
+        state: State,
+        returnedQuantity: BigDecimal,
+        inventoryAssetIncrease: BigDecimal,
+        baseCostOfGoodsSoldReversal: BigDecimal
+    ): Posting {
+        require(returnedQuantity.signum() > 0 &&
+            inventoryAssetIncrease.signum() >= 0 &&
+            baseCostOfGoodsSoldReversal.signum() >= 0
+        ) { "Sales return quantity and cost amounts must be valid." }
+        val resultingValue = state.value.add(inventoryAssetIncrease)
+        require(resultingValue.signum() >= 0) {
+            "Sales return cannot create a negative inventory asset value."
+        }
+        return Posting(
+            quantityDelta = returnedQuantity,
+            valueDelta = inventoryAssetIncrease,
+            costOfGoodsSoldDelta = baseCostOfGoodsSoldReversal.negate(),
+            otherExpenseDelta = ZERO,
+            resultingQuantity = state.quantity.add(returnedQuantity),
+            resultingValue = resultingValue
+        )
+    }
+
     fun purchaseReturn(
         state: State,
         returnedQuantity: BigDecimal,
@@ -171,21 +195,29 @@ object InventoryValuationCalculator {
         require(state.quantity.signum() >= 0 && returnedQuantity <= state.quantity) {
             "Purchase return cannot exceed positive physical stock."
         }
-        val resultingValue = state.value.subtract(historicalReturnedCost)
-        require(resultingValue.signum() >= 0) {
+        val rawResultingValue = state.value.subtract(historicalReturnedCost)
+        require(rawResultingValue.signum() >= 0) {
             "Purchase return would make inventory asset value negative."
         }
         val resultingQuantity = state.quantity.subtract(returnedQuantity)
-        require(resultingQuantity.signum() != 0 || resultingValue.signum() == 0) {
-            "A zero-quantity inventory balance cannot retain a residual asset value."
+        val closesAllStock = resultingQuantity.signum() == 0
+        if (closesAllStock) {
+            require(rawResultingValue.setScale(0, RoundingMode.HALF_UP).signum() == 0) {
+                "A zero-quantity inventory balance cannot retain a material residual asset value."
+            }
         }
+        // The legacy moving-average workflow accepts only a sub-unit rounding
+        // residue when stock reaches zero. Keep the journal balanced by removing
+        // the full remaining asset and recording that residue as a rounding loss.
+        val valueDelta = if (closesAllStock) state.value.negate() else historicalReturnedCost.negate()
+        val roundingVariance = if (closesAllStock) rawResultingValue else ZERO
         return Posting(
             quantityDelta = returnedQuantity.negate(),
-            valueDelta = historicalReturnedCost.negate(),
+            valueDelta = valueDelta,
             costOfGoodsSoldDelta = ZERO,
-            otherExpenseDelta = ZERO,
+            otherExpenseDelta = roundingVariance,
             resultingQuantity = resultingQuantity,
-            resultingValue = resultingValue
+            resultingValue = if (closesAllStock) ZERO else rawResultingValue
         )
     }
 

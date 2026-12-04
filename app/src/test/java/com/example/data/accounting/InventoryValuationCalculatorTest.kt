@@ -116,6 +116,34 @@ class InventoryValuationCalculatorTest {
     }
 
     @Test
+    fun sales_return_reverses_cogs_but_only_adds_the_positive_stock_portion_to_assets() {
+        val result = InventoryValuationCalculator.salesReturn(
+            state = InventoryValuationCalculator.State(d("-2"), d("0")),
+            returnedQuantity = d("3"),
+            inventoryAssetIncrease = d("10"),
+            baseCostOfGoodsSoldReversal = d("30")
+        )
+        assertEquals(d("3"), result.quantityDelta)
+        assertEquals(d("10"), result.valueDelta)
+        assertEquals(d("-30"), result.costOfGoodsSoldDelta)
+        assertEquals(d("1"), result.resultingQuantity)
+        assertEquals(d("10"), result.resultingValue)
+    }
+
+    @Test
+    fun purchase_return_records_a_sub_unit_zero_stock_rounding_variance() {
+        val result = InventoryValuationCalculator.purchaseReturn(
+            state = InventoryValuationCalculator.State(d("1"), d("100.2")),
+            returnedQuantity = d("1"),
+            historicalReturnedCost = d("100")
+        )
+        assertEquals(d("-100.2"), result.valueDelta)
+        assertEquals(d("0.2"), result.otherExpenseDelta)
+        assertEquals(d("0"), result.resultingQuantity)
+        assertEquals(d("0"), result.resultingValue)
+    }
+
+    @Test
     fun rejects_fifo_coverage_that_does_not_match_negative_stock() {
         assertThrows(IllegalArgumentException::class.java) {
             InventoryValuationCalculator.purchaseReceipt(
