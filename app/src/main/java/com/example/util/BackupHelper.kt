@@ -1562,13 +1562,6 @@ object BackupHelper {
             val incomingIdempotencyKeys = (0 until array.length()).mapNotNull { index ->
                 array.optJSONObject(index)?.optString("idempotencyKey")?.takeIf { it.isNotBlank() }
             }.toSet()
-            val incomingReversalTargets = (
-                (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
-                    ?: emptyList())
-                    .filter { it.idempotencyKey !in incomingIdempotencyKeys }
-                    .mapNotNull { it.reversesEntryId }
-                ).toMutableSet()
-
             val allocationProductById = mutableMapOf<Long, Long>()
             (currentData["negative_stock_cost_allocations"] as? List<NegativeStockCostAllocationEntity>
                 ?: emptyList()).forEach { allocation ->
@@ -1653,8 +1646,8 @@ object BackupHelper {
 
                 val reversalId = jsonId(row, "reversesEntryId")
                 if (reversalId != null) {
-                    require(reversalId != id && incomingReversalTargets.add(reversalId)) {
-                        "بازیابی متوقف شد: پیوند برگشت دفتر ارزش‌گذاری خودارجاع یا تکراری است."
+                    require(reversalId != id) {
+                        "بازیابی متوقف شد: پیوند برگشت دفتر ارزش‌گذاری خودارجاع است."
                     }
                     val incomingOriginal = incomingRowsById[reversalId]
                     val original = valuationRefsById[reversalId] ?: incomingOriginal?.let { originalRow ->
