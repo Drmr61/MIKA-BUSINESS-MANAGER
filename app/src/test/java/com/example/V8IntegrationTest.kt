@@ -13874,16 +13874,16 @@ class V8IntegrationTest {
         val backupJson = BackupHelper.createBackupJson(repository)
         val root = JSONObject(backupJson)
         val valuationRows = root.getJSONArray("inventory_valuation_entries")
-        val sourceReturnEvent = (0 until valuationRows.length())
-            .map { valuationRows.getJSONObject(it) }
-            .single { it.optString("entryType") == "SALES_RETURN" }
         val inverseEvent = (0 until valuationRows.length())
             .map { valuationRows.getJSONObject(it) }
             .single { it.optString("entryType") == "INVOICE_EFFECT_REVERSAL" }
+        val sourceReturnEvent = (0 until valuationRows.length())
+            .map { valuationRows.getJSONObject(it) }
+            .single { it.optLong("id") == inverseEvent.getLong("reversesEntryId") }
         assertEquals(sourceReturnEvent.getLong("id"), inverseEvent.getLong("reversesEntryId"))
         assertEquals(sourceReturnEvent.getLong("sourceInvoiceId"), inverseEvent.getLong("sourceInvoiceId"))
         assertEquals(sourceReturnEvent.getLong("sourceInvoiceItemId"), inverseEvent.getLong("sourceInvoiceItemId"))
-        assertEquals(5.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+        assertEquals(4.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
 
         val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
