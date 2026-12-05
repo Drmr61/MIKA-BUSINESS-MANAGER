@@ -63,6 +63,68 @@ class BusinessRepository(private val database: AppDatabase) {
     private val inventoryQuantityTolerance = BigDecimal("0.00000001")
 
     /**
+     * Imports a provable pre-weighted-cost inventory balance into the append-only
+     * valuation journal. This is deliberately limited to a completely legacy
+     * movement chain (no cost snapshots and no existing valuation entries).
+     * Ambiguous histories are not guessed or silently valued.
+     */
+    private suspend fun ensureLegacyOpeningValuationEntry(product: Product) {
+        val dao = database.inventoryValuationDao()
+        if (dao.getLatestForProductDirect(product.id) != null) return
+
+        val movements = stockDao.getMovementsForProductDirect(product.id).sortedBy { it.id }
+        if (movements.isEmpty()) return
+        require(movements.all {
+            it.previousPurchaseUnitCost == null && it.newPurchaseUnitCost == null
+        }) {
+            "گردش انبار کالا دارای تصویر بهای جدید است اما دفتر ارزش‌گذاری ندارد؛ بازسازی خودکار مجاز نیست."
+        }
+
+        var expectedPrevious = movements.first().previousStock
+        require(expectedPrevious.isFinite()) {
+            "مانده آغازین گردش قدیمی کالا معتبر نیست؛ دفتر ارزش‌گذاری ایجاد نشد."
+        }
+        movements.forEach { movement ->
+            require(
+                movement.previousStock.isFinite() &&
+                    movement.quantity.isFinite() &&
+                    movement.newStock.isFinite() &&
+                    kotlin.math.abs(movement.previousStock - expectedPrevious) <= 1e-8 &&
+                    kotlin.math.abs(movement.previousStock + movement.quantity - movement.newStock) <= 1e-8
+            ) {
+                "زنجیره گردش قدیمی کالا پیوستگی ندارد؛ برای جلوگیری از ثبت بهای افتتاحیه اشتباه، عملیات متوقف شد."
+            }
+            expectedPrevious = movement.newStock
+        }
+        require(kotlin.math.abs(expectedPrevious - product.currentStock) <= 1e-8) {
+            "آخرین گردش قدیمی با موجودی فعلی کالا تطبیق ندارد؛ بازسازی دفتر ارزش‌گذاری متوقف شد."
+        }
+
+        val quantity = BigDecimal.valueOf(product.currentStock)
+        val isPositiveStock = quantity.signum() > 0
+        val value = if (isPositiveStock) {
+            quantity.multiply(BigDecimal.valueOf(product.purchasePrice))
+        } else BigDecimal.ZERO
+        dao.insert(
+            InventoryValuationEntry(
+                idempotencyKey = "LEGACY_OPENING_PRODUCT_${product.id}",
+                productId = product.id,
+                entryType = "OPENING",
+                quantityDelta = InventoryValuationCalculator.canonical(quantity),
+                valueDelta = InventoryValuationCalculator.canonical(value),
+                costOfGoodsSoldDelta = "0",
+                otherExpenseDelta = "0",
+                resultingQuantity = InventoryValuationCalculator.canonical(quantity),
+                resultingValue = InventoryValuationCalculator.canonical(value),
+                createdAt = movements.first().timestamp,
+                documentDateShamsi = movements.first().dateShamsi,
+                valuationStatus = if (isPositiveStock) "ESTIMATED" else "NEEDS_REVIEW",
+                calculationPolicyVersion = 1
+            )
+        )
+    }
+
+    /**
      * Reads the append-only valuation projection and verifies that it still agrees
      * with the physical Product balance before any new stock event is posted.
      * Room 19 migration creates an estimated opening row for every non-zero balance.
@@ -508,6 +570,13 @@ class BusinessRepository(private val database: AppDatabase) {
             // Ignore stale/edited stock values submitted by the product information form.
             val effectivePurchasePrice =
                 if (weightedCostInitialized) current.purchasePrice else product.purchasePrice
+            // A Room 17->18 migration seeds this row for real installations. Tests,
+            // restored legacy stores, and databases created before that cutover may
+            // still contain only pre-snapshot movements. Reconstruct only when the
+            // complete legacy movement chain proves the current physical balance.
+            if (!weightedCostInitialized && !current.isService) {
+                ensureLegacyOpeningValuationEntry(current)
+            }
             productDao.updateProduct(
                 product.copy(
                     currentStock = current.currentStock,
