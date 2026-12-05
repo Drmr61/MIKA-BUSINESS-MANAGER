@@ -5428,7 +5428,7 @@ class V8IntegrationTest {
 
         val backupJson = BackupHelper.createBackupJson(repository)
         val backupRoot = JSONObject(backupJson)
-        assertEquals(5, backupRoot.getInt("version"))
+        assertEquals(6, backupRoot.getInt("version"))
         assertEquals(1, backupRoot.getJSONArray("negative_stock_shortage_layers").length())
         assertEquals(3, backupRoot.getJSONArray("negative_stock_cost_allocations").length())
 
@@ -12977,7 +12977,7 @@ class V8IntegrationTest {
         )
         val before = db.customerDao().getAllCustomersDirect()
         val unsupported = JSONObject()
-             .put("version", 6)
+             .put("version", 7)
             .put("customers", JSONArray().put(
                 JSONObject()
                     .put("id", 999_991L)
@@ -13407,7 +13407,7 @@ class V8IntegrationTest {
 
         val backupJson = BackupHelper.createBackupJson(repository)
         val root = JSONObject(backupJson)
-        assertEquals(5, root.getInt("version"))
+        assertEquals(6, root.getInt("version"))
         assertTrue(root.has("inventory_valuation_entries"))
         val backedUpItem = (0 until root.getJSONArray("invoice_items").length())
             .map { root.getJSONArray("invoice_items").getJSONObject(it) }

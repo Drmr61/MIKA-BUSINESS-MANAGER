@@ -20,7 +20,7 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 5)
+        root.put("version", 6)
         root.put("schemaVersion", 5)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
@@ -1770,7 +1770,7 @@ object BackupHelper {
         return try {
             val root = JSONObject(jsonString)
 
-            // Backward compatibility: old v1-v5 backups are supported. Partial legacy
+            // Backward compatibility: old v1-v6 backups are supported. Partial legacy
             // payloads without a version remain accepted for existing import workflows.
             // Reject malformed or future versions before opening the write transaction.
             if (root.has("version")) {
@@ -1782,7 +1782,7 @@ object BackupHelper {
                 require(
                     backupVersion.isFinite() &&
                         backupVersion % 1.0 == 0.0 &&
-                        backupVersion in 1.0..5.0
+                        backupVersion in 1.0..6.0
                 ) {
                     "بازیابی متوقف شد: نسخه فایل پشتیبان پشتیبانی نمی‌شود."
                 }
