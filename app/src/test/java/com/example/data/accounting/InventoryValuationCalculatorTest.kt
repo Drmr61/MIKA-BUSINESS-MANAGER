@@ -73,7 +73,7 @@ class InventoryValuationCalculatorTest {
         assertDecimalEquals(d("33.333333333333"), adjustments[0].actualCost)
         assertDecimalEquals(d("33.333333333334"), adjustments[1].actualCost)
         assertDecimalEquals(d("33.333333333333"), result.posting.valueDelta)
-        assertEquals(
+        assertDecimalEquals(
             d("100"),
             adjustments.fold(result.posting.valueDelta) { total, row -> total.add(row.actualCost) }
         )
