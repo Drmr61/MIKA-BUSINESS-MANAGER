@@ -13862,8 +13862,13 @@ class V8IntegrationTest {
         )
         val returnInvoice = repository.getInvoiceWithItemsDirect(returnId)!!
         repository.saveInvoiceWithItems(
-            returnInvoice.invoice.copy(notes = "تغییر شرح بدون تغییر موجودی"),
-            returnInvoice.items
+            returnInvoice.invoice.copy(
+                subtotal = 50L,
+                finalTotal = 50L,
+                remainingBalance = 50L,
+                notes = "تغییر مقدار برگشت با حفظ رویداد تاریخی"
+            ),
+            listOf(returnInvoice.items.single().copy(quantity = 0.5, totalPrice = 50L))
         )
 
         val backupJson = BackupHelper.createBackupJson(repository)
@@ -13878,7 +13883,24 @@ class V8IntegrationTest {
         assertEquals(sourceReturnEvent.getLong("id"), inverseEvent.getLong("reversesEntryId"))
         assertEquals(sourceReturnEvent.getLong("sourceInvoiceId"), inverseEvent.getLong("sourceInvoiceId"))
         assertEquals(sourceReturnEvent.getLong("sourceInvoiceItemId"), inverseEvent.getLong("sourceInvoiceItemId"))
-        assertTrue(BackupHelper.restoreBackupFromJson(backupJson, repository))
+        assertEquals(5.5, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
+            val restoredRows = restoredDb.invoiceDao().getAllInvoiceItemsDirect()
+                .filter { it.invoiceId == returnId }
+            assertEquals(2, restoredRows.size)
+            assertEquals(1, restoredRows.count { it.isCurrent })
+            assertEquals(1, restoredRows.count { !it.isCurrent })
+            val restoredJournal = restoredDb.inventoryValuationDao().getForSourceInvoiceDirect(returnId)
+            assertEquals(1, restoredJournal.count { it.entryType == "INVOICE_EFFECT_REVERSAL" })
+        } finally {
+            restoredDb.close()
+        }
     }
 
 }
