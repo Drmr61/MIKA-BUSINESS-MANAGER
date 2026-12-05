@@ -13839,4 +13839,46 @@ class V8IntegrationTest {
         assertEquals(valuationBefore, db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId))
     }
 
+    @Test
+    fun test_backup_semantic_validation_accepts_invoice_effect_reversal_of_a_return_event() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون زنجیره برگشت"))
+        val productId = repository.saveProduct(Product(name = "کالای آزمون زنجیره برگشت", purchasePrice = 40L, currentStock = 5.0))
+        val sourceSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-SOURCE-RETURN-REVERSAL-20",
+                type = "فروش", customerId = customerId, customerName = "مشتری آزمون زنجیره برگشت",
+                subtotal = 100L, finalTotal = 100L, remainingBalance = 100L, status = "قطعی"
+            ),
+            listOf(InvoiceItem(productId = productId, productName = "کالای آزمون زنجیره برگشت", quantity = 1.0, unitPrice = 100L, totalPrice = 100L, purchaseUnitCost = 40L))
+        )
+        val sourceItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-RETURN-REVERSAL-20",
+                type = "برگشت_فروش", customerId = customerId, customerName = "مشتری آزمون زنجیره برگشت",
+                subtotal = 100L, finalTotal = 100L, remainingBalance = 100L, sourceInvoiceId = sourceSaleId, status = "قطعی"
+            ),
+            listOf(InvoiceItem(productId = productId, productName = "کالای آزمون زنجیره برگشت", quantity = 1.0, unitPrice = 100L, totalPrice = 100L, sourceInvoiceItemId = sourceItem.id))
+        )
+        val returnInvoice = repository.getInvoiceWithItemsDirect(returnId)!!
+        repository.saveInvoiceWithItems(
+            returnInvoice.invoice.copy(notes = "تغییر شرح بدون تغییر موجودی"),
+            returnInvoice.items
+        )
+
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val root = JSONObject(backupJson)
+        val valuationRows = root.getJSONArray("inventory_valuation_entries")
+        val sourceReturnEvent = (0 until valuationRows.length())
+            .map { valuationRows.getJSONObject(it) }
+            .single { it.optString("entryType") == "SALES_RETURN" }
+        val inverseEvent = (0 until valuationRows.length())
+            .map { valuationRows.getJSONObject(it) }
+            .single { it.optString("entryType") == "INVOICE_EFFECT_REVERSAL" }
+        assertEquals(sourceReturnEvent.getLong("id"), inverseEvent.getLong("reversesEntryId"))
+        assertEquals(sourceReturnEvent.getLong("sourceInvoiceId"), inverseEvent.getLong("sourceInvoiceId"))
+        assertEquals(sourceReturnEvent.getLong("sourceInvoiceItemId"), inverseEvent.getLong("sourceInvoiceItemId"))
+        assertTrue(BackupHelper.restoreBackupFromJson(backupJson, repository))
+    }
+
 }

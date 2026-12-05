@@ -1548,13 +1548,22 @@ object BackupHelper {
                 val id: Long,
                 val productId: Long,
                 val createdAt: Long,
-                val reversesEntryId: Long?
+                val reversesEntryId: Long?,
+                val entryType: String,
+                val sourceInvoiceId: Long?,
+                val sourceInvoiceItemId: Long?
             )
             val valuationRefsById = mutableMapOf<Long, ValuationRef>()
             (currentData["inventory_valuation_entries"] as? List<InventoryValuationEntry>
                 ?: emptyList()).forEach { entry ->
                 valuationRefsById[entry.id] = ValuationRef(
-                    entry.id, entry.productId, entry.createdAt, entry.reversesEntryId
+                    entry.id,
+                    entry.productId,
+                    entry.createdAt,
+                    entry.reversesEntryId,
+                    entry.entryType,
+                    entry.sourceInvoiceId,
+                    entry.sourceInvoiceItemId
                 )
             }
             val incomingRowsById = (0 until array.length()).mapNotNull { index ->
@@ -1653,11 +1662,30 @@ object BackupHelper {
                             originalRow.optLong("id", 0L),
                             originalRow.optLong("productId", 0L),
                             originalRow.optLong("createdAt", 0L),
-                            jsonId(originalRow, "reversesEntryId")
+                            jsonId(originalRow, "reversesEntryId"),
+                            originalRow.optString("entryType"),
+                            jsonId(originalRow, "sourceInvoiceId"),
+                            jsonId(originalRow, "sourceInvoiceItemId")
                         )
                     }
-                    require(original != null && original.reversesEntryId == null) {
-                        "بازیابی متوقف شد: برگشت دفتر ارزش‌گذاری باید به یک رویداد اصلی موجود متصل باشد، نه به برگشت دیگری."
+                    require(original != null) {
+                        "بازیابی متوقف شد: رویداد اصلی دفتر ارزش‌گذاری برای برگشت پیدا نشد."
+                    }
+                    val isInvoiceEffectReversal = row.optString("entryType") == "INVOICE_EFFECT_REVERSAL"
+                    if (isInvoiceEffectReversal) {
+                        require(
+                            original.entryType != "INVOICE_EFFECT_REVERSAL" &&
+                                original.sourceInvoiceId != null &&
+                                original.sourceInvoiceItemId != null &&
+                                original.sourceInvoiceId == jsonId(row, "sourceInvoiceId") &&
+                                original.sourceInvoiceItemId == jsonId(row, "sourceInvoiceItemId")
+                        ) {
+                            "بازیابی متوقف شد: رویداد اصلاحی باید دقیقاً به همان رویداد برگشت‌خورده و ردیف مبدأ آن متصل باشد."
+                        }
+                    } else {
+                        require(original.reversesEntryId == null) {
+                            "بازیابی متوقف شد: برگشت عادی دفتر ارزش‌گذاری نمی‌تواند به یک رویداد برگشت دیگر متصل شود."
+                        }
                     }
                     require(original.productId == productId) {
                         "بازیابی متوقف شد: برگشت دفتر ارزش‌گذاری به کالای متفاوتی متصل شده است."
@@ -1671,7 +1699,15 @@ object BackupHelper {
                 }
                 valuationRefsById.putIfAbsent(
                     id,
-                    ValuationRef(id, productId, row.optLong("createdAt", 0L), reversalId)
+                    ValuationRef(
+                        id,
+                        productId,
+                        row.optLong("createdAt", 0L),
+                        reversalId,
+                        row.optString("entryType"),
+                        jsonId(row, "sourceInvoiceId"),
+                        jsonId(row, "sourceInvoiceItemId")
+                    )
                 )
             }
         }

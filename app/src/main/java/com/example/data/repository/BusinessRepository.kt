@@ -3297,6 +3297,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 .filter { it.productId == productId }
                 .maxByOrNull { it.id }
             val latestInvoiceEntry = productEntries.maxBy { it.id }
+            val reversalCreatedAt = maxOf(
+                System.currentTimeMillis(),
+                productEntries.maxOf { it.createdAt }
+            )
             require(latestForProduct?.id == latestInvoiceEntry.id) {
                 "برای کالای این فاکتور رویداد ارزش‌گذاری جدیدتری وجود دارد؛ بازپخش امن تاریخچه ممکن نیست."
             }
@@ -3317,7 +3321,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     entryType = "INVOICE_EFFECT_REVERSAL",
                     posting = posting,
                     valuationStatus = original.valuationStatus,
-                    createdAt = System.currentTimeMillis(),
+                    createdAt = reversalCreatedAt,
                     documentDateShamsi = PersianDateHelper.getTodayPersianString(),
                     sourceInvoiceId = invoice.id,
                     sourceInvoiceItemId = sourceItemId,
