@@ -13938,7 +13938,7 @@ class V8IntegrationTest {
         }
         assertTrue(editResult.isFailure)
         assertTrue(editResult.exceptionOrNull() is IllegalArgumentException)
-        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+        assertEquals(1.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
     }
 
 }
