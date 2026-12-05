@@ -79,6 +79,9 @@ interface InvoiceDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoiceItems(items: List<InvoiceItem>)
 
+    @Update
+    suspend fun updateInvoiceItems(items: List<InvoiceItem>): Int
+
     // Strict insertion for repository-controlled invoice edits. Existing identities
     // must never be silently replaced by a row from another invoice.
     @Insert(onConflict = OnConflictStrategy.ABORT)

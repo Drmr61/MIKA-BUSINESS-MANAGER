@@ -245,7 +245,7 @@ class BusinessRepository(private val database: AppDatabase) {
             ) {
                 "گردش انبار و رویداد دفتر ارزش‌گذاری با یکدیگر همخوانی ندارند."
             }
-        } else if (entryType == "INVOICE_EDIT_REVERSAL") {
+        } else if (entryType == "INVOICE_EFFECT_REVERSAL") {
             val originalId = reversesEntryId
                 ?: throw IllegalArgumentException("رویداد معکوس دفتر باید به رویداد اصلی متصل باشد.")
             val original = dao.getByIdDirect(originalId)
@@ -254,7 +254,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 original.productId == productId &&
                     original.sourceInvoiceId == sourceInvoiceId &&
                     original.sourceInvoiceItemId == sourceInvoiceItemId &&
-                    original.entryType != "INVOICE_EDIT_REVERSAL"
+                    original.entryType != "INVOICE_EFFECT_REVERSAL"
             ) {
                 "پیوند رویداد معکوس با رویداد اصلی دفتر ارزش‌گذاری معتبر نیست."
             }
@@ -1470,8 +1470,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 if (existingValuationHistory.isNotEmpty()) {
                     // A valuation-linked item identity is immutable. If the stock effect
                     // changes, archive it and insert a fresh current revision.
-                    preserveExistingInvoiceItemRows = preserveInventoryEffectsOnEdit &&
-                        items.sortedBy { it.id } == existingItemRows.sortedBy { it.id }
+                    preserveExistingInvoiceItemRows = preserveInventoryEffectsOnEdit
                     archiveInvoiceItemsOnEdit = !preserveExistingInvoiceItemRows
                 }
                 if (!preserveInventoryEffectsOnEdit) {
@@ -1613,7 +1612,11 @@ class BusinessRepository(private val database: AppDatabase) {
             mappedItems.map { it.copy(id = 0L, isCurrent = true) }
         } else mappedItems
         val persistedItems = if (preserveExistingInvoiceItemRows) {
-            originalItemsById.values.sortedBy { it.id }
+            val updatedCount = invoiceDao.updateInvoiceItems(mappedItems)
+            require(updatedCount == mappedItems.size) {
+                "ردیف‌های فعال فاکتور برای به‌روزرسانی امن به‌طور کامل پیدا نشدند."
+            }
+            mappedItems
         } else if (itemsForPersistence.isNotEmpty()) {
             val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(itemsForPersistence)
             require(insertedItemIds.size == itemsForPersistence.size && insertedItemIds.all { it > 0L }) {
@@ -3278,12 +3281,12 @@ class BusinessRepository(private val database: AppDatabase) {
         val dao = database.inventoryValuationDao()
         val allEntries = dao.getAllDirect()
         val alreadyReversedIds = allEntries.asSequence()
-            .filter { it.entryType == "INVOICE_EDIT_REVERSAL" }
+            .filter { it.entryType == "INVOICE_EFFECT_REVERSAL" }
             .mapNotNull { it.reversesEntryId }
             .toSet()
         val activeInvoiceEntries = allEntries.filter { entry ->
             entry.sourceInvoiceId == invoice.id &&
-                entry.entryType != "INVOICE_EDIT_REVERSAL" &&
+                entry.entryType != "INVOICE_EFFECT_REVERSAL" &&
                 entry.id !in alreadyReversedIds
         }
         if (activeInvoiceEntries.isEmpty()) return
@@ -3309,9 +3312,9 @@ class BusinessRepository(private val database: AppDatabase) {
                     resultingValue = original.resultingValue.toBigDecimal().subtract(original.valueDelta.toBigDecimal())
                 )
                 appendInventoryValuationEntry(
-                    idempotencyKey = "invoice-edit-reversal:${invoice.id}:${original.id}",
+                    idempotencyKey = "invoice-effect-reversal:${invoice.id}:${original.id}",
                     productId = productId,
-                    entryType = "INVOICE_EDIT_REVERSAL",
+                    entryType = "INVOICE_EFFECT_REVERSAL",
                     posting = posting,
                     valuationStatus = original.valuationStatus,
                     createdAt = System.currentTimeMillis(),

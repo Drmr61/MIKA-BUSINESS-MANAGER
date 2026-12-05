@@ -13800,12 +13800,43 @@ class V8IntegrationTest {
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
 
         val reversal = db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId).single {
-            it.entryType == "INVOICE_EDIT_REVERSAL" && it.reversesEntryId == originalValuation.id
+            it.entryType == "INVOICE_EFFECT_REVERSAL" && it.reversesEntryId == originalValuation.id
         }
         assertEquals(originalItem.id, reversal.sourceInvoiceItemId)
         assertEquals(0, java.math.BigDecimal("5").compareTo(
             db.inventoryValuationDao().getLatestForProductDirect(productId)!!.resultingQuantity.toBigDecimal()
         ))
+    }
+
+    @Test
+    fun test_editing_sale_price_keeps_valuation_line_identity_when_stock_effect_is_unchanged() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون تغییر قیمت فروش"))
+        val productId = repository.saveProduct(Product(name = "کالای تغییر قیمت فروش", purchasePrice = 40L, salePrice = 100L, currentStock = 5.0))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-PRICE-ONLY-REVISION-20",
+                type = "فروش", customerId = customerId, customerName = "مشتری آزمون تغییر قیمت فروش",
+                subtotal = 100L, finalTotal = 100L, remainingBalance = 100L, status = "قطعی"
+            ),
+            listOf(InvoiceItem(
+                productId = productId, productName = "کالای تغییر قیمت فروش", quantity = 1.0,
+                unitPrice = 100L, totalPrice = 100L, purchaseUnitCost = 40L
+            ))
+        )
+        val before = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val originalItemId = before.items.single().id
+        val valuationBefore = db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId)
+
+        repository.saveInvoiceWithItems(
+            before.invoice.copy(subtotal = 120L, finalTotal = 120L, remainingBalance = 120L),
+            listOf(before.items.single().copy(unitPrice = 120L, totalPrice = 120L))
+        )
+
+        val after = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(originalItemId, after.items.single().id)
+        assertEquals(120L, after.items.single().unitPrice)
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+        assertEquals(valuationBefore, db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId))
     }
 
 }
