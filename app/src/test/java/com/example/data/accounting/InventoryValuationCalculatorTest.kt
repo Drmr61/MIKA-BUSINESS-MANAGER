@@ -8,6 +8,12 @@ import org.junit.Test
 class InventoryValuationCalculatorTest {
     private fun d(value: String) = BigDecimal(value)
 
+    // BigDecimal.equals compares scale as well as numeric value. These tests
+    // specify accounting amounts, so compare their numeric value explicitly.
+    private fun assertDecimalEquals(expected: BigDecimal, actual: BigDecimal) {
+        assertEquals(0, expected.compareTo(actual))
+    }
+
     @Test
     fun sale_consumes_positive_inventory_at_its_moving_average_value() {
         val result = InventoryValuationCalculator.sale(
@@ -15,11 +21,11 @@ class InventoryValuationCalculatorTest {
             soldQuantity = d("2"),
             provisionalUnitCost = d("10")
         )
-        assertEquals(d("-2"), result.quantityDelta)
-        assertEquals(d("-20"), result.valueDelta)
-        assertEquals(d("20"), result.costOfGoodsSoldDelta)
-        assertEquals(d("3"), result.resultingQuantity)
-        assertEquals(d("30"), result.resultingValue)
+        assertDecimalEquals(d("-2"), result.quantityDelta)
+        assertDecimalEquals(d("-20"), result.valueDelta)
+        assertDecimalEquals(d("20"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("3"), result.resultingQuantity)
+        assertDecimalEquals(d("30"), result.resultingValue)
     }
 
     @Test
@@ -29,10 +35,10 @@ class InventoryValuationCalculatorTest {
             soldQuantity = d("2.5"),
             provisionalUnitCost = d("10")
         )
-        assertEquals(d("-12"), result.valueDelta)
-        assertEquals(d("27"), result.costOfGoodsSoldDelta)
-        assertEquals(d("-1.5"), result.resultingQuantity)
-        assertEquals(d("0"), result.resultingValue)
+        assertDecimalEquals(d("-12"), result.valueDelta)
+        assertDecimalEquals(d("27"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("-1.5"), result.resultingQuantity)
+        assertDecimalEquals(d("0"), result.resultingValue)
     }
 
     @Test
@@ -45,11 +51,11 @@ class InventoryValuationCalculatorTest {
                 InventoryValuationCalculator.FifoCoverage(d("2"), d("10"))
             )
         )
-        assertEquals(d("3"), result.posting.resultingQuantity)
-        assertEquals(d("90"), result.posting.valueDelta)
-        assertEquals(d("90"), result.posting.resultingValue)
-        assertEquals(d("40"), result.fifoAdjustments.single().costOfGoodsSoldDelta)
-        assertEquals(d("60"), result.fifoAdjustments.single().actualCost)
+        assertDecimalEquals(d("3"), result.posting.resultingQuantity)
+        assertDecimalEquals(d("90"), result.posting.valueDelta)
+        assertDecimalEquals(d("90"), result.posting.resultingValue)
+        assertDecimalEquals(d("40"), result.fifoAdjustments.single().costOfGoodsSoldDelta)
+        assertDecimalEquals(d("60"), result.fifoAdjustments.single().actualCost)
     }
 
     @Test
@@ -64,9 +70,9 @@ class InventoryValuationCalculatorTest {
             )
         )
         val adjustments = result.fifoAdjustments
-        assertEquals(d("33.333333333333"), adjustments[0].actualCost)
-        assertEquals(d("33.333333333334"), adjustments[1].actualCost)
-        assertEquals(d("33.333333333333"), result.posting.valueDelta)
+        assertDecimalEquals(d("33.333333333333"), adjustments[0].actualCost)
+        assertDecimalEquals(d("33.333333333334"), adjustments[1].actualCost)
+        assertDecimalEquals(d("33.333333333333"), result.posting.valueDelta)
         assertEquals(
             d("100"),
             adjustments.fold(result.posting.valueDelta) { total, row -> total.add(row.actualCost) }
@@ -80,11 +86,11 @@ class InventoryValuationCalculatorTest {
             returnedQuantity = d("1"),
             historicalReturnedCost = d("40")
         )
-        assertEquals(d("-1"), result.quantityDelta)
-        assertEquals(d("-40"), result.valueDelta)
-        assertEquals(d("4"), result.resultingQuantity)
-        assertEquals(d("160"), result.resultingValue)
-        assertEquals(d("0"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("-1"), result.quantityDelta)
+        assertDecimalEquals(d("-40"), result.valueDelta)
+        assertDecimalEquals(d("4"), result.resultingQuantity)
+        assertDecimalEquals(d("160"), result.resultingValue)
+        assertDecimalEquals(d("0"), result.costOfGoodsSoldDelta)
     }
 
     @Test
@@ -95,11 +101,11 @@ class InventoryValuationCalculatorTest {
             unitCost = d("30"),
             isWriteOff = true
         )
-        assertEquals(d("-30"), result.valueDelta)
-        assertEquals(d("30"), result.otherExpenseDelta)
-        assertEquals(d("0"), result.costOfGoodsSoldDelta)
-        assertEquals(d("2"), result.resultingQuantity)
-        assertEquals(d("60"), result.resultingValue)
+        assertDecimalEquals(d("-30"), result.valueDelta)
+        assertDecimalEquals(d("30"), result.otherExpenseDelta)
+        assertDecimalEquals(d("0"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("2"), result.resultingQuantity)
+        assertDecimalEquals(d("60"), result.resultingValue)
     }
 
     @Test
@@ -110,9 +116,9 @@ class InventoryValuationCalculatorTest {
             unitCost = d("30"),
             isWriteOff = false
         )
-        assertEquals(d("-30"), result.valueDelta)
-        assertEquals(d("0"), result.otherExpenseDelta)
-        assertEquals(d("0"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("-30"), result.valueDelta)
+        assertDecimalEquals(d("0"), result.otherExpenseDelta)
+        assertDecimalEquals(d("0"), result.costOfGoodsSoldDelta)
     }
 
     @Test
@@ -123,11 +129,11 @@ class InventoryValuationCalculatorTest {
             inventoryAssetIncrease = d("10"),
             baseCostOfGoodsSoldReversal = d("30")
         )
-        assertEquals(d("3"), result.quantityDelta)
-        assertEquals(d("10"), result.valueDelta)
-        assertEquals(d("-30"), result.costOfGoodsSoldDelta)
-        assertEquals(d("1"), result.resultingQuantity)
-        assertEquals(d("10"), result.resultingValue)
+        assertDecimalEquals(d("3"), result.quantityDelta)
+        assertDecimalEquals(d("10"), result.valueDelta)
+        assertDecimalEquals(d("-30"), result.costOfGoodsSoldDelta)
+        assertDecimalEquals(d("1"), result.resultingQuantity)
+        assertDecimalEquals(d("10"), result.resultingValue)
     }
 
     @Test
@@ -137,10 +143,10 @@ class InventoryValuationCalculatorTest {
             returnedQuantity = d("1"),
             historicalReturnedCost = d("100")
         )
-        assertEquals(d("-100.2"), result.valueDelta)
-        assertEquals(d("0.2"), result.otherExpenseDelta)
-        assertEquals(d("0"), result.resultingQuantity)
-        assertEquals(d("0"), result.resultingValue)
+        assertDecimalEquals(d("-100.2"), result.valueDelta)
+        assertDecimalEquals(d("0.2"), result.otherExpenseDelta)
+        assertDecimalEquals(d("0"), result.resultingQuantity)
+        assertDecimalEquals(d("0"), result.resultingValue)
     }
 
     @Test
