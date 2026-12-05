@@ -1477,10 +1477,12 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
                 val existingValuationHistory =
                     database.inventoryValuationDao().getForSourceInvoiceDirect(existingInvoice.id)
+                // Whenever the inventory effect is unchanged, retain item IDs even
+                // for legacy invoices without a valuation journal. FIFO/shortage
+                // dependencies can still reference those identities.
+                preserveExistingInvoiceItemRows = preserveInventoryEffectsOnEdit
                 if (existingValuationHistory.isNotEmpty()) {
-                    // A valuation-linked item identity is immutable. If the stock effect
-                    // changes, archive it and insert a fresh current revision.
-                    preserveExistingInvoiceItemRows = preserveInventoryEffectsOnEdit
+                    // Changed valuation-backed lines are archived, never deleted.
                     archiveInvoiceItemsOnEdit = !preserveExistingInvoiceItemRows
                 }
                 if (!preserveInventoryEffectsOnEdit) {
@@ -3563,7 +3565,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         "نسخه فعال ردیف‌های فاکتور هنگام بایگانی تغییر کرده است؛ ویرایش متوقف شد."
                     }
                 }
-                !preserveInventoryEffects || !hasValuationHistory ->
+                !preserveInventoryEffects ->
                     invoiceDao.deleteItemsForInvoice(invoice.id)
             }
             invoiceDao.deletePaymentsForInvoice(invoice.id)

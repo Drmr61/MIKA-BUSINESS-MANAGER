@@ -13941,4 +13941,31 @@ class V8IntegrationTest {
         assertEquals(1.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
     }
 
+    @Test
+    fun test_non_inventory_service_invoice_edit_without_valuation_keeps_item_identity() = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون فاکتور خدمات"))
+        val serviceId = repository.saveProduct(Product(name = "خدمت آزمون تغییر قیمت", isService = true))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SERVICE-PRICE-ONLY-IDENTITY-20",
+                type = "فروش", customerId = customerId, customerName = "مشتری آزمون فاکتور خدمات",
+                subtotal = 100L, finalTotal = 100L, remainingBalance = 100L, status = "قطعی"
+            ),
+            listOf(InvoiceItem(productId = serviceId, productName = "خدمت آزمون تغییر قیمت", quantity = 1.0, unitPrice = 100L, totalPrice = 100L))
+        )
+        val before = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertTrue(db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId).isEmpty())
+        val originalItemId = before.items.single().id
+
+        repository.saveInvoiceWithItems(
+            before.invoice.copy(subtotal = 120L, finalTotal = 120L, remainingBalance = 120L),
+            listOf(before.items.single().copy(unitPrice = 120L, totalPrice = 120L))
+        )
+
+        val after = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(originalItemId, after.items.single().id)
+        assertEquals(120L, after.items.single().unitPrice)
+        assertTrue(db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId).isEmpty())
+    }
+
 }
