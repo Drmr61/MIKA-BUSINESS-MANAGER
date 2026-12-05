@@ -57,17 +57,24 @@ interface InvoiceDao {
     suspend fun deleteInvoice(invoice: Invoice)
 
     // Items
-    @Query("SELECT * FROM invoice_items ORDER BY id ASC")
+    @Query("SELECT * FROM invoice_items WHERE isCurrent = 1 ORDER BY id ASC")
     fun getAllInvoiceItems(): Flow<List<InvoiceItem>>
 
+    // Includes current and archived revisions for backup, audit and integrity checks.
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllInvoiceItemsDirect(): List<InvoiceItem>
 
-    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    @Query("SELECT * FROM invoice_items WHERE isCurrent = 1 ORDER BY id ASC")
+    suspend fun getAllCurrentInvoiceItemsDirect(): List<InvoiceItem>
+
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId AND isCurrent = 1 ORDER BY id ASC")
     fun getItemsForInvoice(invoiceId: Long): Flow<List<InvoiceItem>>
 
-    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId AND isCurrent = 1 ORDER BY id ASC")
     suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
+
+    @Query("UPDATE invoice_items SET isCurrent = 0 WHERE invoiceId = :invoiceId AND isCurrent = 1")
+    suspend fun archiveCurrentItemsForInvoice(invoiceId: Long): Int
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoiceItems(items: List<InvoiceItem>)

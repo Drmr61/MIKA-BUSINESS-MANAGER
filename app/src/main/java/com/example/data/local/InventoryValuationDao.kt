@@ -14,6 +14,9 @@ interface InventoryValuationDao {
     @Query("SELECT * FROM inventory_valuation_entries WHERE idempotencyKey = :key LIMIT 1")
     suspend fun findByIdempotencyKey(key: String): InventoryValuationEntry?
 
+    @Query("SELECT * FROM inventory_valuation_entries WHERE id = :id LIMIT 1")
+    suspend fun getByIdDirect(id: Long): InventoryValuationEntry?
+
     @Query("SELECT * FROM inventory_valuation_entries WHERE productId = :productId ORDER BY id ASC")
     fun observeForProduct(productId: Long): Flow<List<InventoryValuationEntry>>
 

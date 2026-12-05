@@ -46,7 +46,10 @@ data class Invoice(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["invoiceId"])]
+    indices = [
+        Index(value = ["invoiceId"]),
+        Index(value = ["invoiceId", "isCurrent"])
+    ]
 )
 data class InvoiceItem(
     @PrimaryKey(autoGenerate = true)
@@ -64,5 +67,7 @@ data class InvoiceItem(
     val purchaseLineNetValueExact: String? = null,
     val purchaseUnitCostExact: String? = null,
     @androidx.room.ColumnInfo(defaultValue = "'LEGACY_ESTIMATED'")
-    val costSnapshotStatus: String = "LEGACY_ESTIMATED"
+    val costSnapshotStatus: String = "LEGACY_ESTIMATED",
+    @androidx.room.ColumnInfo(defaultValue = "1")
+    val isCurrent: Boolean = true
 )

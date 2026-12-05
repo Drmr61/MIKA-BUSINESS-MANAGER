@@ -13764,4 +13764,48 @@ class V8IntegrationTest {
         }
     }
 
+    @Test
+    fun test_editing_purchase_archives_valued_line_and_appends_exact_journal_reversal() = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمون نسخه تاریخی", type = "تأمین‌کننده"))
+        val productId = repository.saveProduct(Product(name = "کالای آزمون نسخه تاریخی", purchasePrice = 100L, currentStock = 2.0))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-HISTORY-REVISION-20",
+                type = "خرید", customerId = supplierId, customerName = "تأمین‌کننده آزمون نسخه تاریخی",
+                subtotal = 400L, finalTotal = 400L, remainingBalance = 400L, status = "قطعی"
+            ),
+            listOf(InvoiceItem(
+                productId = productId, productName = "کالای آزمون نسخه تاریخی", quantity = 4.0,
+                unitPrice = 100L, totalPrice = 400L, purchaseUnitCost = 100L
+            ))
+        )
+        val original = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val originalItem = original.items.single()
+        val originalValuation = db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId)
+            .single { it.entryType == "PURCHASE_RECEIPT" }
+
+        repository.saveInvoiceWithItems(
+            original.invoice.copy(subtotal = 300L, finalTotal = 300L, remainingBalance = 300L, notes = "تغییر مقدار با حفظ نسخه تاریخی"),
+            listOf(originalItem.copy(quantity = 3.0, totalPrice = 300L))
+        )
+
+        val edited = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        val allRows = db.invoiceDao().getAllInvoiceItemsDirect().filter { it.invoiceId == invoiceId }
+        val archivedRow = allRows.single { it.id == originalItem.id }
+        val currentRow = edited.items.single()
+        assertFalse(archivedRow.isCurrent)
+        assertTrue(currentRow.isCurrent)
+        assertNotEquals(originalItem.id, currentRow.id)
+        assertEquals(2, allRows.size)
+        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+
+        val reversal = db.inventoryValuationDao().getForSourceInvoiceDirect(invoiceId).single {
+            it.entryType == "INVOICE_EDIT_REVERSAL" && it.reversesEntryId == originalValuation.id
+        }
+        assertEquals(originalItem.id, reversal.sourceInvoiceItemId)
+        assertEquals(0, java.math.BigDecimal("5").compareTo(
+            db.inventoryValuationDao().getLatestForProductDirect(productId)!!.resultingQuantity.toBigDecimal()
+        ))
+    }
+
 }

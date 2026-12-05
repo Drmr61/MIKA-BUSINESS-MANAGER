@@ -31,7 +31,7 @@ import kotlinx.coroutines.launch
         NegativeStockCostAllocationEntity::class,
         InventoryValuationEntry::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -52,6 +52,28 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                var hasCurrentColumn = false
+                db.query("PRAGMA table_info(`invoice_items`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(nameIndex) == "isCurrent") {
+                            hasCurrentColumn = true
+                            break
+                        }
+                    }
+                }
+                if (!hasCurrentColumn) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `isCurrent` INTEGER NOT NULL DEFAULT 1")
+                }
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_invoice_items_invoiceId_isCurrent` " +
+                        "ON `invoice_items` (`invoiceId`, `isCurrent`)"
+                )
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -725,7 +747,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         InventoryValuationMigration.MIGRATION_17_18,
-                        InventoryValuationMigration.MIGRATION_18_19
+                        InventoryValuationMigration.MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .addCallback(DatabaseCallback())
                     .build()

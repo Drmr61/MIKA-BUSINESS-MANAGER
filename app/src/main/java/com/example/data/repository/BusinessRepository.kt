@@ -245,6 +245,29 @@ class BusinessRepository(private val database: AppDatabase) {
             ) {
                 "گردش انبار و رویداد دفتر ارزش‌گذاری با یکدیگر همخوانی ندارند."
             }
+        } else if (entryType == "INVOICE_EDIT_REVERSAL") {
+            val originalId = reversesEntryId
+                ?: throw IllegalArgumentException("رویداد معکوس دفتر باید به رویداد اصلی متصل باشد.")
+            val original = dao.getByIdDirect(originalId)
+                ?: throw IllegalStateException("رویداد اصلی دفتر ارزش‌گذاری برای اصلاح یافت نشد.")
+            require(
+                original.productId == productId &&
+                    original.sourceInvoiceId == sourceInvoiceId &&
+                    original.sourceInvoiceItemId == sourceInvoiceItemId &&
+                    original.entryType != "INVOICE_EDIT_REVERSAL"
+            ) {
+                "پیوند رویداد معکوس با رویداد اصلی دفتر ارزش‌گذاری معتبر نیست."
+            }
+            require(
+                posting.quantityDelta.compareTo(original.quantityDelta.toBigDecimal().negate()) == 0 &&
+                    posting.valueDelta.compareTo(original.valueDelta.toBigDecimal().negate()) == 0 &&
+                    posting.costOfGoodsSoldDelta.compareTo(original.costOfGoodsSoldDelta.toBigDecimal().negate()) == 0 &&
+                    posting.otherExpenseDelta.compareTo(original.otherExpenseDelta.toBigDecimal().negate()) == 0 &&
+                    posting.resultingQuantity.compareTo(original.resultingQuantity.toBigDecimal().subtract(original.quantityDelta.toBigDecimal())) == 0 &&
+                    posting.resultingValue.compareTo(original.resultingValue.toBigDecimal().subtract(original.valueDelta.toBigDecimal())) == 0
+            ) {
+                "مقادیر رویداد معکوس دقیقاً با رویداد اصلی دفتر ارزش‌گذاری تطبیق ندارد."
+            }
         } else {
             require(
                 posting.quantityDelta.signum() == 0 &&
@@ -976,7 +999,7 @@ class BusinessRepository(private val database: AppDatabase) {
             }
 
             val allInvoices = invoiceDao.getAllInvoicesDirect()
-            val allItems = invoiceDao.getAllInvoiceItemsDirect()
+            val allItems = invoiceDao.getAllCurrentInvoiceItemsDirect()
             val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
             val sourceProductIds = sourceItems.values.map { it.productId }.toSet()
             val legacyReturnIds = allInvoices.asSequence()
@@ -1181,7 +1204,7 @@ class BusinessRepository(private val database: AppDatabase) {
             }
 
             val allInvoices = invoiceDao.getAllInvoicesDirect()
-            val allItems = invoiceDao.getAllInvoiceItemsDirect()
+            val allItems = invoiceDao.getAllCurrentInvoiceItemsDirect()
             val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
             val sourceProductIds = sourceItems.values.map { it.productId }.toSet()
             val legacyReturnIds = allInvoices.asSequence()
@@ -1376,6 +1399,7 @@ class BusinessRepository(private val database: AppDatabase) {
         var originalInvoiceWasFinalized = false
         var preserveInventoryEffectsOnEdit = false
         var preserveExistingInvoiceItemRows = false
+        var archiveInvoiceItemsOnEdit = false
         var allowReceiptOnlySaleEdit = false
         val invoiceId = if (invoice.id == 0L) {
             require(items.none { it.id > 0L }) {
@@ -1444,13 +1468,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 val existingValuationHistory =
                     database.inventoryValuationDao().getForSourceInvoiceDirect(existingInvoice.id)
                 if (existingValuationHistory.isNotEmpty()) {
-                    require(preserveInventoryEffectsOnEdit) {
-                        "این فاکتور دارای دفتر ارزش‌گذاری immutable است؛ تغییر کالا، مقدار، بهای تمام‌شده یا تاریخ انبارداری آن مجاز نیست. برای اصلاح، سند برگشت یا اصلاحی جداگانه ثبت کنید."
-                    }
-                    require(items.sortedBy { it.id } == existingItemRows.sortedBy { it.id }) {
-                        "ردیف‌های فاکتور دارای سابقه ارزش‌گذاری قابل جایگزینی نیستند؛ برای حفظ تاریخچه، سند اصلاحی جداگانه ثبت کنید."
-                    }
-                    preserveExistingInvoiceItemRows = true
+                    // A valuation-linked item identity is immutable. If the stock effect
+                    // changes, archive it and insert a fresh current revision.
+                    preserveExistingInvoiceItemRows = preserveInventoryEffectsOnEdit &&
+                        items.sortedBy { it.id } == existingItemRows.sortedBy { it.id }
+                    archiveInvoiceItemsOnEdit = !preserveExistingInvoiceItemRows
                 }
                 if (!preserveInventoryEffectsOnEdit) {
                     ensureNoLaterInventoryMovementsForInvoice(
@@ -1489,7 +1511,8 @@ class BusinessRepository(private val database: AppDatabase) {
                     invoice = existingInvoice,
                     isCancel = false,
                     preservedChequeIds = preservedClearedChequeIds,
-                    preserveInventoryEffects = preserveInventoryEffectsOnEdit
+                    preserveInventoryEffects = preserveInventoryEffectsOnEdit,
+                    archiveInvoiceItems = archiveInvoiceItemsOnEdit
                 )
             } else {
                 invoiceDao.deleteItemsForInvoice(existingInvoice.id)
@@ -1585,14 +1608,18 @@ class BusinessRepository(private val database: AppDatabase) {
         // Room-generated item IDs are required by the inventory cost ledger.
         // Capture them immediately so every shortage/allocation record can point to
         // the exact persisted invoice line rather than a transient UI identity.
+        val itemsForPersistence = if (archiveInvoiceItemsOnEdit) {
+            // Old IDs remain available to immutable valuation/FIFO references.
+            mappedItems.map { it.copy(id = 0L, isCurrent = true) }
+        } else mappedItems
         val persistedItems = if (preserveExistingInvoiceItemRows) {
             originalItemsById.values.sortedBy { it.id }
-        } else if (mappedItems.isNotEmpty()) {
-            val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(mappedItems)
-            require(insertedItemIds.size == mappedItems.size && insertedItemIds.all { it > 0L }) {
+        } else if (itemsForPersistence.isNotEmpty()) {
+            val insertedItemIds = invoiceDao.insertInvoiceItemsStrict(itemsForPersistence)
+            require(insertedItemIds.size == itemsForPersistence.size && insertedItemIds.all { it > 0L }) {
                 "شناسه ردیف‌های ثبت‌شده فاکتور معتبر نیست."
             }
-            mappedItems.mapIndexed { index, item -> item.copy(id = insertedItemIds[index]) }
+            itemsForPersistence.mapIndexed { index, item -> item.copy(id = insertedItemIds[index]) }
         } else emptyList()
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
@@ -3247,11 +3274,62 @@ class BusinessRepository(private val database: AppDatabase) {
         return reversalId
     }
 
+    private suspend fun reverseInventoryValuationEntriesForInvoice(invoice: Invoice) {
+        val dao = database.inventoryValuationDao()
+        val allEntries = dao.getAllDirect()
+        val alreadyReversedIds = allEntries.asSequence()
+            .filter { it.entryType == "INVOICE_EDIT_REVERSAL" }
+            .mapNotNull { it.reversesEntryId }
+            .toSet()
+        val activeInvoiceEntries = allEntries.filter { entry ->
+            entry.sourceInvoiceId == invoice.id &&
+                entry.entryType != "INVOICE_EDIT_REVERSAL" &&
+                entry.id !in alreadyReversedIds
+        }
+        if (activeInvoiceEntries.isEmpty()) return
+
+        activeInvoiceEntries.groupBy { it.productId }.forEach { (productId, productEntries) ->
+            val latestForProduct = allEntries
+                .asSequence()
+                .filter { it.productId == productId }
+                .maxByOrNull { it.id }
+            val latestInvoiceEntry = productEntries.maxBy { it.id }
+            require(latestForProduct?.id == latestInvoiceEntry.id) {
+                "برای کالای این فاکتور رویداد ارزش‌گذاری جدیدتری وجود دارد؛ بازپخش امن تاریخچه ممکن نیست."
+            }
+            for (original in productEntries.sortedByDescending { it.id }) {
+                val sourceItemId = original.sourceInvoiceItemId
+                    ?: throw IllegalStateException("شناسه ردیف مبدأ در دفتر ارزش‌گذاری موجود نیست؛ اصلاح متوقف شد.")
+                val posting = InventoryValuationCalculator.Posting(
+                    quantityDelta = original.quantityDelta.toBigDecimal().negate(),
+                    valueDelta = original.valueDelta.toBigDecimal().negate(),
+                    costOfGoodsSoldDelta = original.costOfGoodsSoldDelta.toBigDecimal().negate(),
+                    otherExpenseDelta = original.otherExpenseDelta.toBigDecimal().negate(),
+                    resultingQuantity = original.resultingQuantity.toBigDecimal().subtract(original.quantityDelta.toBigDecimal()),
+                    resultingValue = original.resultingValue.toBigDecimal().subtract(original.valueDelta.toBigDecimal())
+                )
+                appendInventoryValuationEntry(
+                    idempotencyKey = "invoice-edit-reversal:${invoice.id}:${original.id}",
+                    productId = productId,
+                    entryType = "INVOICE_EDIT_REVERSAL",
+                    posting = posting,
+                    valuationStatus = original.valuationStatus,
+                    createdAt = System.currentTimeMillis(),
+                    documentDateShamsi = PersianDateHelper.getTodayPersianString(),
+                    sourceInvoiceId = invoice.id,
+                    sourceInvoiceItemId = sourceItemId,
+                    reversesEntryId = original.id
+                )
+            }
+        }
+    }
+
     private suspend fun reverseFinalizedInvoiceEffects(
         invoice: Invoice,
         isCancel: Boolean = false,
         preservedChequeIds: Set<Long> = emptySet(),
-        preserveInventoryEffects: Boolean = false
+        preserveInventoryEffects: Boolean = false,
+        archiveInvoiceItems: Boolean = false
     ) {
         val linkedPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
         if (linkedPayments.any { it.method == PaymentMethod.RECEIVED_CHEQUE }) {
@@ -3364,6 +3442,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             }
         }
+            reverseInventoryValuationEntriesForInvoice(invoice)
         }
 
         // 2. Reverse Customer Balance
@@ -3460,8 +3539,15 @@ class BusinessRepository(private val database: AppDatabase) {
         if (!isCancel) {
             val hasValuationHistory =
                 database.inventoryValuationDao().getForSourceInvoiceDirect(invoice.id).isNotEmpty()
-            if (!preserveInventoryEffects || !hasValuationHistory) {
-                invoiceDao.deleteItemsForInvoice(invoice.id)
+            when {
+                archiveInvoiceItems && hasValuationHistory -> {
+                    val archivedCount = invoiceDao.archiveCurrentItemsForInvoice(invoice.id)
+                    require(archivedCount == items.size) {
+                        "نسخه فعال ردیف‌های فاکتور هنگام بایگانی تغییر کرده است؛ ویرایش متوقف شد."
+                    }
+                }
+                !preserveInventoryEffects || !hasValuationHistory ->
+                    invoiceDao.deleteItemsForInvoice(invoice.id)
             }
             invoiceDao.deletePaymentsForInvoice(invoice.id)
         }

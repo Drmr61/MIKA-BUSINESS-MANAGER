@@ -154,6 +154,7 @@ object BackupHelper {
             item.purchaseLineNetValueExact?.let { obj.put("purchaseLineNetValueExact", it) }
             item.purchaseUnitCostExact?.let { obj.put("purchaseUnitCostExact", it) }
             obj.put("costSnapshotStatus", item.costSnapshotStatus)
+            obj.put("isCurrent", item.isCurrent)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -2278,6 +2279,7 @@ object BackupHelper {
                                     local.purchaseUnitCostExact == if (sourceItem.isNull("purchaseUnitCostExact")) null
                                     else sourceItem.optString("purchaseUnitCostExact")) &&
                                 local.costSnapshotStatus == sourceItem.optString("costSnapshotStatus", local.costSnapshotStatus) &&
+                                local.isCurrent == sourceItem.optBoolean("isCurrent", true) &&
                                 local.discount == sourceItem.optLong("discount", local.discount) &&
                                 local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
                         }
@@ -2315,6 +2317,7 @@ object BackupHelper {
                                 purchaseLineNetValueExact = if (obj.has("purchaseLineNetValueExact") && !obj.isNull("purchaseLineNetValueExact")) obj.optString("purchaseLineNetValueExact") else null,
                                 purchaseUnitCostExact = if (obj.has("purchaseUnitCostExact") && !obj.isNull("purchaseUnitCostExact")) obj.optString("purchaseUnitCostExact") else null,
                                 costSnapshotStatus = obj.optString("costSnapshotStatus", "LEGACY_ESTIMATED"),
+                                isCurrent = obj.optBoolean("isCurrent", true),
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
                             )
