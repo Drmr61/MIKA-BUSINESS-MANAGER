@@ -1456,6 +1456,16 @@ class BusinessRepository(private val database: AppDatabase) {
                     "این فاکتور فروش دارای برگشت قطعی است؛ برای حفظ ارتباط تاریخی و محاسبات انبار و سود، ویرایش فاکتور اصلی مجاز نیست."
                 }
             }
+            if (existingInvoice.type == "خرید") {
+                val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
+                    it.type == "برگشت_خرید" &&
+                        it.sourceInvoiceId == existingInvoice.id &&
+                        it.status == "قطعی"
+                }
+                require(!hasFinalizedReturns) {
+                    "این فاکتور خرید دارای برگشت قطعی است؛ برای حفظ ارتباط تاریخی با تأمین‌کننده و بهای خرید، ویرایش فاکتور اصلی مجاز نیست."
+                }
+            }
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
 
             if (existingInvoice.status == "قطعی") {

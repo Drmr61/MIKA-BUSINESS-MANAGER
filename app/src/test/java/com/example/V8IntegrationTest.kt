@@ -13903,4 +13903,42 @@ class V8IntegrationTest {
         }
     }
 
+    @Test
+    fun test_finalized_purchase_return_blocks_edits_to_its_source_purchase_invoice() = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمون قفل برگشت خرید", type = "تأمین‌کننده"))
+        val productId = repository.saveProduct(Product(name = "کالای آزمون قفل برگشت خرید", purchasePrice = 80L))
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-SOURCE-RETURN-GUARD-20",
+                type = "خرید", customerId = supplierId, customerName = "تأمین‌کننده آزمون قفل برگشت خرید",
+                subtotal = 200L, finalTotal = 200L, remainingBalance = 200L, status = "قطعی"
+            ),
+            listOf(InvoiceItem(productId = productId, productName = "کالای آزمون قفل برگشت خرید", quantity = 2.0, unitPrice = 100L, totalPrice = 200L))
+        )
+        val sourcePurchase = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!
+        val sourceItem = sourcePurchase.items.single()
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-SOURCE-GUARD-20",
+                type = "برگشت_خرید", customerId = supplierId, customerName = "تأمین‌کننده آزمون قفل برگشت خرید",
+                subtotal = 100L, finalTotal = 100L, remainingBalance = 100L,
+                sourceInvoiceId = sourcePurchaseId, status = "قطعی"
+            ),
+            listOf(InvoiceItem(
+                productId = productId, productName = "کالای آزمون قفل برگشت خرید", quantity = 1.0,
+                unitPrice = 100L, totalPrice = 100L, sourceInvoiceItemId = sourceItem.id
+            ))
+        )
+
+        val editResult = runCatching {
+            repository.saveInvoiceWithItems(
+                sourcePurchase.invoice.copy(notes = "تغییر شرح پس از برگشت قطعی"),
+                sourcePurchase.items
+            )
+        }
+        assertTrue(editResult.isFailure)
+        assertTrue(editResult.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+    }
+
 }
