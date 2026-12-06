@@ -3457,7 +3457,7 @@ class V8IntegrationTest {
             BankAccount(title = "صندوق آزمون حفظ سابقه", type = "صندوق", currentBalance = 0L)
         )
         val customerId = repository.saveCustomer(
-            Customer(name = "مشتری آزمون حفظ سابقه", type = "مشتری")
+            Customer(name = "تأمین‌کننده آزمون حفظ سابقه", type = "تأمین‌کننده")
         )
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون ابطال", salePrice = 1_000L, currentStock = 5.0)
@@ -3467,7 +3467,7 @@ class V8IntegrationTest {
                 invoiceNumber = "CANCEL-HISTORY-KEEP-01",
                 type = "خرید",
                 customerId = customerId,
-                customerName = "مشتری آزمون حفظ سابقه",
+                customerName = "تأمین‌کننده آزمون حفظ سابقه",
                 dateShamsi = "1405/09/10",
                 subtotal = 2_000L,
                 finalTotal = 2_000L,
@@ -4789,6 +4789,8 @@ class V8IntegrationTest {
                 type = "فروش",
                 dateShamsi = "1405/09/06",
                 finalTotal = 20_000L,
+                paidAmount = 5_000L,
+                remainingBalance = 15_000L,
                 status = "قطعی"
             ),
             emptyList(),
