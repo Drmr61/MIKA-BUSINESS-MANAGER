@@ -69,7 +69,9 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = customerDao.getCustomerByIdDirect(customer.id)
                 ?: throw IllegalArgumentException("طرف حساب موردنظر یافت نشد.")
-            customerDao.updateCustomer(customer)
+            // Running balances are changed only by invoices and financial transactions.
+            // A stale edit form must never overwrite the live accounting balance.
+            customerDao.updateCustomer(customer.copy(currentBalance = current.currentBalance))
             current.id
         }
         insertAuditInCurrentTransaction(
@@ -183,7 +185,9 @@ class BusinessRepository(private val database: AppDatabase) {
         } else {
             val current = accountAndSettingsDao.getAccountByIdDirect(account.id)
                 ?: throw IllegalArgumentException("حساب بانکی موردنظر یافت نشد.")
-            accountAndSettingsDao.updateAccount(account)
+            // Account balances are ledger-controlled; editing account details must not
+            // silently replace the balance with a stale value from the UI.
+            accountAndSettingsDao.updateAccount(account.copy(currentBalance = current.currentBalance))
             current.id
         }
         insertAuditInCurrentTransaction(
