@@ -24,10 +24,10 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
     val currency = settings?.currency ?: "تومان"
 
     var searchQuery by remember { mutableStateOf("") }
-    var selectedFilter by remember { mutableStateOf("همه") } // همه, فروش, خرید, برگشت فروش, پرداخت‌نشده, باطل شده
+    var selectedFilter by remember { mutableStateOf("همه") } // همه, فروش, خرید, برگشت فروش, برگشت خرید, پرداخت‌نشده, باطل شده
     var showFabMenu by remember { mutableStateOf(false) }
 
-    val filterOptions = listOf("همه", "فروش", "خرید", "برگشت فروش", "پرداخت‌نشده", "باطل شده")
+    val filterOptions = listOf("همه", "فروش", "خرید", "برگشت فروش", "برگشت خرید", "پرداخت‌نشده", "باطل شده")
 
     val filteredInvoices = remember(invoices, searchQuery, selectedFilter) {
         invoices.filter { inv ->
@@ -36,6 +36,7 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
                 "فروش" -> inv.type == "فروش"
                 "خرید" -> inv.type == "خرید"
                 "برگشت فروش" -> inv.type == "برگشت_فروش"
+                "برگشت خرید" -> inv.type == "برگشت_خرید"
                 "پرداخت‌نشده" -> inv.remainingBalance > 0 && inv.status == "قطعی"
                 "باطل شده" -> inv.status == "باطل شده"
                 else -> true
@@ -72,6 +73,16 @@ fun InvoicesScreen(viewModel: BusinessViewModel) {
                         icon = { Icon(Icons.Default.AssignmentReturn, contentDescription = null) },
                         text = { Text("برگشت از فروش") },
                         modifier = Modifier.padding(bottom = 8.dp).testTag("fab_sales_return_invoice")
+                    )
+                    ExtendedFloatingActionButton(
+                        onClick = {
+                            showFabMenu = false
+                            viewModel.openCreateInvoice("برگشت_خرید")
+                        },
+                        containerColor = MaterialTheme.colorScheme.secondary,
+                        icon = { Icon(Icons.Default.AssignmentReturn, contentDescription = null) },
+                        text = { Text("برگشت از خرید") },
+                        modifier = Modifier.padding(bottom = 8.dp).testTag("fab_purchase_return_invoice")
                     )
                     ExtendedFloatingActionButton(
                         onClick = {
