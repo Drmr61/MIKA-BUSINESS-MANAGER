@@ -278,7 +278,10 @@ class BusinessRepository(private val database: AppDatabase) {
         }
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
         val normalizedInvoice = invoice.copy(
-            dateShamsi = normalizeAndValidateChequeDate(invoice.dateShamsi),
+            // Invoice dates are automatic when omitted; explicit dates are always validated.
+            dateShamsi = normalizeAndValidateChequeDate(
+                invoice.dateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }
+            ),
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
@@ -413,13 +416,15 @@ class BusinessRepository(private val database: AppDatabase) {
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
+                val existingItems = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id)
+                require(existingItems.isEmpty()) {
+                    "این فاکتور فروش قبلاً دارای اقلام است؛ حذف همه اقلام مجاز نیست. برای مرجوعی کالا از فاکتور برگشت از فروش استفاده کنید."
+                }
+                // A receipt-only sales document may be edited, but its existing
+                // receipt rows must remain intact so bank/customer history is not rewritten.
                 val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
-                require(
-                    originalPayments.isEmpty() &&
-                        existingInvoice.paidAmount == 0L &&
-                        payments.isEmpty()
-                ) {
-                    "فاکتور فروش دارای پرداخت است؛ حذف همه اقلام مجاز نیست. برای مرجوعی کالا از فاکتور برگشت از فروش استفاده کنید."
+                require(payments == originalPayments) {
+                    "دریافت‌های ثبت‌شده در سند دریافت بدون قلم قابل حذف یا جایگزینی نیستند."
                 }
             }
             if (existingInvoice.type == "فروش") {
