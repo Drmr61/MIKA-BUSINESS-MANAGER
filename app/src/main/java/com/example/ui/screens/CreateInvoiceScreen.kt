@@ -569,7 +569,7 @@ fun CreateInvoiceScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
                             if (selectedCustomer == null) {
-                                errorMessage = "ابتدا مشتری را انتخاب کنید."
+                                errorMessage = "ابتدا طرف حساب را انتخاب کنید."
                             } else {
                                 showSourceInvoicePicker = true
                             }
