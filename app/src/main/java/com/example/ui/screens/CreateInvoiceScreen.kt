@@ -845,7 +845,7 @@ fun CreateInvoiceScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        val isSale = invoiceType == "فروش" || invoiceType == "برگشت_خرید" || invoiceType == "برگشت_خرید"
+                    val isSale = invoiceType == "فروش" || invoiceType == "برگشت_خرید"
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1555,7 +1555,7 @@ fun CreateInvoiceScreen(
 
     // Multi-Payment Dialog (Cash, POS, Transfer, Cheque)
     if (showAddPaymentDialog) {
-        val isSale = invoiceType == "فروش"
+        val isSale = invoiceType == "فروش" || invoiceType == "برگشت_خرید"
         var paymentMethodChoice by remember { mutableStateOf("نقدی") }
         var paymentAmountInput by remember { mutableStateOf(CurrencyFormatter.formatInput(remainingBalance.toString())) }
         var selectedBankAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
