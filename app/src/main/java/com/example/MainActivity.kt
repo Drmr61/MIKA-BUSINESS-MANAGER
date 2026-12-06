@@ -62,6 +62,10 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
     val previewInvoice by viewModel.previewInvoice.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
+    val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
+    val transactionAccounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val transactionCustomers by viewModel.customers.collectAsStateWithLifecycle()
     val entryReminders by viewModel.entryReminders.collectAsStateWithLifecycle()
     var showEntryReminders by remember { mutableStateOf(false) }
     LaunchedEffect(isUnlocked, entryReminders) { if (isUnlocked && entryReminders.isNotEmpty()) showEntryReminders = true }
@@ -239,6 +243,19 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                 ScreenTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
             }
         }
+    }
+
+    // Shared transaction dialog is hosted at the app root so dashboard quick actions work
+    // regardless of the currently selected tab.
+    if (showTransactionDialog) {
+        RecordTransactionDialog(
+            type = transactionDialogType,
+            accounts = transactionAccounts,
+            customers = transactionCustomers,
+            currency = settings?.currency ?: "تومان",
+            onDismiss = { viewModel.closeTransactionDialog() },
+            onSave = { tx -> viewModel.saveTransaction(tx) }
+        )
     }
 
     // Modal Invoice Preview Dialog
