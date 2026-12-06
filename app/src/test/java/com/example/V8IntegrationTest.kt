@@ -2163,7 +2163,7 @@ class V8IntegrationTest {
             ChequeStatus.TRANSFERRED,
             db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status
         )
-        assertThrows(IllegalStateException::class.java) {
+        assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!) }
         }
         assertThrows(IllegalStateException::class.java) {
@@ -3110,7 +3110,7 @@ class V8IntegrationTest {
     fun test_invoice_audit_is_atomic_with_save_and_cancel_41(): Unit = runBlocking {
         val invoice = Invoice(
             invoiceNumber = "AUDIT-ATOMIC-41",
-            type = "فروش",
+            type = "خرید",
             dateShamsi = "1405/08/01",
             subtotal = 0L,
             finalTotal = 0L,
@@ -3465,7 +3465,7 @@ class V8IntegrationTest {
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CANCEL-HISTORY-KEEP-01",
-                type = "فروش",
+                type = "خرید",
                 customerId = customerId,
                 customerName = "مشتری آزمون حفظ سابقه",
                 dateShamsi = "1405/09/10",
@@ -3526,6 +3526,7 @@ class V8IntegrationTest {
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CANCEL-DRAFT-HISTORY-01",
+                type = "خرید",
                 customerId = customerId,
                 customerName = "مشتری پیش‌نویس",
                 dateShamsi = "1405/09/10",
@@ -3560,14 +3561,14 @@ class V8IntegrationTest {
     @Test
     fun test_cancelling_invoice_voids_pending_cheque_without_orphaning_payment_history() = runBlocking {
         val customerId = repository.saveCustomer(
-            Customer(name = "مشتری چک ابطال", type = "مشتری")
+            Customer(name = "تأمین‌کننده چک ابطال", type = "تأمین‌کننده")
         )
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "CANCEL-CHEQUE-HISTORY-01",
-                type = "فروش",
+                type = "خرید",
                 customerId = customerId,
-                customerName = "مشتری چک ابطال",
+                customerName = "تأمین‌کننده چک ابطال",
                 dateShamsi = "1405/09/10",
                 finalTotal = 500_000L,
                 paidAmount = 500_000L,
@@ -4912,7 +4913,7 @@ class V8IntegrationTest {
         val invoiceId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "LEGACY-CHEQUE-EDIT-CANCEL-01",
-                type = "فروش",
+                type = "خرید",
                 customerId = customerId,
                 customerName = "مشتری آزمون چک مستقل",
                 dateShamsi = "1405/09/08",
@@ -5183,13 +5184,14 @@ class V8IntegrationTest {
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_وصول_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
 
-        // Cancellation after a completed refund must reverse only the remaining
-        // invoice balance and must leave the cheque's two historical bank events intact.
+        // Sales invoices are never cancelled; refund and return workflows preserve the source invoice.
         val invoiceAfterEdit = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
-        repository.cancelInvoice(invoiceAfterEdit)
-        assertEquals("باطل شده", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.cancelInvoice(invoiceAfterEdit) }
+        }
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
         assertEquals(100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(0L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(100L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(
             ChequeStatus.REFUNDED,
             db.chequeDao().getChequeByIdDirect(cheque.id)!!.status
@@ -5610,7 +5612,7 @@ class V8IntegrationTest {
 
 
     @Test
-    fun test_edit_sales_invoice_to_receipt_only_preserves_existing_customer_receipts_58() = runBlocking {
+    fun test_paid_sales_invoice_cannot_be_converted_to_receipt_only_58() = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری سند دریافت بدون قلم", type = "مشتری")
         )
@@ -5659,36 +5661,33 @@ class V8IntegrationTest {
         assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
-        repository.saveInvoiceWithItems(
-            originalInvoice.invoice.copy(
-                subtotal = 0L,
-                discountAmount = 0L,
-                taxAmount = 0L,
-                finalTotal = 0L,
-                paidAmount = originalPayment.amount,
-                remainingBalance = 0L
-            ),
-            emptyList(),
-            originalInvoice.payments
-        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    originalInvoice.invoice.copy(
+                        subtotal = 0L,
+                        discountAmount = 0L,
+                        taxAmount = 0L,
+                        finalTotal = 0L,
+                        paidAmount = originalPayment.amount,
+                        remainingBalance = 0L
+                    ),
+                    emptyList(),
+                    originalInvoice.payments
+                )
+            }
+        }
 
-        val receiptOnly = repository.getInvoiceWithItemsDirect(invoiceId)!!
-        val preservedPayment = receiptOnly.payments.single()
-        assertTrue(receiptOnly.items.isEmpty())
-        assertEquals(0L, receiptOnly.invoice.finalTotal)
-        assertEquals(80L, receiptOnly.invoice.paidAmount)
-        assertEquals(0L, receiptOnly.invoice.remainingBalance)
-        assertEquals(originalPayment.method, preservedPayment.method)
-        assertEquals(originalPayment.amount, preservedPayment.amount)
-        assertEquals(originalPayment.bankAccountId, preservedPayment.bankAccountId)
-        assertEquals(originalPayment.trackingNumber, preservedPayment.trackingNumber)
+        val unchanged = repository.getInvoiceWithItemsDirect(invoiceId)!!
+        assertEquals(1, unchanged.items.size)
+        assertEquals(200L, unchanged.invoice.finalTotal)
+        assertEquals(80L, unchanged.invoice.paidAmount)
+        assertEquals(120L, unchanged.invoice.remainingBalance)
+        assertEquals(originalPayment.id, unchanged.payments.single().id)
         assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
-        assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        assertEquals(-80L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
-        val receiptTransactions = db.transactionDao().getTransactionsForInvoiceDirect("SALE-RECEIPT-ONLY-58")
-        assertEquals(1, receiptTransactions.size)
-        assertEquals(80L, receiptTransactions.single().amount)
-        assertEquals(preservedPayment.id, receiptTransactions.single().invoicePaymentId)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(1, db.transactionDao().getTransactionsForInvoiceDirect("SALE-RECEIPT-ONLY-58").size)
     }
 
 
