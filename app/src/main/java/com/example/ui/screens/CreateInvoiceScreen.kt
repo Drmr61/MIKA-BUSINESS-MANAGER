@@ -1791,7 +1791,7 @@ fun CreateInvoiceScreen(
                             OutlinedTextField(
                                 value = chequeNumberInput,
                                 onValueChange = { chequeNumberInput = it },
-                                label = { Text(if (isSale) "شماره چک صیادی مشتری *" else "شماره چک صیادی دسته‌چک ما *") },
+                                label = { Text(if (isPurchaseReturn) "شماره چک صیادی تأمین‌کننده *" else if (isSale) "شماره چک صیادی مشتری *" else "شماره چک صیادی دسته‌چک ما *") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
@@ -1799,7 +1799,7 @@ fun CreateInvoiceScreen(
                             OutlinedTextField(
                                 value = chequeBankNameInput,
                                 onValueChange = { chequeBankNameInput = it },
-                                label = { Text(if (isSale) "نام بانک صادرکننده مشتری (صادرات، ملت...) *" else "نام بانک دسته‌چک ما (ملت، ملی...) *") },
+                                label = { Text(if (isPurchaseReturn) "نام بانک صادرکننده تأمین‌کننده *" else if (isSale) "نام بانک صادرکننده مشتری (صادرات، ملت...) *" else "نام بانک دسته‌چک ما (ملت، ملی...) *") },
                                 modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
