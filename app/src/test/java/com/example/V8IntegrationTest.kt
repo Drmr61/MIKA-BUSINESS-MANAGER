@@ -5222,8 +5222,9 @@ class V8IntegrationTest {
 
         val historyAfterBounce = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
-        assertEquals(1, historyAfterBounce.size)
-        assertEquals("برگشت_پرداخت_چک", historyAfterBounce.single().type)
+        assertEquals(2, historyAfterBounce.size)
+        assertEquals(1, historyAfterBounce.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(1, historyAfterBounce.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
 
         val bouncedInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
@@ -5242,6 +5243,7 @@ class V8IntegrationTest {
         assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
         val historyAfterEdit = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterEdit.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, historyAfterEdit.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
 
@@ -5252,6 +5254,7 @@ class V8IntegrationTest {
         assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
         val historyAfterCancel = db.transactionDao()
             .getTransactionsForInvoiceDirect("PUR-BOUNCED-CHEQUE-EDIT-CANCEL-52")
+        assertEquals(1, historyAfterCancel.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(1, historyAfterCancel.count { it.type == "برگشت_پرداخت_چک" })
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
