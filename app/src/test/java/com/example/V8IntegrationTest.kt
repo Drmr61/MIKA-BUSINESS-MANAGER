@@ -5632,7 +5632,7 @@ class V8IntegrationTest {
 
         val originalInvoice = repository.getInvoiceWithItemsDirect(invoiceId)!!
         val originalPayment = originalInvoice.payments.single()
-        assertEquals(920L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
@@ -5873,7 +5873,7 @@ class V8IntegrationTest {
         assertEquals(100L, edited.items.single().purchaseUnitCost)
         assertEquals(5.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-220L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
-        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(920L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(1, invoiceTransactions.count { it.type == "پرداخت_به_تأمین_کننده" })
         assertEquals(80L, invoiceTransactions.single { it.type == "پرداخت_به_تأمین_کننده" }.amount)
     }
