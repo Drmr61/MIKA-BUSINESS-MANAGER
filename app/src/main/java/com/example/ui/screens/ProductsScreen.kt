@@ -27,12 +27,15 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculateProductValueTotals
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
 @Composable
 fun ProductsScreen(viewModel: BusinessViewModel) {
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val stockMovements by viewModel.stockMovements.collectAsStateWithLifecycle()
+    val stockMovementsLoaded by viewModel.stockMovementsLoaded.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
 
@@ -41,6 +44,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
 
     val editingProduct by viewModel.editingProduct.collectAsStateWithLifecycle()
     val stockAdjustProduct by viewModel.stockAdjustProduct.collectAsStateWithLifecycle()
+    var productPendingDelete by remember { mutableStateOf<Product?>(null) }
 
     val filteredProducts = remember(products, searchQuery, selectedFilter) {
         products.filter { p ->
@@ -61,12 +65,11 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val totalPurchaseValue = remember(products) {
-        products.filter { !it.isService }.sumOf { (it.currentStock * it.purchasePrice).toLong() }
+    val productValueTotals = remember(products) {
+        calculateProductValueTotals(products)
     }
-    val totalSaleValue = remember(products) {
-        products.filter { !it.isService }.sumOf { (it.currentStock * it.salePrice).toLong() }
-    }
+    val totalPurchaseValue = productValueTotals.purchaseValue.value
+    val totalSaleValue = productValueTotals.saleValue.value
 
     Scaffold(
         floatingActionButton = {
@@ -118,6 +121,13 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )
+                        if (productValueTotals.overflowed) {
+                            Text(
+                                "هشدار: جمع ارزش موجودی از محدوده عددی قابل نمایش خارج شده است.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
 
                     Box(
@@ -195,7 +205,7 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
                             currency = currency,
                             onAdjustStock = { viewModel.openStockAdjustDialog(product) },
                             onEdit = { viewModel.openProductDialog(product) },
-                            onDelete = { viewModel.deleteProduct(product) }
+                            onDelete = { productPendingDelete = product }
                         )
                     }
                 }
@@ -205,11 +215,39 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
 
     // Add / Edit Product Dialog
     if (editingProduct != null) {
+        val product = editingProduct!!
+        val hasWeightedCostHistory = stockMovements.any {
+            it.productId == product.id &&
+                (it.previousPurchaseUnitCost != null || it.newPurchaseUnitCost != null)
+        }
         ProductEditDialog(
-            initialProduct = editingProduct!!,
+            initialProduct = product,
             currency = currency,
+            purchasePriceEditable = product.id == 0L || (stockMovementsLoaded && !hasWeightedCostHistory),
             onDismiss = { viewModel.closeProductDialog() },
             onSave = { updated -> viewModel.saveProduct(updated) }
+        )
+    }
+
+    // Confirm before deleting a product; invoice items keep their historical name and price snapshots.
+    productPendingDelete?.let { product ->
+        AlertDialog(
+            onDismissRequest = { productPendingDelete = null },
+            title = { Text("تأیید حذف کالا / خدمت") },
+            text = {
+                Text("آیا مطمئن هستید «${product.name}» حذف شود؟ اگر موجودی یا سابقه فاکتور و گردش انبار داشته باشد، حذف انجام نمی‌شود.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteProduct(product)
+                        productPendingDelete = null
+                    }
+                ) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { productPendingDelete = null }) { Text("انصراف") }
+            }
         )
     }
 
@@ -319,7 +357,7 @@ fun ProductItemCard(
                 )
                 if (product.purchasePrice > 0) {
                     Text(
-                        text = "قیمت خرید: ${CurrencyFormatter.formatAmount(product.purchasePrice, currency)}",
+                        text = "میانگین موزون بهای خرید: ${CurrencyFormatter.formatAmount(product.purchasePrice, currency)}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -366,6 +404,7 @@ fun ProductItemCard(
 fun ProductEditDialog(
     initialProduct: Product,
     currency: String,
+    purchasePriceEditable: Boolean,
     onDismiss: () -> Unit,
     onSave: (Product) -> Unit
 ) {
@@ -376,10 +415,11 @@ fun ProductEditDialog(
     var unit by remember { mutableStateOf(initialProduct.unit) }
     var purchasePrice by remember { mutableStateOf(CurrencyFormatter.formatInput(initialProduct.purchasePrice.toString())) }
     var salePrice by remember { mutableStateOf(CurrencyFormatter.formatInput(initialProduct.salePrice.toString())) }
-    var currentStock by remember { mutableStateOf(initialProduct.currentStock.toString()) }
-    var minStock by remember { mutableStateOf(initialProduct.minStockAlert.toString()) }
+    var currentStock by remember { mutableStateOf(CurrencyFormatter.formatQuantityInput(initialProduct.currentStock.toString())) }
+    var minStock by remember { mutableStateOf(CurrencyFormatter.formatQuantityInput(initialProduct.minStockAlert.toString())) }
     var isService by remember { mutableStateOf(initialProduct.isService) }
     var description by remember { mutableStateOf(initialProduct.description) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -391,7 +431,11 @@ fun ProductEditDialog(
             ) {
                 item {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(checked = isService, onCheckedChange = { isService = it })
+                        Checkbox(
+                            checked = isService,
+                            onCheckedChange = { isService = it },
+                            enabled = initialProduct.id == 0L || initialProduct.isService || initialProduct.currentStock == 0.0
+                        )
                         Text("این مورد خدمت است (بدون نیاز به مدیریت انبار)")
                     }
                 }
@@ -449,37 +493,72 @@ fun ProductEditDialog(
                         )
                         OutlinedTextField(
                             value = purchasePrice,
-                            onValueChange = { purchasePrice = CurrencyFormatter.formatInput(it) },
-                            label = { Text("قیمت خرید ($currency)") },
+                            onValueChange = { if (purchasePriceEditable) purchasePrice = CurrencyFormatter.formatInput(it) },
+                            readOnly = !purchasePriceEditable,
+                            label = {
+                                Text(
+                                    when {
+                                        initialProduct.id == 0L -> "بهای اولیه خرید ($currency)"
+                                        purchasePriceEditable -> "بهای مبنای موجودی افتتاحیه ($currency)"
+                                        else -> "میانگین موزون بهای خرید ($currency)"
+                                    }
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
                             singleLine = true
                         )
                     }
                 }
+                if (initialProduct.id > 0L && purchasePriceEditable && !initialProduct.isService) {
+                    item {
+                        Text(
+                            "این کالا هنوز گردش جدید میانگین موزون ندارد؛ بهای مبنای موجودی افتتاحیه را فقط پیش از اولین فاکتور/گردش جدید اصلاح کنید.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
                 if (!isService) {
                     item {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+                        if (initialProduct.id == 0L) {
                             OutlinedTextField(
                                 value = currentStock,
-                                onValueChange = { currentStock = it },
+                                onValueChange = { currentStock = CurrencyFormatter.formatQuantityInput(it) },
                                 label = { Text("موجودی اولیه") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1f),
+                                modifier = Modifier.fillMaxWidth(),
                                 singleLine = true
                             )
-                            OutlinedTextField(
-                                value = minStock,
-                                onValueChange = { minStock = it },
-                                label = { Text("حداقل موجودی (هشدار)") },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                modifier = Modifier.weight(1f),
-                                singleLine = true
+                        } else {
+                            Text(
+                                text = "موجودی فعلی: ${CurrencyFormatter.formatQuantity(initialProduct.currentStock, initialProduct.unit)}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "برای تغییر موجودی از «عملیات انبار» استفاده کنید تا گردش انبار ثبت شود.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                        OutlinedTextField(
+                            value = minStock,
+                            onValueChange = { minStock = CurrencyFormatter.formatQuantityInput(it) },
+                            label = { Text("حداقل موجودی (هشدار)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true
+                        )
+                    }
+                }
+                if (validationError != null) {
+                    item {
+                        Text(
+                            text = validationError.orEmpty(),
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
                 item {
@@ -496,7 +575,44 @@ fun ProductEditDialog(
         confirmButton = {
             Button(
                 onClick = {
-                    if (name.isNotBlank()) {
+                    val parsedPurchasePrice = if (purchasePrice.isBlank()) {
+                        0L
+                    } else {
+                        CurrencyFormatter.parseLongInput(purchasePrice)
+                    }
+                    val parsedSalePrice = if (salePrice.isBlank()) {
+                        0L
+                    } else {
+                        CurrencyFormatter.parseLongInput(salePrice)
+                    }
+                    val parsedMinStock = if (isService) {
+                        initialProduct.minStockAlert.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
+                    } else if (minStock.isBlank()) {
+                        5.0
+                    } else {
+                        CurrencyFormatter.parseDoubleInput(minStock) ?: Double.NaN
+                    }
+                    val parsedInitialStock = if (initialProduct.id == 0L && !isService) {
+                        if (currentStock.isBlank()) 0.0
+                        else CurrencyFormatter.parseDoubleInput(currentStock) ?: Double.NaN
+                    } else {
+                        initialProduct.currentStock
+                    }
+                    validationError = when {
+                        name.isBlank() -> "نام کالا یا خدمت الزامی است."
+                        parsedPurchasePrice == null || parsedPurchasePrice < 0L ->
+                            "قیمت خرید باید عددی معتبر و صفر یا بیشتر باشد."
+                        parsedSalePrice == null || parsedSalePrice < 0L ->
+                            "قیمت فروش باید عددی معتبر و صفر یا بیشتر باشد."
+                        !parsedMinStock.isFinite() || parsedMinStock < 0.0 ->
+                            "حداقل موجودی هشدار باید عددی معتبر و صفر یا بیشتر باشد."
+                        !parsedInitialStock.isFinite() ->
+                            "موجودی اولیه باید یک عدد معتبر باشد."
+                        initialProduct.id == 0L && !isService && parsedInitialStock < 0.0 ->
+                            "موجودی اولیه نمی‌تواند منفی باشد؛ موجودی منفی فقط از طریق فاکتور فروش ثبت می‌شود."
+                        else -> null
+                    }
+                    if (validationError == null) {
                         onSave(
                             initialProduct.copy(
                                 name = name.trim(),
@@ -504,10 +620,10 @@ fun ProductEditDialog(
                                 barcode = barcode.trim(),
                                 category = category.trim().ifBlank { "عمومی" },
                                 unit = unit.trim().ifBlank { "عدد" },
-                                purchasePrice = CurrencyFormatter.parseLongInput(purchasePrice) ?: 0L,
-                                salePrice = CurrencyFormatter.parseLongInput(salePrice) ?: 0L,
-                                currentStock = if (isService) 0.0 else CurrencyFormatter.parseDoubleInput(currentStock) ?: 0.0,
-                                minStockAlert = CurrencyFormatter.parseDoubleInput(minStock) ?: 5.0,
+                                purchasePrice = parsedPurchasePrice ?: 0L,
+                                salePrice = parsedSalePrice ?: 0L,
+                                currentStock = if (initialProduct.id == 0L && !isService) parsedInitialStock else initialProduct.currentStock,
+                                minStockAlert = parsedMinStock,
                                 isService = isService,
                                 description = description.trim()
                             )
@@ -570,7 +686,7 @@ fun StockAdjustDialog(
 
                 OutlinedTextField(
                     value = amountInput,
-                    onValueChange = { amountInput = it },
+                    onValueChange = { amountInput = CurrencyFormatter.formatQuantityInput(it) },
                     label = { Text("تعداد (${product.unit})") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),

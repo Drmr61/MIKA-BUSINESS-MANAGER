@@ -26,9 +26,11 @@ object CurrencyFormatter {
 
     /** Formats editable numeric text with dot group separators without changing the stored value. */
     fun formatInput(raw: String): String {
-        val digits = PersianDateHelper.toEnglishDigits(raw).filter { it.isDigit() }
-        if (digits.isBlank()) return ""
-        return digits.reversed().chunked(3).joinToString(".").reversed()
+        val normalized = PersianDateHelper.toEnglishDigits(raw).trim()
+        val sign = if (normalized.startsWith('-')) "-" else ""
+        val digits = normalized.filter { it.isDigit() }
+        if (digits.isBlank()) return sign
+        return sign + digits.reversed().chunked(3).joinToString(".").reversed()
             .let(PersianDateHelper::toPersianDigits)
     }
 
@@ -36,12 +38,55 @@ object CurrencyFormatter {
     fun parseLongInput(raw: String): Long? = PersianDateHelper.toEnglishDigits(raw)
         .filter { it.isDigit() || it == '-' }.toLongOrNull()
 
-    /** Parses decimal numbers entered with Persian/Arabic/English digits and decimal separators. */
-    fun parseDoubleInput(raw: String): Double? = PersianDateHelper.toEnglishDigits(raw)
-        .trim()
-        .replace('٫', '.')
-        .replace(',', '.')
-        .toDoubleOrNull()
+    /** Formats editable quantities with 3-digit grouping while preserving up to 2 decimals. */
+    fun formatQuantityInput(raw: String): String {
+        val normalized = PersianDateHelper.toEnglishDigits(raw).trim()
+        if (normalized.isBlank()) return ""
+
+        val explicitDecimal = normalized.contains('٫') || normalized.contains(',')
+        val dotParts = normalized.split('.')
+        val dotIsGrouping = !explicitDecimal && normalized.contains('.') &&
+            (dotParts.last().length >= 3)
+
+        val decimalSeparatorIndex = when {
+            normalized.contains('٫') -> normalized.lastIndexOf('٫')
+            normalized.contains(',') -> normalized.lastIndexOf(',')
+            !dotIsGrouping && normalized.contains('.') -> normalized.lastIndexOf('.')
+            else -> -1
+        }
+        val integerRaw = if (decimalSeparatorIndex >= 0) normalized.substring(0, decimalSeparatorIndex) else normalized
+        val fractionRaw = if (decimalSeparatorIndex >= 0) normalized.substring(decimalSeparatorIndex + 1) else ""
+        val sign = if (integerRaw.trim().startsWith('-')) "-" else ""
+        val integerDigits = integerRaw.filter(Char::isDigit)
+        val fractionDigits = fractionRaw.filter(Char::isDigit).take(2)
+        val groupedInteger = integerDigits.reversed().chunked(3).joinToString(".").reversed()
+        val signedInteger = sign + groupedInteger
+        val formatted = if (decimalSeparatorIndex >= 0) "$signedInteger٫$fractionDigits" else signedInteger
+        return PersianDateHelper.toPersianDigits(formatted)
+    }
+
+    /** Parses decimal numbers with optional thousands grouping and Persian decimal separator. */
+    fun parseDoubleInput(raw: String): Double? {
+        val normalized = PersianDateHelper.toEnglishDigits(raw).trim()
+        if (normalized.isBlank()) return null
+        val hasExplicitDecimal = normalized.contains('٫') || normalized.contains(',')
+        val dotParts = normalized.split('.')
+        val dotIsGrouping = !hasExplicitDecimal && normalized.contains('.') &&
+            (dotParts.last().length >= 3)
+        val decimalIndex = when {
+            normalized.contains('٫') -> normalized.lastIndexOf('٫')
+            normalized.contains(',') -> normalized.lastIndexOf(',')
+            !dotIsGrouping && normalized.contains('.') -> normalized.lastIndexOf('.')
+            else -> -1
+        }
+        val parsed = if (decimalIndex >= 0) {
+            normalized.substring(0, decimalIndex).filter { it.isDigit() || it == '-' } +
+                "." + normalized.substring(decimalIndex + 1).filter(Char::isDigit)
+        } else {
+            normalized.filter { it.isDigit() || it == '-' }
+        }
+        return parsed.toDoubleOrNull()
+    }
 
     /**
      * Converts a number to Persian words (e.g. 1,250,000 -> یک میلیون و دویست و پنجاه هزار تومان)

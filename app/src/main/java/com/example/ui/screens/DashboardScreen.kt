@@ -38,6 +38,7 @@ import com.example.util.PersianDateHelper
 fun DashboardScreen(viewModel: BusinessViewModel) {
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
+    val customDateRange by viewModel.customDateRange.collectAsStateWithLifecycle()
     val recentInvoices by viewModel.recentInvoices.collectAsStateWithLifecycle()
     val lowStockProducts by viewModel.lowStockProducts.collectAsStateWithLifecycle()
     val allNotes by viewModel.allNotes.collectAsStateWithLifecycle()
@@ -104,6 +105,18 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             }
         }
 
+        if (metrics.hasFinancialOverflow) {
+            item {
+                Text(
+                    "هشدار مهم: حداقل یکی از جمع‌های مالی داشبورد از محدوده عددی قابل نمایش خارج شده است؛ ارقام اشباع‌شده‌اند و برای تصمیم‌گیری مالی باید با اسناد منبع تطبیق داده شوند.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RoseExpense,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
         // Upcoming loan installments summary
         val upcomingLoanRows = loanInstallments.filter { !it.isPaid }.sortedBy { it.dueDateShamsi }.take(3)
         if (upcomingLoanRows.isNotEmpty()) {
@@ -152,7 +165,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "هشدار: ${PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString())} چک دریافتی در انتظار وصول",
+                                    text = "هشدار: ${CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString())} چک دریافتی در انتظار وصول",
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF92400E),
                                     style = MaterialTheme.typography.bodyMedium
@@ -192,6 +205,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                         } else null
                     )
                 }
+            }
+            if (dateFilter == DateFilter.CUSTOM) {
+                Text(
+                    text = "بازه فعال: ${PersianDateHelper.toPersianDigits(customDateRange.startDate)} تا ${PersianDateHelper.toPersianDigits(customDateRange.endDate)}؛ برای تغییر تاریخ‌ها به بخش گزارش‌ها بروید.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 
@@ -271,10 +291,10 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             }
         }
 
-        // 4. Financial Metric Cards (2 Columns)
+        // 4. Period performance metrics followed by current business snapshot.
         item {
             Text(
-                text = "خلاصه مالی و عملکرد (${dateFilter.title})",
+                text = "عملکرد در بازه: ${dateFilter.title}",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold
             )
@@ -300,7 +320,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
-                    title = "سود تخمینی",
+                    title = "سود خالص",
                     amount = CurrencyFormatter.formatAmount(metrics.netProfit, currency),
                     icon = Icons.Default.MonetizationOn,
                     accentColor = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense,
@@ -315,17 +335,23 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "وضعیت فعلی کسب‌وکار (مستقل از بازه انتخابی)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
                     title = "موجودی نقد و بانک",
                     amount = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency),
                     icon = Icons.Default.AccountBalance,
-                    accentColor = MaterialTheme.colorScheme.primary,
+                    accentColor = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "ارزش موجودی انبار",
+                    title = "ارزش موجودی مثبت انبار",
                     amount = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency),
                     icon = Icons.Default.Inventory2,
                     accentColor = CyanAccent,
@@ -336,14 +362,39 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
-                    title = "طلب از مشتریان",
+                    title = "بهای برآوردی کسری موجودی",
+                    amount = CurrencyFormatter.formatAmount(metrics.inventoryShortfallCost, currency),
+                    icon = Icons.Default.Warning,
+                    accentColor = if (metrics.negativeStockProductCount > 0) RoseExpense else CyanAccent,
+                    modifier = Modifier.weight(1f)
+                )
+                MetricCard(
+                    title = "کالاهای دارای موجودی منفی",
+                    amount = CurrencyFormatter.formatInput(metrics.negativeStockProductCount.toString()),
+                    icon = Icons.Default.Inventory2,
+                    accentColor = if (metrics.negativeStockProductCount > 0) RoseExpense else CyanAccent,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (metrics.unreconciledShortageProductCount > 0) {
+                Text(
+                    text = "${CurrencyFormatter.formatInput(metrics.unreconciledShortageProductCount.toString())} کالا با لایه‌های کسری FIFO تطبیق کامل ندارند؛ ارزش این موارد بر اساس بهای خرید فعلی برآورد شده است.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = RoseExpense
+                )
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MetricCard(
+                    title = "مطالبات از طرف‌حساب‌ها",
                     amount = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency),
                     icon = Icons.Default.CallReceived,
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "بدهی به تأمین‌کننده",
+                    title = "بدهی به طرف‌حساب‌ها",
                     amount = CurrencyFormatter.formatAmount(metrics.totalPayables, currency),
                     icon = Icons.Default.CallMade,
                     accentColor = RoseExpense,
@@ -354,14 +405,14 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
                     title = "چک‌های در انتظار وصول",
-                    amount = "${CurrencyFormatter.formatAmount(metrics.pendingChequesAmount, currency)} (${PersianDateHelper.toPersianDigits(metrics.pendingChequeCount.toString())} فقره)",
+                    amount = "${CurrencyFormatter.formatAmount(metrics.pendingChequesAmount, currency)} (${CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString())} فقره)",
                     icon = Icons.Default.ReceiptLong,
                     accentColor = AmberWarning,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
                     title = "فاکتورهای پرداخت‌نشده",
-                    amount = "${PersianDateHelper.toPersianDigits(metrics.unpaidInvoiceCount.toString())} فاکتور نسیه",
+                    amount = "${CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString())} فاکتور",
                     icon = Icons.Default.Receipt,
                     accentColor = RoseExpense,
                     modifier = Modifier.weight(1f)
@@ -417,7 +468,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = AmberWarning)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "هشدار کمبود موجودی (${PersianDateHelper.toPersianDigits(lowStockProducts.size.toString())} کالا)",
+                                text = "هشدار کمبود موجودی (${CurrencyFormatter.formatInput(lowStockProducts.size.toString())} کالا)",
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = AmberWarning
@@ -459,7 +510,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                                 Icon(Icons.Default.StickyNote2, contentDescription = null, tint = MaterialTheme.colorScheme.secondary, modifier = Modifier.size(20.dp))
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "دفترچه یادداشت و یادآوری‌ها (${PersianDateHelper.toPersianDigits(pendingNotes.size.toString())})",
+                                    text = "دفترچه یادداشت و یادآوری‌ها (${CurrencyFormatter.formatInput(pendingNotes.size.toString())})",
                                     style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -481,7 +532,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "• " + note.title + if (note.isPinned) " 📌" else "",
+                                    text = "• " + (if (note.isPrivateReminder) "یادآوری خصوصی" else note.title) + if (!note.isPrivateReminder && note.isPinned) " 📌" else "",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (note.isPinned) FontWeight.Bold else FontWeight.Normal,
                                     modifier = Modifier.weight(1f)

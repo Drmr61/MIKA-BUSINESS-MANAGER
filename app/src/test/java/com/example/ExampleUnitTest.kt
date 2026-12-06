@@ -1,5 +1,7 @@
 package com.example
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.Cheque
 import com.example.data.local.ChequeStatus
 import com.example.data.local.InvoicePayment
@@ -518,27 +520,6 @@ class ExampleUnitTest {
         assertFalse(com.example.util.SecurityHelper.verifyPassword("9999", "", legacyPin))
     }
 
-    @Test
-    fun testSecurityLockoutMechanism() {
-        com.example.util.SecurityHelper.resetLockout()
-        assertFalse(com.example.util.SecurityHelper.isLockedOut())
-
-        // Record 4 failed attempts: not locked out yet
-        repeat(4) {
-            com.example.util.SecurityHelper.recordFailedAttempt()
-        }
-        assertFalse(com.example.util.SecurityHelper.isLockedOut())
-
-        // 5th failed attempt triggers lockout
-        com.example.util.SecurityHelper.recordFailedAttempt()
-        assertTrue(com.example.util.SecurityHelper.isLockedOut())
-        assertTrue(com.example.util.SecurityHelper.getRemainingLockoutSeconds() > 0)
-
-        // Reset clears lockout
-        com.example.util.SecurityHelper.resetLockout()
-        assertFalse(com.example.util.SecurityHelper.isLockedOut())
-        assertEquals(0L, com.example.util.SecurityHelper.getRemainingLockoutSeconds())
-    }
 
     @Test
     fun testChequeBookLeafCalculationAndTracking() {

@@ -26,10 +26,13 @@ import kotlinx.coroutines.launch
         Note::class,
         Loan::class,
         LoanInstallment::class,
-        AuditLog::class
+        AuditLog::class,
+        NegativeStockShortageLayerEntity::class,
+        NegativeStockCostAllocationEntity::class,
+        InventoryValuationEntry::class
     ],
-    version = 8,
-    exportSchema = false
+    version = 21,
+    exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun customerDao(): CustomerDao
@@ -43,10 +46,34 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun loanDao(): LoanDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun negativeStockCostDao(): NegativeStockCostDao
+    abstract fun inventoryValuationDao(): InventoryValuationDao
 
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                var hasCurrentColumn = false
+                db.query("PRAGMA table_info(`invoice_items`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndexOrThrow("name")
+                    while (cursor.moveToNext()) {
+                        if (cursor.getString(nameIndex) == "isCurrent") {
+                            hasCurrentColumn = true
+                            break
+                        }
+                    }
+                }
+                if (!hasCurrentColumn) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `isCurrent` INTEGER NOT NULL DEFAULT 1")
+                }
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_invoice_items_invoiceId_isCurrent` " +
+                        "ON `invoice_items` (`invoiceId`, `isCurrent`)"
+                )
+            }
+        }
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -443,6 +470,199 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`financial_transactions`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("invoicePaymentId")) {
+                    db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `invoicePaymentId` INTEGER")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_transactions_invoicePaymentId` ON `financial_transactions` (`invoicePaymentId`)")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`financial_transactions`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("toBankAccountId")) {
+                    db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `toBankAccountId` INTEGER")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_transactions_toBankAccountId` ON `financial_transactions` (`toBankAccountId`)")
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`invoice_items`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("purchaseUnitCost")) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `purchaseUnitCost` INTEGER")
+                }
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val invoiceCursor = db.query("PRAGMA table_info(`invoices`)")
+                val invoiceColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = invoiceCursor.getColumnIndex("name")
+                    while (invoiceCursor.moveToNext()) if (nameIndex >= 0) invoiceColumns.add(invoiceCursor.getString(nameIndex))
+                } finally { invoiceCursor.close() }
+                if (!invoiceColumns.contains("sourceInvoiceId")) {
+                    db.execSQL("ALTER TABLE `invoices` ADD COLUMN `sourceInvoiceId` INTEGER")
+                }
+
+                val itemCursor = db.query("PRAGMA table_info(`invoice_items`)")
+                val itemColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = itemCursor.getColumnIndex("name")
+                    while (itemCursor.moveToNext()) if (nameIndex >= 0) itemColumns.add(itemCursor.getString(nameIndex))
+                } finally { itemCursor.close() }
+                if (!itemColumns.contains("sourceInvoiceItemId")) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `sourceInvoiceItemId` INTEGER")
+                }
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                val cursor = db.query("PRAGMA table_info(`cheque_books`)")
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally {
+                    cursor.close()
+                }
+                if (!columns.contains("voidedLeafNumbers")) {
+                    db.execSQL("ALTER TABLE `cheque_books` ADD COLUMN `voidedLeafNumbers` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `previousPurchaseUnitCost` INTEGER")
+                db.execSQL("ALTER TABLE `stock_movements` ADD COLUMN `newPurchaseUnitCost` INTEGER")
+            }
+        }
+
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `negative_stock_shortage_layers` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceInvoiceId` INTEGER NOT NULL,
+                        `sourceInvoiceItemId` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+`originalQuantity` TEXT NOT NULL,
+                        `returnedQuantity` TEXT NOT NULL DEFAULT '0',
+                        `openQuantity` TEXT NOT NULL,
+                        `provisionalUnitCost` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_productId_createdAt_sourceInvoiceId_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`productId`, `createdAt`, `sourceInvoiceId`, `sourceInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_sourceInvoiceId` ON `negative_stock_shortage_layers` (`sourceInvoiceId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_shortage_layers_sourceInvoiceItemId` ON `negative_stock_shortage_layers` (`sourceInvoiceItemId`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `negative_stock_cost_allocations` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `idempotencyKey` TEXT NOT NULL,
+                        `entryType` TEXT NOT NULL,
+                        `shortageLayerId` INTEGER NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceInvoiceId` INTEGER NOT NULL,
+                        `sourceInvoiceItemId` INTEGER NOT NULL,
+                        `purchaseInvoiceId` INTEGER NOT NULL,
+                        `purchaseInvoiceItemId` INTEGER NOT NULL,
+                        `allocatedQuantity` TEXT NOT NULL,
+                        `provisionalUnitCost` INTEGER NOT NULL,
+                        `actualUnitCost` INTEGER NOT NULL,
+                        `adjustmentAmount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `reversesAllocationId` INTEGER,
+                        `sourceReturnInvoiceId` INTEGER,
+                        `sourceReturnInvoiceItemId` INTEGER,
+                        FOREIGN KEY(`shortageLayerId`) REFERENCES `negative_stock_shortage_layers`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_idempotencyKey` ON `negative_stock_cost_allocations` (`idempotencyKey`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_shortageLayerId_id` ON `negative_stock_cost_allocations` (`shortageLayerId`, `id`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_purchaseInvoiceItemId` ON `negative_stock_cost_allocations` (`purchaseInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceInvoiceId` ON `negative_stock_cost_allocations` (`sourceInvoiceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_purchaseInvoiceId` ON `negative_stock_cost_allocations` (`purchaseInvoiceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceInvoiceItemId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceReturnInvoiceId` ON `negative_stock_cost_allocations` (`sourceReturnInvoiceId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_negative_stock_cost_allocations_sourceReturnInvoiceItemId` ON `negative_stock_cost_allocations` (`sourceReturnInvoiceItemId`)")
+            }
+        }
+
+
+        // Append-only transaction history: existing rows remain unresolved until an
+        // explicit source action reverses them. NULL means a legacy/non-reversal row.
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `reversalOfTransactionId` INTEGER")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_financial_transactions_reversalOfTransactionId` ON `financial_transactions` (`reversalOfTransactionId`)")
+            }
+        }
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS notes_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        dateShamsi TEXT NOT NULL,
+                        dueDateShamsi TEXT NOT NULL,
+                        timestamp INTEGER NOT NULL,
+                        isDone INTEGER NOT NULL,
+                        priority TEXT NOT NULL,
+                        isPinned INTEGER NOT NULL,
+                        isPrivateReminder INTEGER NOT NULL DEFAULT 0,
+                        customerId INTEGER,
+                        invoiceId INTEGER,
+                        FOREIGN KEY(customerId) REFERENCES customers(id) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(invoiceId) REFERENCES invoices(id) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    INSERT INTO notes_new (
+                        id, title, content, dateShamsi, dueDateShamsi,
+                        timestamp, isDone, priority, isPinned, isPrivateReminder
+                    )
+                    SELECT
+                        id, title, content, dateShamsi, dueDateShamsi,
+                        timestamp, isDone, priority, isPinned, isPrivateReminder
+                    FROM notes
+                """.trimIndent())
+                db.execSQL("DROP TABLE notes")
+                db.execSQL("ALTER TABLE notes_new RENAME TO notes")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isPinned ON notes (isPinned)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_isDone ON notes (isDone)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_dueDateShamsi ON notes (dueDateShamsi)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_customerId ON notes (customerId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_notes_invoiceId ON notes (invoiceId)")
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -516,7 +736,20 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_3_8,
                         MIGRATION_5_8,
                         MIGRATION_4_8,
-                        MIGRATION_1_8
+                        MIGRATION_1_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16,
+                        MIGRATION_16_17,
+                        InventoryValuationMigration.MIGRATION_17_18,
+                        InventoryValuationMigration.MIGRATION_18_19,
+                        MIGRATION_19_20,
+                        InventoryValuationMigration.MIGRATION_20_21
                     )
                     .addCallback(DatabaseCallback())
                     .build()

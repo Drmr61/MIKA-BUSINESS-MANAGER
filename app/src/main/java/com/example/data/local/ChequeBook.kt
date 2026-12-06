@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -23,7 +24,8 @@ data class ChequeBook(
     val usedLeaves: Int = 0, // تعداد برگ‌های صادرشده
     val issueDateShamsi: String = "", // تاریخ تحویل از بانک
     val notes: String = "",
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    @ColumnInfo(defaultValue = "''") val voidedLeafNumbers: String = ""
 ) {
     val remainingLeaves: Int
         get() = maxOf(0, totalLeaves - usedLeaves)

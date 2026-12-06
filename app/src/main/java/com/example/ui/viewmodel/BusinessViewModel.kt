@@ -28,28 +28,624 @@ enum class ScreenTab(val title: String) {
     SETTINGS("تنظیمات")
 }
 
-enum class DateFilter(val title: String) {
-    TODAY("امروز"),
-    THIS_WEEK("این هفته"),
-    THIS_MONTH("این ماه"),
-    THIS_YEAR("امسال"),
-    ALL("همه زمان‌ها")
+data class PersianDateRange(
+    val startDate: String,
+    val endDate: String
+) {
+    fun contains(canonicalDate: String): Boolean =
+        canonicalDate >= startDate && canonicalDate <= endDate
 }
+
+enum class DateFilter(val title: String) {
+    TODAY("روز جاری"),
+    THIS_WEEK("۷ روز اخیر"),
+    THIS_MONTH("ماه جاری"),
+    THIS_YEAR("سال جاری"),
+    CUSTOM("بازه دلخواه"),
+    ALL("همه زمان‌ها");
+
+    /** Legacy timestamp-only matcher retained for non-report callers. */
+    fun includes(timestampMillis: Long, nowMillis: Long = System.currentTimeMillis()): Boolean =
+        when (this) {
+            TODAY -> PersianDateHelper.isToday(timestampMillis)
+            THIS_WEEK -> nowMillis >= timestampMillis &&
+                nowMillis - timestampMillis <= 7L * 24L * 60L * 60L * 1000L
+            THIS_MONTH -> PersianDateHelper.isThisMonth(timestampMillis)
+            THIS_YEAR -> PersianDateHelper.isThisYear(timestampMillis)
+            CUSTOM -> false
+            ALL -> true
+        }
+
+    /**
+     * Financial reports use the document's Jalali date, not the creation timestamp.
+     * Timestamp is a compatibility fallback only for legacy rows with missing/invalid dates.
+     */
+    fun includes(
+        dateShamsi: String,
+        timestampMillis: Long,
+        nowMillis: Long = System.currentTimeMillis(),
+        customRange: PersianDateRange? = null
+    ): Boolean {
+        val reportDate = runCatching {
+            PersianDateHelper.normalizeAndValidateDate(dateShamsi)
+        }.getOrNull() ?: PersianDateHelper.formatTimestampToPersian(timestampMillis)
+        val today = PersianDateHelper.getTodayPersianString()
+        return when (this) {
+            TODAY -> reportDate == today
+            THIS_WEEK -> {
+                val firstDayMillis = Calendar.getInstance().apply {
+                    timeInMillis = nowMillis
+                    add(Calendar.DAY_OF_YEAR, -6)
+                }.timeInMillis
+                val firstDay = PersianDateHelper.formatTimestampToPersian(firstDayMillis)
+                reportDate >= firstDay && reportDate <= today
+            }
+            THIS_MONTH -> reportDate.take(7) == today.take(7)
+            THIS_YEAR -> reportDate.take(4) == today.take(4)
+            CUSTOM -> customRange?.contains(reportDate) == true
+            ALL -> true
+        }
+    }
+}
+
+internal data class SafeLongAmount(
+    val value: Long,
+    val overflowed: Boolean
+)
+
+private val BIG_LONG_MIN: java.math.BigInteger = java.math.BigInteger.valueOf(Long.MIN_VALUE)
+private val BIG_LONG_MAX: java.math.BigInteger = java.math.BigInteger.valueOf(Long.MAX_VALUE)
+private val BIG_ZERO: java.math.BigInteger = java.math.BigInteger.ZERO
+
+private fun java.math.BigInteger.toSafeLongAmount(): SafeLongAmount = when {
+    this > BIG_LONG_MAX -> SafeLongAmount(Long.MAX_VALUE, true)
+    this < BIG_LONG_MIN -> SafeLongAmount(Long.MIN_VALUE, true)
+    else -> SafeLongAmount(longValueExact(), false)
+}
+
+internal fun calculateSafeLongSum(values: Iterable<Long>): SafeLongAmount {
+    val total = values.fold(BIG_ZERO) { acc, value ->
+        acc.add(java.math.BigInteger.valueOf(value))
+    }
+    return total.toSafeLongAmount()
+}
+
+private fun invoiceNetAmountBeforeTaxExact(invoice: Invoice): java.math.BigInteger {
+    val hasBreakdown = invoice.subtotal != 0L ||
+        invoice.discountAmount != 0L ||
+        invoice.taxAmount != 0L
+    return if (hasBreakdown) {
+        java.math.BigInteger.valueOf(invoice.subtotal)
+            .subtract(java.math.BigInteger.valueOf(invoice.discountAmount))
+            .max(BIG_ZERO)
+    } else {
+        java.math.BigInteger.valueOf(invoice.finalTotal)
+    }
+}
+
+internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long =
+    invoiceNetAmountBeforeTaxExact(invoice).toSafeLongAmount().value
+
+private fun calculateNetSalesAndPurchasesExact(
+    invoices: List<Invoice>
+): Pair<java.math.BigInteger, java.math.BigInteger> {
+    var netSales = BIG_ZERO
+    var netPurchases = BIG_ZERO
+    invoices.filter { it.status == "قطعی" }.forEach { invoice ->
+        val netAmount = invoiceNetAmountBeforeTaxExact(invoice)
+        when (invoice.type) {
+            "فروش" -> netSales = netSales.add(netAmount)
+            "برگشت_فروش" -> netSales = netSales.subtract(netAmount)
+            "خرید" -> netPurchases = netPurchases.add(netAmount)
+            "برگشت_خرید" -> netPurchases = netPurchases.subtract(netAmount)
+        }
+    }
+    return netSales to netPurchases
+}
+
+internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
+    val (sales, purchases) = calculateNetSalesAndPurchasesExact(invoices)
+    return sales.toSafeLongAmount().value to purchases.toSafeLongAmount().value
+}
+
+internal data class ProductStockShortage(
+    val productName: String,
+    val unit: String,
+    val requestedQuantity: Double,
+    val availableQuantity: Double
+)
+
+internal fun calculateStockShortages(
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    previouslySavedItems: List<InvoiceItem> = emptyList()
+): List<ProductStockShortage> {
+    val productsById = products.associateBy { it.id }
+    val previousQuantities = previouslySavedItems.groupBy { it.productId }
+        .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+
+    return invoiceItems.groupBy { it.productId }.mapNotNull { (productId, rows) ->
+        val product = productsById[productId] ?: return@mapNotNull null
+        if (product.isService) return@mapNotNull null
+        val requested = rows.sumOf { it.quantity }
+        val available = product.currentStock + (previousQuantities[productId] ?: 0.0)
+        if (requested > available + 1e-9) {
+            ProductStockShortage(product.name, product.unit, requested, available)
+        } else null
+    }
+}
+
+internal data class PartyBalanceTotals(
+    val receivables: Long,
+    val payables: Long,
+    val overflowed: Boolean = false
+)
+
+private fun calculatePartyBalanceTotalsExact(
+    customers: List<Customer>
+): Pair<java.math.BigInteger, java.math.BigInteger> {
+    var receivables = BIG_ZERO
+    var payables = BIG_ZERO
+    customers.forEach { customer ->
+        val balance = java.math.BigInteger.valueOf(customer.currentBalance)
+        when {
+            customer.currentBalance > 0L -> receivables = receivables.add(balance)
+            customer.currentBalance < 0L -> payables = payables.add(balance.negate())
+        }
+    }
+    return receivables to payables
+}
+
+internal fun calculatePartyBalanceTotals(customers: List<Customer>): PartyBalanceTotals {
+    val (receivables, payables) = calculatePartyBalanceTotalsExact(customers)
+    val safeReceivables = receivables.toSafeLongAmount()
+    val safePayables = payables.toSafeLongAmount()
+    return PartyBalanceTotals(
+        receivables = safeReceivables.value,
+        payables = safePayables.value,
+        overflowed = safeReceivables.overflowed || safePayables.overflowed
+    )
+}
+
+internal data class InventoryValuation(
+    val positiveStockValue: Long,
+    val shortfallCost: Long,
+    val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int = 0,
+    val overflowed: Boolean = false
+)
+
+internal data class ProductShortfallValuation(
+    val amount: SafeLongAmount,
+    val hasMatchingFifoLayers: Boolean
+)
+
+private data class ExactProductShortfallValuation(
+    val amount: java.math.BigInteger,
+    val hasMatchingFifoLayers: Boolean
+)
+
+private data class ExactInventoryValuation(
+    val positiveStockValue: java.math.BigInteger,
+    val shortfallCost: java.math.BigInteger,
+    val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int
+)
+
+private val INVENTORY_QUANTITY_TOLERANCE = java.math.BigDecimal("0.00000001")
+
+private fun inventoryProductValueExact(quantity: Double, purchasePrice: Long): java.math.BigInteger {
+    if (!quantity.isFinite() || quantity <= 0.0 || purchasePrice <= 0L) return BIG_ZERO
+    return java.math.BigDecimal.valueOf(quantity)
+        .multiply(java.math.BigDecimal.valueOf(purchasePrice))
+        .setScale(0, java.math.RoundingMode.DOWN)
+        .toBigInteger()
+}
+
+/**
+ * When open FIFO shortage layers exactly match the negative physical stock,
+ * value each outstanding sale layer at its own provisional cost snapshot.
+ * Legacy or mismatched stock falls back to the current product cost and is
+ * explicitly marked as unreconciled instead of being presented as exact.
+ */
+private fun calculateProductShortfallExact(
+    product: Product,
+    shortageLayers: List<NegativeStockShortageLayerEntity>
+): ExactProductShortfallValuation {
+    if (!product.currentStock.isFinite() || product.currentStock >= 0.0) {
+        return ExactProductShortfallValuation(BIG_ZERO, true)
+    }
+
+    val layers = shortageLayers.filter {
+        it.productId == product.id && it.openQuantity.isNotBlank()
+    }
+    val parsedLayers = layers.map { layer ->
+        val quantity = runCatching { java.math.BigDecimal(layer.openQuantity) }.getOrNull()
+        if (quantity == null || quantity.signum() < 0 || layer.provisionalUnitCost < 0L) {
+            null
+        } else {
+            layer to quantity
+        }
+    }
+    val canReconcile = layers.isNotEmpty() && parsedLayers.all { it != null }
+    if (canReconcile) {
+        val totalLayerQuantity = parsedLayers.filterNotNull().fold(java.math.BigDecimal.ZERO) { total, pair ->
+            total.add(pair.second)
+        }
+        val physicalShortage = java.math.BigDecimal.valueOf(-product.currentStock)
+        val quantityDifference = totalLayerQuantity.subtract(physicalShortage).abs()
+        if (quantityDifference <= INVENTORY_QUANTITY_TOLERANCE) {
+            val exactLayerValue = parsedLayers.filterNotNull().fold(java.math.BigDecimal.ZERO) { total, pair ->
+                total.add(
+                    pair.second.multiply(java.math.BigDecimal.valueOf(pair.first.provisionalUnitCost))
+                )
+            }.setScale(0, java.math.RoundingMode.DOWN)
+            return ExactProductShortfallValuation(exactLayerValue.toBigInteger(), true)
+        }
+    }
+
+    return ExactProductShortfallValuation(
+        amount = inventoryProductValueExact(-product.currentStock, product.purchasePrice.coerceAtLeast(0L)),
+        hasMatchingFifoLayers = false
+    )
+}
+
+internal fun calculateProductShortfallValuation(
+    product: Product,
+    shortageLayers: List<NegativeStockShortageLayerEntity>
+): ProductShortfallValuation {
+    val exact = calculateProductShortfallExact(product, shortageLayers)
+    return ProductShortfallValuation(
+        amount = exact.amount.toSafeLongAmount(),
+        hasMatchingFifoLayers = exact.hasMatchingFifoLayers
+    )
+}
+
+private fun calculateInventoryValuationExact(
+    products: List<Product>,
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): ExactInventoryValuation {
+    val stockProducts = products.filter { !it.isService }
+    val productsById = stockProducts.associateBy { it.id }
+    val layersByProduct = shortageLayers.groupBy { it.productId }
+    var positiveStockValue = BIG_ZERO
+    var shortfallCost = BIG_ZERO
+    var negativeStockProductCount = 0
+    val unreconciledProductIds = mutableSetOf<Long>()
+
+    stockProducts.forEach { product ->
+        when {
+            product.currentStock > 0.0 && product.currentStock.isFinite() -> {
+                positiveStockValue = positiveStockValue.add(
+                    inventoryProductValueExact(product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+                )
+            }
+            product.currentStock < 0.0 && product.currentStock.isFinite() -> {
+                negativeStockProductCount++
+                val shortfall = calculateProductShortfallExact(
+                    product,
+                    layersByProduct[product.id].orEmpty()
+                )
+                shortfallCost = shortfallCost.add(shortfall.amount)
+                if (!shortfall.hasMatchingFifoLayers) unreconciledProductIds.add(product.id)
+            }
+        }
+    }
+
+    // An open costing layer without a corresponding negative physical balance is
+    // also a reconciliation exception (for example, damaged or legacy stock history).
+    layersByProduct.forEach { (productId, layers) ->
+        val hasNonZeroOrInvalidQuantity = layers.any { layer ->
+            runCatching { java.math.BigDecimal(layer.openQuantity).signum() != 0 }.getOrDefault(true)
+        }
+        val product = productsById[productId]
+        if (hasNonZeroOrInvalidQuantity &&
+            (product == null || !product.currentStock.isFinite() || product.currentStock >= 0.0)
+        ) {
+            unreconciledProductIds.add(productId)
+        }
+    }
+
+    return ExactInventoryValuation(
+        positiveStockValue = positiveStockValue,
+        shortfallCost = shortfallCost,
+        negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = unreconciledProductIds.size
+    )
+}
+
+internal fun calculateInventoryValuation(
+    products: List<Product>,
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): InventoryValuation {
+    val exact = calculateInventoryValuationExact(products, shortageLayers)
+    val safePositive = exact.positiveStockValue.toSafeLongAmount()
+    val safeShortfall = exact.shortfallCost.toSafeLongAmount()
+    return InventoryValuation(
+        positiveStockValue = safePositive.value,
+        shortfallCost = safeShortfall.value,
+        negativeStockProductCount = exact.negativeStockProductCount,
+        unreconciledShortageProductCount = exact.unreconciledShortageProductCount,
+        overflowed = safePositive.overflowed || safeShortfall.overflowed
+    )
+}
+
+internal data class ProductValueTotals(
+    val purchaseValue: SafeLongAmount,
+    val saleValue: SafeLongAmount
+) {
+    val overflowed: Boolean get() = purchaseValue.overflowed || saleValue.overflowed
+}
+
+internal fun calculateProductValueTotals(products: List<Product>): ProductValueTotals {
+    var purchaseValue = BIG_ZERO
+    var saleValue = BIG_ZERO
+    products.filter { !it.isService && it.currentStock > 0.0 && it.currentStock.isFinite() }
+        .forEach { product ->
+            purchaseValue = purchaseValue.add(
+                inventoryProductValueExact(product.currentStock, product.purchasePrice.coerceAtLeast(0L))
+            )
+            saleValue = saleValue.add(
+                inventoryProductValueExact(product.currentStock, product.salePrice.coerceAtLeast(0L))
+            )
+        }
+    return ProductValueTotals(
+        purchaseValue = purchaseValue.toSafeLongAmount(),
+        saleValue = saleValue.toSafeLongAmount()
+    )
+}
+
+internal fun calculateSafeProductValue(quantity: Double, unitPrice: Long): SafeLongAmount =
+    inventoryProductValueExact(quantity, unitPrice.coerceAtLeast(0L)).toSafeLongAmount()
+
+internal fun calculateSafeLongDifference(minuend: Long, subtrahend: Long): SafeLongAmount =
+    java.math.BigInteger.valueOf(minuend)
+        .subtract(java.math.BigInteger.valueOf(subtrahend))
+        .toSafeLongAmount()
+
+internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long {
+    val exact = java.math.BigInteger.valueOf(grossProfit)
+        .add(java.math.BigInteger.valueOf(otherIncome))
+        .subtract(java.math.BigInteger.valueOf(totalExpenses))
+    return exact.toSafeLongAmount().value
+}
+
+private fun invoiceItemCostExact(
+    item: InvoiceItem,
+    productsById: Map<Long, Product>
+): java.math.BigInteger {
+    if (!item.quantity.isFinite() || item.quantity <= 0.0) return BIG_ZERO
+    val unitCost = (
+        item.purchaseUnitCost ?: productsById[item.productId]?.purchasePrice ?: 0L
+    ).coerceAtLeast(0L)
+    if (unitCost == 0L) return BIG_ZERO
+    return java.math.BigDecimal.valueOf(item.quantity)
+        .multiply(java.math.BigDecimal.valueOf(unitCost))
+        .setScale(0, java.math.RoundingMode.DOWN)
+        .toBigInteger()
+}
+
+private fun calculateCostOfGoodsSoldExact(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): java.math.BigInteger {
+    val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
+    val productsById = products.associateBy { it.id }
+    var netCost = BIG_ZERO
+    invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .forEach { invoice ->
+            val invoiceCost = (itemsByInvoice[invoice.id] ?: emptyList()).fold(BIG_ZERO) { acc, item ->
+                acc.add(invoiceItemCostExact(item, productsById))
+            }
+            netCost = if (invoice.type == "برگشت_فروش") {
+                netCost.subtract(invoiceCost)
+            } else {
+                netCost.add(invoiceCost)
+            }
+        }
+    val includedInvoiceIds = invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .mapTo(HashSet()) { it.id }
+    val costAdjustments = costAllocations.asSequence().filter { entry ->
+        when (entry.entryType) {
+            "ALLOCATION" -> entry.sourceInvoiceId in includedInvoiceIds
+            "REVERSAL" -> entry.sourceReturnInvoiceId in includedInvoiceIds
+            else -> false
+        }
+    }.fold(BIG_ZERO) { total, entry ->
+        total.add(java.math.BigInteger.valueOf(entry.adjustmentAmount))
+    }
+    return netCost.add(costAdjustments)
+}
+
+private fun calculateGrossProfitExact(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): java.math.BigInteger {
+    val (netSales, _) = calculateNetSalesAndPurchasesExact(invoices)
+    val netCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products, costAllocations)
+    return netSales.subtract(netCostOfGoodsSold)
+}
+
+internal fun calculateGrossProfit(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): Long = calculateGrossProfitExact(invoices, invoiceItems, products, costAllocations).toSafeLongAmount().value
+
+/**
+ * Calculates the gross-profit contribution of exactly one finalized sales or sales-return
+ * invoice. Later FIFO allocations remain attached to their source sale; return reversals
+ * remain attached to the return document, matching the period-report policy.
+ */
+internal fun calculateInvoiceGrossProfit(
+    invoice: Invoice,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList()
+): SafeLongAmount {
+    if (invoice.status != "قطعی" || invoice.type !in listOf("فروش", "برگشت_فروش")) {
+        return SafeLongAmount(0L, false)
+    }
+    val ownItems = invoiceItems.filter { it.invoiceId == invoice.id }
+    return calculateGrossProfitExact(
+        invoices = listOf(invoice),
+        invoiceItems = ownItems,
+        products = products,
+        costAllocations = costAllocations
+    ).toSafeLongAmount()
+}
+
+private fun sumTransactionAmountsExact(
+    transactions: List<FinancialTransaction>,
+    type: String
+): java.math.BigInteger = transactions.asSequence()
+    .filter { it.type == type }
+    .fold(BIG_ZERO) { total, tx -> total.add(java.math.BigInteger.valueOf(tx.amount)) }
+
+private data class ExactDashboardMoney(
+    val totalSales: java.math.BigInteger,
+    val totalPurchases: java.math.BigInteger,
+    val totalCostOfGoodsSold: java.math.BigInteger,
+    val grossProfit: java.math.BigInteger,
+    val totalExpenses: java.math.BigInteger,
+    val totalOtherIncome: java.math.BigInteger,
+    val netProfit: java.math.BigInteger,
+    val totalCashAndBank: java.math.BigInteger,
+    val totalReceivables: java.math.BigInteger,
+    val totalPayables: java.math.BigInteger,
+    val inventoryValue: java.math.BigInteger,
+    val inventoryShortfallCost: java.math.BigInteger,
+    val pendingChequesAmount: java.math.BigInteger,
+    val negativeStockProductCount: Int,
+    val unreconciledShortageProductCount: Int
+)
+
+private fun calculateExactDashboardMoney(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    transactions: List<FinancialTransaction>,
+    accounts: List<BankAccount>,
+    customers: List<Customer>,
+    cheques: List<Cheque>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList(),
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): ExactDashboardMoney {
+    val (totalSales, totalPurchases) = calculateNetSalesAndPurchasesExact(invoices)
+    val totalCostOfGoodsSold = calculateCostOfGoodsSoldExact(invoices, invoiceItems, products, costAllocations)
+    val grossProfit = totalSales.subtract(totalCostOfGoodsSold)
+    val totalExpenses = sumTransactionAmountsExact(transactions, "هزینه")
+    val totalOtherIncome = sumTransactionAmountsExact(transactions, "درآمد_متفرقه")
+    val netProfit = grossProfit.add(totalOtherIncome).subtract(totalExpenses)
+    val totalCashAndBank = accounts.fold(BIG_ZERO) { total, account ->
+        total.add(java.math.BigInteger.valueOf(account.currentBalance))
+    }
+    val (totalReceivables, totalPayables) = calculatePartyBalanceTotalsExact(customers)
+    val inventory = calculateInventoryValuationExact(products, shortageLayers)
+    val inventoryValue = inventory.positiveStockValue
+    val inventoryShortfallCost = inventory.shortfallCost
+    val negativeStockProductCount = inventory.negativeStockProductCount
+    val pendingChequesAmount = cheques.asSequence()
+        .filter { it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING }
+        .fold(BIG_ZERO) { total, cheque ->
+            total.add(java.math.BigInteger.valueOf(cheque.amount))
+        }
+
+    return ExactDashboardMoney(
+        totalSales = totalSales,
+        totalPurchases = totalPurchases,
+        totalCostOfGoodsSold = totalCostOfGoodsSold,
+        grossProfit = grossProfit,
+        totalExpenses = totalExpenses,
+        totalOtherIncome = totalOtherIncome,
+        netProfit = netProfit,
+        totalCashAndBank = totalCashAndBank,
+        totalReceivables = totalReceivables,
+        totalPayables = totalPayables,
+        inventoryValue = inventoryValue,
+        inventoryShortfallCost = inventoryShortfallCost,
+        pendingChequesAmount = pendingChequesAmount,
+        negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = inventory.unreconciledShortageProductCount
+    )
+}
+
+private fun ExactDashboardMoney.toDashboardMetrics(): DashboardMetrics {
+    val amounts = listOf(
+        totalSales, totalPurchases, totalCostOfGoodsSold, grossProfit,
+        totalExpenses, totalOtherIncome, netProfit, totalCashAndBank,
+        totalReceivables, totalPayables, inventoryValue, inventoryShortfallCost,
+        pendingChequesAmount
+    ).map { it.toSafeLongAmount() }
+    return DashboardMetrics(
+        totalSales = totalSales.toSafeLongAmount().value,
+        totalPurchases = totalPurchases.toSafeLongAmount().value,
+        totalCostOfGoodsSold = totalCostOfGoodsSold.toSafeLongAmount().value,
+        totalExpenses = totalExpenses.toSafeLongAmount().value,
+        totalOtherIncome = totalOtherIncome.toSafeLongAmount().value,
+        grossProfit = grossProfit.toSafeLongAmount().value,
+        netProfit = netProfit.toSafeLongAmount().value,
+        totalCashAndBank = totalCashAndBank.toSafeLongAmount().value,
+        totalReceivables = totalReceivables.toSafeLongAmount().value,
+        totalPayables = totalPayables.toSafeLongAmount().value,
+        inventoryValue = inventoryValue.toSafeLongAmount().value,
+        inventoryShortfallCost = inventoryShortfallCost.toSafeLongAmount().value,
+        negativeStockProductCount = negativeStockProductCount,
+        unreconciledShortageProductCount = unreconciledShortageProductCount,
+        pendingChequesAmount = pendingChequesAmount.toSafeLongAmount().value,
+        hasFinancialOverflow = amounts.any { it.overflowed }
+    )
+}
+
+internal fun calculateDashboardFinancialMetrics(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    transactions: List<FinancialTransaction>,
+    accounts: List<BankAccount>,
+    customers: List<Customer>,
+    cheques: List<Cheque>,
+    costAllocations: List<NegativeStockCostAllocationEntity> = emptyList(),
+    shortageLayers: List<NegativeStockShortageLayerEntity> = emptyList()
+): DashboardMetrics = calculateExactDashboardMoney(
+    invoices = invoices,
+    invoiceItems = invoiceItems,
+    products = products,
+    transactions = transactions,
+    accounts = accounts,
+    customers = customers,
+    cheques = cheques,
+    costAllocations = costAllocations,
+    shortageLayers = shortageLayers
+).toDashboardMetrics()
 
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
+    val totalCostOfGoodsSold: Long = 0L,
     val totalExpenses: Long = 0L,
+    val totalOtherIncome: Long = 0L,
     val grossProfit: Long = 0L,
     val netProfit: Long = 0L,
     val totalCashAndBank: Long = 0L,
     val totalReceivables: Long = 0L, // مطالبات از مشتریان
     val totalPayables: Long = 0L,    // بدهی به تأمین‌کنندگان
-    val inventoryValue: Long = 0L,   // ارزش انبار
+    val inventoryValue: Long = 0L,   // ارزش موجودی مثبت انبار
+    val inventoryShortfallCost: Long = 0L,
+    val negativeStockProductCount: Int = 0,
+    val unreconciledShortageProductCount: Int = 0,
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
-    val pendingChequesAmount: Long = 0L
+    val pendingChequesAmount: Long = 0L,
+    val hasFinancialOverflow: Boolean = false
 )
 
 class BusinessViewModel(application: Application) : AndroidViewModel(application) {
@@ -68,9 +664,29 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Date Filter for Dashboard and Reports
     private val _dateFilter = MutableStateFlow(DateFilter.THIS_MONTH)
     val dateFilter: StateFlow<DateFilter> = _dateFilter.asStateFlow()
+    private val _customDateRange = MutableStateFlow(
+        PersianDateRange(
+            startDate = PersianDateHelper.getTodayPersianString(),
+            endDate = PersianDateHelper.getTodayPersianString()
+        )
+    )
+    val customDateRange: StateFlow<PersianDateRange> = _customDateRange.asStateFlow()
 
     fun setDateFilter(filter: DateFilter) {
         _dateFilter.value = filter
+    }
+
+    /** Applies a validated inclusive Jalali date range for custom profit reports. */
+    fun setCustomDateRange(startDate: String, endDate: String): Pair<Boolean, String> {
+        return try {
+            val start = PersianDateHelper.normalizeAndValidateDate(startDate)
+            val end = PersianDateHelper.normalizeAndValidateDate(endDate)
+            require(start <= end) { "تاریخ شروع نباید بعد از تاریخ پایان باشد." }
+            _customDateRange.value = PersianDateRange(start, end)
+            true to "بازه گزارش از $start تا $end اعمال شد."
+        } catch (error: IllegalArgumentException) {
+            false to (error.message ?: "تاریخ‌های بازه گزارش معتبر نیستند.")
+        }
     }
 
     // App Security Lock
@@ -95,6 +711,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     private val _stockAdjustProduct = MutableStateFlow<Product?>(null)
     val stockAdjustProduct: StateFlow<Product?> = _stockAdjustProduct.asStateFlow()
+    private var isStockAdjustmentInProgress = false
 
     private val _showCreateInvoice = MutableStateFlow(false)
     val showCreateInvoice: StateFlow<Boolean> = _showCreateInvoice.asStateFlow()
@@ -104,6 +721,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     private val _showTransactionDialog = MutableStateFlow(false)
     val showTransactionDialog: StateFlow<Boolean> = _showTransactionDialog.asStateFlow()
+    private var isTransactionSaveInProgress = false
 
     private val _transactionDialogType = MutableStateFlow("هزینه")
     val transactionDialogType: StateFlow<String> = _transactionDialogType.asStateFlow()
@@ -139,6 +757,11 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val products = repository.allProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val lowStockProducts = repository.lowStockProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoices = repository.allInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val negativeStockCostAllocations = repository.allNegativeStockCostAllocations
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val openNegativeStockShortageLayers = repository.allOpenNegativeStockShortageLayers
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val recentInvoices = repository.recentInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val unpaidInvoices = repository.unpaidInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val transactions = repository.allTransactions.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -146,7 +769,11 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val accounts = repository.allAccounts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val activeAccounts = repository.activeAccounts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val settings = repository.businessSettings.stateIn(viewModelScope, SharingStarted.Lazily, BusinessSettings())
-    val stockMovements = repository.allStockMovements.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    private val _stockMovementsLoaded = MutableStateFlow(false)
+    val stockMovementsLoaded = _stockMovementsLoaded.asStateFlow()
+    val stockMovements = repository.allStockMovements
+        .onEach { _stockMovementsLoaded.value = true }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val cheques = repository.allCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val receivableCheques = repository.receivableCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val payableCheques = repository.payableCheques.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -207,8 +834,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val year = parts[0].toIntOrNull() ?: return false
         val month = parts[1].toIntOrNull() ?: return false
         val day = parts[2].toIntOrNull() ?: return false
-        val maxDay = when (month) { in 1..6 -> 31; in 7..11 -> 30; 12 -> 30; else -> return false }
-        return year in 1300..1500 && day in 1..maxDay
+        return year in 1300..1500 && PersianDateHelper.isValidPersianDate(year, month, day)
     }
 
     init {
@@ -232,35 +858,35 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun unlockApp(password: String): Pair<Boolean, String?> {
-        if (SecurityHelper.isLockedOut()) {
-            val sec = SecurityHelper.getRemainingLockoutSeconds()
+        if (SecurityHelper.isLockedOut(getApplication())) {
+            val sec = SecurityHelper.getRemainingLockoutSeconds(getApplication())
             return false to "به دلیل تلاش‌های ناموفق مکرر، ورود مسدود است. لطفاً $sec ثانیه دیگر شکیبا باشید."
         }
         val s = settings.value ?: return false to "تنظیمات در دسترس نیست."
         val isValid = SecurityHelper.verifyPassword(password, s.passwordHash, s.pinCode)
         return if (isValid) {
-            SecurityHelper.recordSuccessfulAttempt()
+            SecurityHelper.recordSuccessfulAttempt(getApplication())
             if (s.passwordHash.isBlank() && s.pinCode.isNotBlank()) {
                 val newHash = SecurityHelper.hashPassword(password)
                 viewModelScope.launch {
-                    repository.updateSettings(s.copy(passwordHash = newHash, pinCode = "", isSecuritySetupCompleted = true))
+                    repository.updateSecuritySettings(passwordHash = newHash, pinCode = "", isSecuritySetupCompleted = true)
                 }
             }
             _isUnlocked.value = true
             true to null
         } else {
-            val lockout = SecurityHelper.recordFailedAttempt()
+            val lockout = SecurityHelper.recordFailedAttempt(getApplication())
             if (lockout > 0) {
                 false to "تعداد دفعات اشتباه بیش از حد مجاز. ورود برای ۳۰ ثانیه مسدود شد."
             } else {
-                val left = 5 - SecurityHelper.getFailedAttempts()
+                val left = 5 - SecurityHelper.getFailedAttempts(getApplication())
                 false to "رمز عبور اشتباه است ($left تلاش باقیمانده)."
             }
         }
     }
 
     fun unlockWithBiometric(): Boolean {
-        SecurityHelper.recordSuccessfulAttempt()
+        SecurityHelper.recordSuccessfulAttempt(getApplication())
         _isUnlocked.value = true
         return true
     }
@@ -275,12 +901,12 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val hash = SecurityHelper.hashPassword(password)
         val s = settings.value ?: BusinessSettings()
         viewModelScope.launch {
-            repository.updateSettings(s.copy(
+            repository.updateSecuritySettings(
                 isSecuritySetupCompleted = true,
                 isPinLockEnabled = true,
                 passwordHash = hash,
                 pinCode = ""
-            ))
+            )
             _isSetupRequired.value = false
             _isUnlocked.value = true
         }
@@ -301,7 +927,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
         val hash = SecurityHelper.hashPassword(newPass)
         viewModelScope.launch {
-            repository.updateSettings(s.copy(passwordHash = hash, pinCode = ""))
+            repository.updateSecuritySettings(passwordHash = hash, pinCode = "")
             _statusMessage.value = "رمز عبور با موفقیت تغییر یافت."
         }
         return true to "رمز عبور با موفقیت تغییر یافت."
@@ -320,7 +946,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             }
         }
         viewModelScope.launch {
-            repository.updateSettings(s.copy(isBiometricEnabled = enabled))
+            repository.updateSecuritySettings(isBiometricEnabled = enabled)
             _statusMessage.value = if (enabled) "ورود با اثر انگشت فعال شد." else "ورود با اثر انگشت غیرفعال شد."
         }
         return true to (if (enabled) "ورود با اثر انگشت فعال شد." else "ورود با اثر انگشت غیرفعال شد.")
@@ -333,7 +959,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             return false to "رمز عبور فعلی نادرست است."
         }
         viewModelScope.launch {
-            repository.updateSettings(s.copy(isPinLockEnabled = enabled))
+            repository.updateSecuritySettings(isPinLockEnabled = enabled)
             _statusMessage.value = if (enabled) "قفل برنامه فعال شد." else "قفل برنامه غیرفعال شد."
         }
         return true to (if (enabled) "قفل برنامه فعال شد." else "قفل برنامه غیرفعال شد.")
@@ -352,84 +978,50 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(customers, products) { cust, prod -> Pair(cust, prod) },
         accounts,
         cheques,
-        dateFilter
-    ) { (invList, txList), (custList, prodList), accList, chList, filter ->
+        combine(
+            combine(
+                repository.allInvoiceItems,
+                repository.allNegativeStockCostAllocations,
+                repository.allOpenNegativeStockShortageLayers
+            ) { items, entries, layers -> Triple(items, entries, layers) },
+            combine(dateFilter, customDateRange) { filter, range -> filter to range }
+        ) { inventoryData, selection ->
+            inventoryData to selection
+        }
+    ) { (invList, txList), (custList, prodList), accList, chList, (inventoryData, selection) ->
+        val (allItemList, costEntries, openShortageLayers) = inventoryData
+        val (filter, customRange) = selection
         val now = System.currentTimeMillis()
-        val filteredInvoices = invList.filter { inv ->
-            when (filter) {
-                DateFilter.TODAY -> PersianDateHelper.isToday(inv.timestamp)
-                DateFilter.THIS_WEEK -> now >= inv.timestamp && now - inv.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(inv.timestamp)
-                DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(inv.timestamp)
-                DateFilter.ALL -> true
-            }
+        val filteredInvoices = invList.filter {
+            filter.includes(it.dateShamsi, it.timestamp, now, customRange)
         }
-
-        val filteredTransactions = txList.filter { tx ->
-            when (filter) {
-                DateFilter.TODAY -> PersianDateHelper.isToday(tx.timestamp)
-                DateFilter.THIS_WEEK -> now >= tx.timestamp && now - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(tx.timestamp)
-                DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(tx.timestamp)
-                DateFilter.ALL -> true
-            }
+        val filteredTransactions = txList.filter {
+            filter.includes(it.dateShamsi, it.timestamp, now, customRange)
         }
+        val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
+        val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
 
-        var totalSales = 0L
-        var totalPurchases = 0L
-        var totalGrossProfit = 0L
-
-        for (inv in filteredInvoices) {
-            if (inv.status == "قطعی") {
-                if (inv.type == "فروش") {
-                    totalSales += inv.finalTotal
-                    // Rough gross margin estimate if cost available
-                    totalGrossProfit += (inv.finalTotal * 0.25).toLong()
-                } else if (inv.type == "خرید") {
-                    totalPurchases += inv.finalTotal
-                }
-            }
-        }
-
-        var totalExpenses = 0L
-        for (tx in filteredTransactions) {
-            if (tx.type == "هزینه") {
-                totalExpenses += tx.amount
-            }
-        }
-
-        val netProfit = totalGrossProfit - totalExpenses
-        val totalCashAndBank = accList.sumOf { it.currentBalance }
-
-        // Receivables: sum of positive customer balance
-        val totalReceivables = custList.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
-        // Payables: sum of negative customer balance
-        val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
-
-        val inventoryValue = prodList.filter { !it.isService }
-            .sumOf { (it.currentStock * it.purchasePrice).toLong() }
-
+        val moneyMetrics = calculateDashboardFinancialMetrics(
+            invoices = filteredInvoices,
+            invoiceItems = filteredItems,
+            products = prodList,
+            transactions = filteredTransactions,
+            accounts = accList,
+            customers = custList,
+            cheques = chList,
+            costAllocations = costEntries,
+            shortageLayers = openShortageLayers
+        )
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
+        val pendingChequeCount = chList.count {
+            it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
+        }
 
-        val pendingCh = chList.filter { it.status == "در_انتظار_وصول" }
-        val pendingChequeCount = pendingCh.size
-        val pendingChequesAmount = pendingCh.sumOf { it.amount }
-
-        DashboardMetrics(
-            totalSales = totalSales,
-            totalPurchases = totalPurchases,
-            totalExpenses = totalExpenses,
-            grossProfit = totalGrossProfit,
-            netProfit = netProfit,
-            totalCashAndBank = totalCashAndBank,
-            totalReceivables = totalReceivables,
-            totalPayables = totalPayables,
-            inventoryValue = inventoryValue,
+        moneyMetrics.copy(
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
-            pendingChequeCount = pendingChequeCount,
-            pendingChequesAmount = pendingChequesAmount
+            pendingChequeCount = pendingChequeCount
         )
     }.stateIn(viewModelScope, SharingStarted.Lazily, DashboardMetrics())
 
@@ -475,7 +1067,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.cancelInvoice(invoice)
-                repository.recordAudit("ابطال", "فاکتور", invoice.id, "فاکتور شماره ${invoice.invoiceNumber} باطل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "فاکتور شماره ${invoice.invoiceNumber} با موفقیت باطل شد."
                 _previewInvoice.value = null
             } catch (e: Exception) {
@@ -495,8 +1086,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveCustomer(customer: Customer) {
         viewModelScope.launch {
-            val savedId = repository.saveCustomer(customer)
-            repository.recordAudit(if (customer.id == 0L) "ایجاد" else "ویرایش", "طرف حساب", savedId, "اطلاعات طرف حساب ${customer.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveCustomer(customer)
             _statusMessage.value = "اطلاعات با موفقیت ذخیره شد."
             closeCustomerDialog()
         }
@@ -504,10 +1094,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomer(customer: Customer) {
         viewModelScope.launch {
-            repository.deleteCustomer(customer)
-            repository.recordAudit("حذف", "طرف حساب", customer.id, "طرف حساب ${customer.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "طرف حساب حذف شد."
-            closeCustomerDialog()
+            try {
+                repository.deleteCustomer(customer)
+                _statusMessage.value = "طرف حساب حذف شد."
+                closeCustomerDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف طرف حساب انجام نشد."
+            }
         }
     }
 
@@ -522,19 +1115,25 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveProduct(product: Product) {
         viewModelScope.launch {
-            val savedId = repository.saveProduct(product)
-            repository.recordAudit(if (product.id == 0L) "ایجاد" else "ویرایش", "کالا", savedId, "اطلاعات کالا ${product.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "اطلاعات کالا ذخیره شد."
-            closeProductDialog()
+            try {
+                repository.saveProduct(product)
+                _statusMessage.value = "اطلاعات کالا ذخیره شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ذخیره اطلاعات کالا انجام نشد."
+            }
         }
     }
 
     fun deleteProduct(product: Product) {
         viewModelScope.launch {
-            repository.deleteProduct(product)
-            repository.recordAudit("حذف", "کالا", product.id, "کالا ${product.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "کالا حذف شد."
-            closeProductDialog()
+            try {
+                repository.deleteProduct(product)
+                _statusMessage.value = "کالا حذف شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف کالا انجام نشد."
+            }
         }
     }
 
@@ -549,11 +1148,20 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun recordStockAdjustment(quantityDelta: Double, type: String, reason: String) {
         val prod = _stockAdjustProduct.value ?: return
+        if (isStockAdjustmentInProgress) return
+        isStockAdjustmentInProgress = true
         viewModelScope.launch {
-            repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
-            repository.recordAudit("اصلاح موجودی", "انبار", prod.id, "اصلاح موجودی ${prod.name}: $reason", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
-            closeStockAdjustDialog()
+            try {
+                repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
+                _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
+                closeStockAdjustDialog()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ثبت عملیات انبار انجام نشد."
+            } finally {
+                isStockAdjustmentInProgress = false
+            }
         }
     }
 
@@ -568,14 +1176,19 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveTransaction(tx: FinancialTransaction) {
+        if (isTransactionSaveInProgress) return
+        isTransactionSaveInProgress = true
         viewModelScope.launch {
             try {
                 repository.recordTransaction(tx)
-                repository.recordAudit("ثبت تراکنش", "تراکنش مالی", null, "${tx.type} به مبلغ ${tx.amount} ثبت شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "تراکنش مالی ثبت گردید."
                 closeTransactionDialog()
-            } catch (e: Exception) {
-                _statusMessage.value = e.message ?: "خطا در ثبت تراکنش مالی."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "خطا در ثبت تراکنش مالی."
+            } finally {
+                isTransactionSaveInProgress = false
             }
         }
     }
@@ -593,7 +1206,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.transferBetweenAccounts(fromId, toId, amount, description)
-                repository.recordAudit("انتقال وجه", "حساب بانکی", fromId, "انتقال مبلغ $amount به حساب دیگر: $description", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "انتقال وجه بین حساب‌ها با موفقیت انجام شد."
                 closeTransferDialog()
             } catch (e: Exception) {
@@ -620,12 +1232,30 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveCheque(cheque: Cheque) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveCheque(cheque)
-                repository.recordAudit(if (cheque.id == 0L) "ثبت چک" else "ویرایش چک", "چک", savedId, "چک شماره ${cheque.chequeNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
+                repository.saveCheque(cheque)
                 _statusMessage.value = if (cheque.type == ChequeType.PAYABLE) "اطلاعات چک پرداختی ذخیره شد." else "اطلاعات چک دریافتی ذخیره شد."
                 closeChequeDialog()
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در ذخیره چک."
+            }
+        }
+    }
+
+    fun spendReceivableChequeForExpense(
+        cheque: Cheque,
+        category: String,
+        dateShamsi: String,
+        recipientName: String = "",
+        notes: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.spendReceivableChequeForExpense(
+                    cheque.id, category, dateShamsi, recipientName, notes
+                )
+                _statusMessage.value = "هزینه با چک دریافتی ثبت شد و چک در سوابق «خرج‌شده» قرار گرفت."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "ثبت هزینه با چک دریافتی انجام نشد."
             }
         }
     }
@@ -638,7 +1268,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
                 repository.transferReceivableCheque(cheque.id, recipientName, dateShamsi, notes)
-                repository.recordAudit("واگذاری چک مشتری", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} به $recipientName واگذار شد", dateShamsi)
                 _statusMessage.value = "چک با موفقیت به $recipientName واگذار شد و در سوابق حفظ گردید."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "واگذاری چک انجام نشد."
@@ -650,7 +1279,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteCheque(cheque)
-                repository.recordAudit("حذف چک", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک حذف شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "امکان حذف این چک وجود ندارد."
@@ -672,7 +1300,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 val ch = _clearingCheque.value
                 val isPayable = ch?.type == ChequeType.PAYABLE
                 repository.clearCheque(chequeId, bankAccountId, clearDateShamsi)
-                repository.recordAudit("وصول چک", "چک", chequeId, "چک به حساب بانکی منتقل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = if (isPayable) "چک پرداختی با موفقیت وصول و از حساب کسر شد." else "چک دریافتی با موفقیت وصول و به حساب واریز شد."
                 closeClearChequeDialog()
             } catch (e: Exception) {
@@ -693,7 +1320,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.bounceCheque(chequeId, reason)
-                repository.recordAudit("برگشت چک", "چک", chequeId, "چک برگشت خورد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "وضعیت چک به برگشتی تغییر یافت."
                 closeBounceChequeDialog()
             } catch (e: Exception) {
@@ -706,10 +1332,24 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.voidCheque(chequeId, reason)
-                repository.recordAudit("ابطال چک", "چک", chequeId, "چک باطل شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت باطل شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در ابطال چک."
+            }
+        }
+    }
+
+    fun voidChequeBookLeaf(chequeBookId: Long, leafNumber: Long) {
+        viewModelScope.launch {
+            try {
+                repository.voidChequeBookLeaf(
+                    chequeBookId = chequeBookId,
+                    leafNumber = leafNumber,
+                    reason = "ابطال برگ سفید از بخش گردش چک‌ها"
+                )
+                _statusMessage.value = "برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())} باطل شد؛ موجودی حساب‌ها تغییری نکرد."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "خطا در ابطال برگ دسته‌چک."
             }
         }
     }
@@ -718,7 +1358,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.refundCheque(chequeId, reason)
-                repository.recordAudit("استرداد چک", "چک", chequeId, "چک مسترد شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت مسترد شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در استرداد چک."
@@ -737,8 +1376,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveAccount(account: BankAccount) {
         viewModelScope.launch {
-            val savedId = repository.saveAccount(account)
-            repository.recordAudit(if (account.id == 0L) "ایجاد حساب" else "ویرایش حساب", "حساب بانکی", savedId, "حساب ${account.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveAccount(account)
             _statusMessage.value = "حساب بانکی / صندوق ذخیره شد."
             closeAccountDialog()
         }
@@ -746,10 +1384,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteAccount(account: BankAccount) {
         viewModelScope.launch {
-            repository.deleteAccount(account)
-            repository.recordAudit("حذف حساب", "حساب بانکی", account.id, "حساب ${account.title} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "حساب حذف گردید."
-            closeAccountDialog()
+            try {
+                repository.deleteAccount(account)
+                _statusMessage.value = "حساب حذف گردید."
+                closeAccountDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف حساب انجام نشد."
+            }
         }
     }
 
@@ -768,12 +1409,22 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun updateSettings(newSettings: BusinessSettings) {
+    fun updateBusinessProfileSettings(newSettings: BusinessSettings) {
         viewModelScope.launch {
-            repository.updateSettings(newSettings)
-            repository.recordAudit("ویرایش تنظیمات", "تنظیمات", newSettings.id.toLong(), "تنظیمات کسب‌وکار تغییر کرد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "تنظیمات کسب‌وکار ذخیره شد."
+            try {
+                repository.updateBusinessProfileSettings(newSettings)
+                _statusMessage.value = "تنظیمات عمومی کسب‌وکار ذخیره شد."
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ذخیره تنظیمات کسب‌وکار انجام نشد."
+            }
         }
+    }
+
+    fun updateSettings(newSettings: BusinessSettings) {
+        // The general settings path must never update authentication credentials.
+        updateBusinessProfileSettings(newSettings)
     }
 
     // Backup & Restore
@@ -817,8 +1468,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveChequeBook(book: ChequeBook) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveChequeBook(book)
-                repository.recordAudit(if (book.id == 0L) "ثبت دسته‌چک" else "ویرایش دسته‌چک", "دسته‌چک", savedId, "دسته‌چک ${book.seriesNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
+                repository.saveChequeBook(book)
                 _statusMessage.value = "اطلاعات دسته‌چک با موفقیت ذخیره شد."
                 closeChequeBookDialog()
             } catch (e: Exception) {
@@ -831,7 +1481,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteChequeBook(book)
-                repository.recordAudit("حذف دسته‌چک", "دسته‌چک", book.id, "دسته‌چک ${book.seriesNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "دسته‌چک حذف شد."
                 closeChequeBookDialog()
             } catch (e: IllegalArgumentException) {
@@ -845,25 +1494,27 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Loan management and auditable operations
     fun saveLoan(loan: Loan) {
         viewModelScope.launch {
-            val id = repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
-            repository.recordAudit(if (loan.id == 0L) "ایجاد" else "ویرایش", "وام", id, "وام ${loan.loanName} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
             _statusMessage.value = "اطلاعات وام ذخیره شد."
         }
     }
 
     fun deleteLoan(loan: Loan) {
         viewModelScope.launch {
-            repository.deleteLoan(loan)
-            repository.recordAudit("حذف", "وام", loan.id, "وام ${loan.loanName} و اقساط آن حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "وام حذف شد."
+            runCatching {
+                repository.deleteLoan(loan)
+            }.onSuccess {
+                _statusMessage.value = "وام حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف وام انجام نشد؛ سوابق مالی حفظ شدند."
+            }
         }
     }
 
     fun addLoanInstallment(loanId: Long, dueDateShamsi: String, amount: Long, notes: String = "") {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(dueDateShamsi) || amount <= 0L) { _statusMessage.value = "تاریخ شمسی را به شکل سال/ماه/روز و مبلغ معتبر وارد کنید."; return@launch }
-            val id = repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
-            repository.recordAudit("ثبت قسط", "قسط وام", id, "قسط وام به مبلغ $amount برای تاریخ $dueDateShamsi ثبت شد", PersianDateHelper.getTodayPersianString())
+            repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
             _statusMessage.value = "قسط ثبت شد."
         }
     }
@@ -871,23 +1522,31 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(item.dueDateShamsi) || item.amount <= 0L) { _statusMessage.value = "تاریخ شمسی و مبلغ قسط معتبر نیست."; return@launch }
-            repository.updateLoanInstallment(item)
-            repository.recordAudit("ویرایش قسط", "قسط وام", item.id, "قسط با تاریخ ${item.dueDateShamsi} و مبلغ ${item.amount} ویرایش شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "قسط ویرایش شد."
+            runCatching {
+                repository.updateLoanInstallment(item)
+            }.onSuccess {
+                _statusMessage.value = "قسط ویرایش شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ویرایش قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
     fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) {
         viewModelScope.launch {
             repository.setLoanInstallmentPaid(item, paid)
-            repository.recordAudit(if (paid) "پرداخت قسط" else "بازگشت وضعیت قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} به مبلغ ${item.amount}", PersianDateHelper.getTodayPersianString())
         }
     }
 
     fun deleteLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
-            repository.deleteLoanInstallment(item.id)
-            repository.recordAudit("حذف قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} حذف شد", PersianDateHelper.getTodayPersianString())
+            runCatching {
+                repository.deleteLoanInstallment(item.id)
+            }.onSuccess {
+                _statusMessage.value = "قسط حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
@@ -898,8 +1557,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 _statusMessage.value = "تاریخ یادآوری باید به شکل شمسی سال/ماه/روز معتبر باشد."
                 return@launch
             }
-            val id = repository.saveNote(note)
-            repository.recordAudit(if (note.id == 0L) "ایجاد" else "ویرایش", "یادداشت", id, if (note.isPrivateReminder) "یادداشت خصوصی ذخیره شد" else "یادداشت ${note.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveNote(note)
             _statusMessage.value = "یادداشت با موفقیت ذخیره شد."
         }
     }
@@ -907,7 +1565,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun deleteNote(note: Note) {
         viewModelScope.launch {
             repository.deleteNote(note)
-            repository.recordAudit("حذف", "یادداشت", note.id, "یادداشت حذف شد", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "یادداشت حذف شد."
         }
     }
@@ -915,7 +1572,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun toggleNoteStatus(note: Note) {
         viewModelScope.launch {
             repository.setNoteStatus(note.id, !note.isDone)
-            repository.recordAudit(if (!note.isDone) "تکمیل یادداشت" else "بازگشایی یادداشت", "یادداشت", note.id, "وضعیت یادداشت تغییر کرد", PersianDateHelper.getTodayPersianString())
         }
     }
 

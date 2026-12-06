@@ -22,10 +22,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Customer
 import com.example.data.local.FinancialTransaction
 import com.example.data.local.Invoice
+import com.example.data.local.PaymentMethod
 import com.example.data.repository.BusinessRepository
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculatePartyBalanceTotals
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
@@ -41,6 +43,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
 
     val editingCustomer by viewModel.editingCustomer.collectAsStateWithLifecycle()
     var viewLedgerCustomer by remember { mutableStateOf<Customer?>(null) }
+    var customerPendingDelete by remember { mutableStateOf<Customer?>(null) }
 
     val filteredCustomers = remember(customers, searchQuery, selectedFilter) {
         customers.filter { c ->
@@ -61,12 +64,11 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val totalReceivables = remember(customers) {
-        customers.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
+    val partyBalances = remember(customers) {
+        calculatePartyBalanceTotals(customers)
     }
-    val totalPayables = remember(customers) {
-        customers.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
-    }
+    val totalReceivables = partyBalances.receivables
+    val totalPayables = partyBalances.payables
 
     Scaffold(
         floatingActionButton = {
@@ -100,7 +102,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column {
-                        Text("مجموع مطالبات (طلب ما)", style = MaterialTheme.typography.labelMedium)
+                        Text("مجموع مطالبات ما از طرف‌حساب‌ها", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = CurrencyFormatter.formatAmount(totalReceivables, currency),
                             style = MaterialTheme.typography.titleMedium,
@@ -109,7 +111,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("مجموع بدهی ما به تأمین‌کننده", style = MaterialTheme.typography.labelMedium)
+                        Text("مجموع بدهی ما به طرف‌حساب‌ها", style = MaterialTheme.typography.labelMedium)
                         Text(
                             text = CurrencyFormatter.formatAmount(totalPayables, currency),
                             style = MaterialTheme.typography.titleMedium,
@@ -199,7 +201,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                             },
                             onViewLedger = { viewLedgerCustomer = customer },
                             onEdit = { viewModel.openCustomerDialog(customer) },
-                            onDelete = { viewModel.deleteCustomer(customer) }
+                            onDelete = { customerPendingDelete = customer }
                         )
                     }
                 }
@@ -213,6 +215,28 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
             initialCustomer = editingCustomer!!,
             onDismiss = { viewModel.closeCustomerDialog() },
             onSave = { updated -> viewModel.saveCustomer(updated) }
+        )
+    }
+
+    // Confirm before deleting a customer; historical invoices retain their saved customer name.
+    customerPendingDelete?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { customerPendingDelete = null },
+            title = { Text("تأیید حذف طرف حساب") },
+            text = {
+                Text("آیا مطمئن هستید «${customer.name}» حذف شود؟ اگر مانده یا سابقه فاکتور، تراکنش یا چک داشته باشد، حذف برای حفظ سوابق مالی انجام نمی‌شود.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteCustomer(customer)
+                        customerPendingDelete = null
+                    }
+                ) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { customerPendingDelete = null }) { Text("انصراف") }
+            }
         )
     }
 
@@ -370,7 +394,7 @@ fun CustomerEditDialog(
     var altPhone by remember { mutableStateOf(initialCustomer.altPhone) }
     var address by remember { mutableStateOf(initialCustomer.address) }
     var type by remember { mutableStateOf(initialCustomer.type) } // مشتری, تأمین‌کننده, هر دو
-    var creditLimit by remember { mutableStateOf(initialCustomer.creditLimit.toString()) }
+    var creditLimit by remember { mutableStateOf(CurrencyFormatter.formatInput(initialCustomer.creditLimit.toString())) }
     var notes by remember { mutableStateOf(initialCustomer.notes) }
 
     AlertDialog(
@@ -489,6 +513,15 @@ fun CustomerEditDialog(
 private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewModel: BusinessViewModel) {
     val items by remember(invoice.id) { viewModel.repository.getItemsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
     val payments by remember(invoice.id) { viewModel.repository.getPaymentsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
+    val invoiceTransactions by remember(invoice.id, invoice.invoiceNumber) {
+        viewModel.repository.getTransactionsForInvoice(invoice.invoiceNumber)
+    }.collectAsState(initial = emptyList())
+    val chequeHistory = remember(invoiceTransactions) {
+        BusinessRepository.filterInvoiceChequeHistoryTransactions(invoiceTransactions)
+    }
+    val reversalHistory = remember(invoiceTransactions) {
+        BusinessRepository.filterInvoiceReversalTransactions(invoiceTransactions)
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -526,6 +559,7 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                         "کارتخوان" -> "کارتخوان ${payment.bankAccountTitle}"
                         "حواله_بانکی" -> "حواله بانکی ${payment.bankAccountTitle}"
                         "چک" -> "چک ${PersianDateHelper.toPersianDigits(payment.trackingNumber)}"
+                        PaymentMethod.RECEIVED_CHEQUE -> "چک دریافتی"
                         else -> payment.method
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -539,6 +573,95 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("تسویه (${invoice.paymentMethod})", fontSize = 10.sp, modifier = Modifier.weight(1f))
                     Text(CurrencyFormatter.formatAmount(invoice.paidAmount, currency), fontSize = 10.sp, color = EmeraldSuccess)
+                }
+            }
+            if (chequeHistory.isNotEmpty()) {
+                Divider()
+                Text(
+                    "تاریخچه رویدادهای چرخه چک (وصول، برگشت، استرداد و ابطال):",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                )
+                chequeHistory.forEach { event ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            val eventTitle = when (event.type) {
+                                "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
+                                "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
+                                "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
+                                "واگذاری_چک_دریافتی" -> "واگذاری فیزیکی چک به شخص ثالث"
+                                else -> event.type.replace("_", " ")
+                            }
+                            Text(eventTitle, fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • ${event.description}",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            CurrencyFormatter.formatAmount(event.amount, currency),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            if (reversalHistory.isNotEmpty()) {
+                Divider()
+                Text(
+                    "تاریخچه برگشت‌های مالی و اصلاح پرداخت‌ها:",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                )
+                reversalHistory.forEach { event ->
+                    val originalEvent = event.reversalOfTransactionId?.let { originalId ->
+                        invoiceTransactions.firstOrNull { it.id == originalId }
+                    }
+                    val (title, sign, color) = when (event.type) {
+                        "برگشت_دریافت_از_مشتری" ->
+                            Triple("برگشت دریافت از مشتری", "− ", RoseExpense)
+                        "برگشت_دریافت_از_تأمین_کننده" ->
+                            Triple("برگشت دریافت از تأمین‌کننده", "− ", RoseExpense)
+                        "برگشت_پرداخت_به_تأمین_کننده" ->
+                            Triple("برگشت پرداخت به تأمین‌کننده", "+ ", EmeraldSuccess)
+                        "برگشت_پرداخت_به_مشتری" ->
+                            Triple("برگشت پرداخت به مشتری", "+ ", EmeraldSuccess)
+                        "ابطال_دریافت_چک_از_مشتری" ->
+                            Triple("ابطال رویداد دریافت چک", "", MaterialTheme.colorScheme.onSurface)
+                        else -> Triple(event.type.replace("_", " "), "", MaterialTheme.colorScheme.onSurface)
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Text(title, fontSize = 10.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text(
+                                sign + CurrencyFormatter.formatAmount(event.amount, currency),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = color
+                            )
+                        }
+                        Text(
+                            "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • اصل تراکنش: ${event.reversalOfTransactionId} • ${event.description}",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            originalEvent?.let { original ->
+                                "تراکنش اصلی: ${original.type.replace("_", " ")} • ${CurrencyFormatter.formatAmount(original.amount, currency)} • ${PersianDateHelper.toPersianDigits(original.dateShamsi)}"
+                            } ?: "تراکنش اصلی در سوابق این فاکتور پیدا نشد.",
+                            fontSize = 9.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }
@@ -623,14 +746,53 @@ fun CustomerLedgerDialog(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(tx.type.replace("_", " "), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                    val transactionTitle = when (tx.type) {
+                                        "مانده_افتتاحیه_طرف_حساب" -> "مانده افتتاحیه طرف حساب"
+                                        "دریافت_چک_از_مشتری" -> "دریافت چک از مشتری (در انتظار وصول)"
+                                        "وصول_چک_دریافتی" -> "واریز چک دریافتی به بانک (بدون تغییر دوباره مانده مشتری)"
+                                        "برگشت_وصول_چک" -> "برگشت وجه چک از حساب بانکی"
+                                        "برگشت_دریافت_چک_از_مشتری" -> "برگشت اثر رسید چک در حساب مشتری"
+                                        "واگذاری_چک_دریافتی" -> "واگذاری فیزیکی چک به شخص ثالث"
+                                        "برگشت_چک_وصول_نشده" -> "برگشت چک پیش از وصول بانکی"
+                                        "استرداد_چک_وصول_نشده" -> "استرداد چک پیش از وصول بانکی"
+                                        "ابطال_چک_وصول_نشده" -> "ابطال چک پیش از وصول بانکی"
+                                        else -> tx.type.replace("_", " ")
+                                    }
+                                    Text(transactionTitle, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                                     Text("${PersianDateHelper.toPersianDigits(tx.dateShamsi)} • ${tx.description}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                val amountPrefix = when {
+                                    tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                        tx.description.contains("بستانکار از ما") -> "- "
+                                    tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                        tx.description.contains("بدهکار به ما") -> "+ "
+                                    tx.type.startsWith("دریافت") -> "+ "
+                                    tx.type in setOf(
+                                        "وصول_چک_دریافتی",
+                                        "واگذاری_چک_دریافتی",
+                                        "برگشت_چک_وصول_نشده",
+                                        "استرداد_چک_وصول_نشده",
+                                        "ابطال_چک_وصول_نشده"
+                                    ) -> ""
+                                    else -> "- "
+                                }
                                 Text(
-                                    CurrencyFormatter.formatAmount(tx.amount, currency),
+                                    amountPrefix + CurrencyFormatter.formatAmount(tx.amount, currency),
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    color = if (tx.type.startsWith("دریافت")) EmeraldSuccess else RoseExpense
+                                    color = when {
+                                        tx.type.startsWith("دریافت") -> EmeraldSuccess
+                                        tx.type == "مانده_افتتاحیه_طرف_حساب" &&
+                                            tx.description.contains("بدهکار به ما") -> EmeraldSuccess
+                                        tx.type in setOf(
+                                            "وصول_چک_دریافتی",
+                                            "واگذاری_چک_دریافتی",
+                                            "برگشت_چک_وصول_نشده",
+                                            "استرداد_چک_وصول_نشده",
+                                            "ابطال_چک_وصول_نشده"
+                                        ) -> MaterialTheme.colorScheme.primary
+                                        else -> RoseExpense
+                                    }
                                 )
                             }
                         }

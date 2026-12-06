@@ -44,10 +44,10 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoices WHERE remainingBalance > 0 AND status = 'قطعی' ORDER BY timestamp DESC")
     fun getUnpaidInvoices(): Flow<List<Invoice>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoice(invoice: Invoice): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoices(invoices: List<Invoice>)
 
     @Update
@@ -57,17 +57,35 @@ interface InvoiceDao {
     suspend fun deleteInvoice(invoice: Invoice)
 
     // Items
+    @Query("SELECT * FROM invoice_items WHERE isCurrent = 1 ORDER BY id ASC")
+    fun getAllInvoiceItems(): Flow<List<InvoiceItem>>
+
+    // Includes current and archived revisions for backup, audit and integrity checks.
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllInvoiceItemsDirect(): List<InvoiceItem>
 
-    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    @Query("SELECT * FROM invoice_items WHERE isCurrent = 1 ORDER BY id ASC")
+    suspend fun getAllCurrentInvoiceItemsDirect(): List<InvoiceItem>
+
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId AND isCurrent = 1 ORDER BY id ASC")
     fun getItemsForInvoice(invoiceId: Long): Flow<List<InvoiceItem>>
 
-    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
+    @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId AND isCurrent = 1 ORDER BY id ASC")
     suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("UPDATE invoice_items SET isCurrent = 0 WHERE invoiceId = :invoiceId AND isCurrent = 1")
+    suspend fun archiveCurrentItemsForInvoice(invoiceId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoiceItems(items: List<InvoiceItem>)
+
+    @Update
+    suspend fun updateInvoiceItems(items: List<InvoiceItem>): Int
+
+    // Strict insertion for repository-controlled invoice edits. Existing identities
+    // must never be silently replaced by a row from another invoice.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoiceItemsStrict(items: List<InvoiceItem>): List<Long>
 
     @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
     suspend fun deleteItemsForInvoice(invoiceId: Long)
@@ -91,11 +109,17 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId LIMIT 1")
     suspend fun getPaymentByChequeIdDirect(chequeId: Long): InvoicePayment?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoicePayment(payment: InvoicePayment): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoicePaymentStrict(payment: InvoicePayment): Long
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertInvoicePayments(payments: List<InvoicePayment>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertInvoicePaymentsStrict(payments: List<InvoicePayment>): List<Long>
 
     @Update
     suspend fun updatePayment(payment: InvoicePayment)
@@ -124,14 +148,15 @@ interface StockDao {
     @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY timestamp DESC")
     fun getMovementsForProduct(productId: Long): Flow<List<StockMovement>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM stock_movements WHERE productId = :productId ORDER BY id ASC")
+    suspend fun getMovementsForProductDirect(productId: Long): List<StockMovement>
+
+    // Stock history is append-only: a duplicate primary key must fail, never replace an old event.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMovement(movement: StockMovement): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertMovements(movements: List<StockMovement>)
-
-    @Query("DELETE FROM stock_movements WHERE referenceInvoiceNumber = :invoiceNumber")
-    suspend fun deleteMovementsForInvoice(invoiceNumber: String)
 }
 
 @Dao
@@ -148,10 +173,10 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE customerId = :customerId ORDER BY timestamp DESC")
     fun getTransactionsForCustomer(customerId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     fun getTransactionsForAccount(bankAccountId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     suspend fun getTransactionsForAccountDirect(bankAccountId: Long): List<FinancialTransaction>
 
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
@@ -160,17 +185,65 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
     suspend fun getTransactionsForInvoiceDirect(invoiceNumber: String): List<FinancialTransaction>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // Return the currently effective ledger event for a payment. Older rows remain
+    // immutable and linked to the same payment ID; a row with a recorded reversal is
+    // historical and must not be mistaken for the current event.
+    @Query("""
+        SELECT original.* FROM financial_transactions AS original
+        WHERE original.invoicePaymentId = :paymentId
+          AND NOT EXISTS (
+              SELECT 1 FROM financial_transactions AS reversal
+              WHERE reversal.reversalOfTransactionId = original.id
+          )
+        ORDER BY original.id DESC
+        LIMIT 1
+    """)
+    suspend fun getTransactionByInvoicePaymentIdDirect(paymentId: Long): FinancialTransaction?
+
+    @Query("SELECT * FROM financial_transactions WHERE id = :transactionId LIMIT 1")
+    suspend fun getTransactionByIdDirect(transactionId: Long): FinancialTransaction?
+
+    @Query("SELECT * FROM financial_transactions WHERE reversalOfTransactionId = :originalTransactionId LIMIT 1")
+    suspend fun getReversalForTransactionDirect(originalTransactionId: Long): FinancialTransaction?
+
+    @Query("""
+        SELECT original.* FROM financial_transactions AS original
+        WHERE original.invoicePaymentId = :paymentId
+          AND NOT EXISTS (
+              SELECT 1 FROM financial_transactions AS reversal
+              WHERE reversal.reversalOfTransactionId = original.id
+          )
+        ORDER BY original.id ASC
+    """)
+    suspend fun getTransactionsByInvoicePaymentIdDirect(paymentId: Long): List<FinancialTransaction>
+
+    @Query("""
+        SELECT * FROM financial_transactions
+        WHERE referenceInvoiceNumber = :invoiceNumber
+          AND type = :transactionType
+          AND amount = :amount
+          AND paymentMethod = :paymentMethod
+          AND trackingNumber = :trackingNumber
+          AND invoicePaymentId IS NULL
+        ORDER BY id ASC
+    """)
+    suspend fun getLegacyInvoicePaymentTransactionsDirect(
+        invoiceNumber: String,
+        transactionType: String,
+        amount: Long,
+        paymentMethod: String,
+        trackingNumber: String
+    ): List<FinancialTransaction>
+
+    // Financial event history is append-only at insertion time: duplicate IDs must fail.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTransaction(transaction: FinancialTransaction): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTransactions(transactions: List<FinancialTransaction>)
 
     @Delete
     suspend fun deleteTransaction(transaction: FinancialTransaction)
-
-    @Query("DELETE FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber")
-    suspend fun deleteTransactionsForInvoice(invoiceNumber: String)
 }
 
 @Dao
@@ -193,10 +266,10 @@ interface AccountAndSettingsDao {
     @Query("SELECT * FROM bank_accounts WHERE id = :id")
     suspend fun getAccountByIdDirect(id: Long): BankAccount?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccount(account: BankAccount): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAccounts(accounts: List<BankAccount>)
 
     @Update

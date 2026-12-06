@@ -26,10 +26,10 @@ interface ChequeBookDao {
     @Query("SELECT * FROM cheque_books ORDER BY id ASC")
     suspend fun getAllChequeBooksDirect(): List<ChequeBook>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertChequeBook(book: ChequeBook): Long
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertChequeBooks(books: List<ChequeBook>)
 
     @Update

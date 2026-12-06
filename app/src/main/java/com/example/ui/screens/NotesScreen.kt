@@ -20,10 +20,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.data.local.Customer
+import com.example.data.local.Invoice
 import com.example.data.local.Note
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
@@ -34,6 +38,10 @@ import com.example.util.PersianDateHelper
 @Composable
 fun NotesScreen(viewModel: BusinessViewModel) {
     val notes by viewModel.notes.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
+    val invoices by viewModel.invoices.collectAsStateWithLifecycle()
+    val customerNames = remember(customers) { customers.associate { it.id to it.name } }
+    val invoiceNumbers = remember(invoices) { invoices.associate { it.id to it.invoiceNumber } }
     var searchQuery by remember { mutableStateOf("") }
     var selectedFilter by remember { mutableStateOf("همه") } // همه, در انتظار, انجام‌شده, مهم و فوری, سنجاق‌شده
     var showAddDialog by remember { mutableStateOf(false) }
@@ -149,6 +157,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
                     items(filteredNotes, key = { it.id }) { note ->
                         NoteCard(
                             note = note,
+                            linkedCustomerName = note.customerId?.let { customerNames[it] },
+                            linkedInvoiceNumber = note.invoiceId?.let { invoiceNumbers[it] },
                             onToggleDone = { viewModel.toggleNoteStatus(note) },
                             onTogglePin = { viewModel.toggleNotePinned(note) },
                             onEdit = {
@@ -167,6 +177,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
     if (showAddDialog) {
         NoteEditDialog(
             initialNote = editingNote,
+            customers = customers,
+            invoices = invoices,
             onDismiss = {
                 showAddDialog = false
                 editingNote = null
@@ -208,6 +220,8 @@ fun NotesScreen(viewModel: BusinessViewModel) {
 @Composable
 fun NoteCard(
     note: Note,
+    linkedCustomerName: String? = null,
+    linkedInvoiceNumber: String? = null,
     onToggleDone: () -> Unit,
     onTogglePin: () -> Unit,
     onEdit: () -> Unit,
@@ -309,6 +323,25 @@ fun NoteCard(
                 )
             }
 
+            if (!linkedCustomerName.isNullOrBlank() || !linkedInvoiceNumber.isNullOrBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    linkedCustomerName?.let { name ->
+                        Text(
+                            text = "طرف حساب: $name",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    linkedInvoiceNumber?.let { number ->
+                        Text(
+                            text = "فاکتور مرتبط: $number",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(8.dp))
 
             // Footer info: Dates
@@ -348,11 +381,20 @@ fun NoteCard(
 @Composable
 fun NoteEditDialog(
     initialNote: Note?,
+    customers: List<Customer>,
+    invoices: List<Invoice>,
     onDismiss: () -> Unit,
     onSave: (Note) -> Unit
 ) {
+    var selectedCustomerId by remember(initialNote) { mutableStateOf(initialNote?.customerId) }
+    var selectedInvoiceId by remember(initialNote) { mutableStateOf(initialNote?.invoiceId) }
+    var customerMenuExpanded by remember { mutableStateOf(false) }
+    var invoiceMenuExpanded by remember { mutableStateOf(false) }
+    val sortedCustomers = remember(customers) { customers.sortedBy { it.name } }
+    val sortedInvoices = remember(invoices) { invoices.sortedByDescending { it.timestamp } }
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var content by remember { mutableStateOf(initialNote?.content ?: "") }
+    var noteDateShamsi by remember { mutableStateOf(PersianDateHelper.toPersianDigits(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString())) }
     var dueDateShamsi by remember { mutableStateOf(initialNote?.dueDateShamsi ?: "") }
     var priority by remember { mutableStateOf(initialNote?.priority ?: "عادی") }
     var isPinned by remember { mutableStateOf(initialNote?.isPinned ?: false) }
@@ -392,19 +434,120 @@ fun NoteEditDialog(
                 )
 
                 OutlinedTextField(
+                    value = noteDateShamsi,
+                    onValueChange = {
+                        noteDateShamsi = PersianDateHelper.formatDateInput(it)
+                        errorMessage = null
+                    },
+                    label = { Text("تاریخ ثبت یادداشت شمسی *") },
+                    modifier = Modifier.fillMaxWidth().testTag("note_date_input"),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
+                    trailingIcon = {
+                        TextButton(onClick = {
+                            noteDateShamsi = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString())
+                        }) { Text("امروز") }
+                    }
+                )
+
+                OutlinedTextField(
                     value = dueDateShamsi,
-                    onValueChange = { dueDateShamsi = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } },
+                    onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
                     label = { Text("تاریخ سررسید یا یادآوری شمسی (سال/ماه/روز)") },
                     modifier = Modifier.fillMaxWidth().testTag("note_reminder_date"),
                     singleLine = true,
-                    placeholder = { Text(PersianDateHelper.getTodayPersianString()) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
                     trailingIcon = {
                         Row {
-                            TextButton(onClick = { dueDateShamsi = PersianDateHelper.getTodayPersianString() }) { Text("امروز") }
+                            TextButton(onClick = { dueDateShamsi = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString()) }) { Text("امروز") }
                             TextButton(onClick = { dueDateShamsi = "" }) { Text("پاک") }
                         }
                     }
                 )
+
+                Text("پیوند اختیاری به طرف حساب:", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { customerMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedCustomerName = sortedCustomers.firstOrNull { it.id == selectedCustomerId }?.name
+                        Text(selectedCustomerName?.let { "طرف حساب: $it" } ?: "بدون اتصال به طرف حساب")
+                    }
+                    DropdownMenu(
+                        expanded = customerMenuExpanded,
+                        onDismissRequest = { customerMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 240.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("بدون اتصال به طرف حساب") },
+                            onClick = {
+                                selectedCustomerId = null
+                                customerMenuExpanded = false
+                            }
+                        )
+                        sortedCustomers.forEach { customer ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(customer.name)
+                                        Text(customer.type, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                },
+                                onClick = {
+                                    selectedCustomerId = customer.id
+                                    customerMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Text("پیوند اختیاری به فاکتور:", style = MaterialTheme.typography.labelMedium)
+                Box {
+                    OutlinedButton(
+                        onClick = { invoiceMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        val selectedInvoice = sortedInvoices.firstOrNull { it.id == selectedInvoiceId }
+                        Text(
+                            selectedInvoice?.let { "فاکتور: ${it.invoiceNumber}" }
+                                ?: "بدون اتصال به فاکتور"
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = invoiceMenuExpanded,
+                        onDismissRequest = { invoiceMenuExpanded = false },
+                        modifier = Modifier.heightIn(max = 280.dp)
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("بدون اتصال به فاکتور") },
+                            onClick = {
+                                selectedInvoiceId = null
+                                invoiceMenuExpanded = false
+                            }
+                        )
+                        sortedInvoices.forEach { invoice ->
+                            DropdownMenuItem(
+                                text = {
+                                    Column {
+                                        Text(invoice.invoiceNumber)
+                                        Text(
+                                            "${invoice.type} • ${invoice.customerName}",
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
+                                },
+                                onClick = {
+                                    selectedInvoiceId = invoice.id
+                                    invoiceMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
 
                 // Priority selector
                 Text(text = "اولویت:", style = MaterialTheme.typography.labelMedium)
@@ -462,22 +605,32 @@ fun NoteEditDialog(
                         errorMessage = "عنوان یادداشت الزامی است."
                         return@Button
                     }
-                    val normalizedReminderDate = PersianDateHelper.toEnglishDigits(dueDateShamsi.trim()).replace('-', '/').replace('.', '/')
-                    if (dueDateShamsi.isNotBlank() && !normalizedReminderDate.matches(Regex("\\d{4}/\\d{1,2}/\\d{1,2}"))) {
-                        errorMessage = "تاریخ یادآوری را به شکل سال/ماه/روز وارد کنید."
+                    val normalizedNoteDate = runCatching {
+                        PersianDateHelper.normalizeAndValidateDate(noteDateShamsi)
+                    }.getOrElse {
+                        errorMessage = "تاریخ ثبت یادداشت معتبر نیست؛ سال، ماه و روز را بررسی کنید."
                         return@Button
+                    }
+                    val normalizedReminderDate = if (dueDateShamsi.isBlank()) "" else {
+                        runCatching { PersianDateHelper.normalizeAndValidateDate(dueDateShamsi) }.getOrElse {
+                            errorMessage = "تاریخ یادآوری معتبر نیست؛ سال، ماه و روز را بررسی کنید."
+                            return@Button
+                        }
                     }
                     val note = (initialNote ?: Note(
                         title = "",
                         content = "",
-                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                        dateShamsi = normalizedNoteDate
                     )).copy(
                         title = title.trim(),
                         content = content.trim(),
-                        dueDateShamsi = dueDateShamsi.trim(),
+                        dateShamsi = normalizedNoteDate,
+                        dueDateShamsi = normalizedReminderDate,
                         priority = priority,
                         isPinned = isPinned,
-                        isPrivateReminder = isPrivateReminder
+                        isPrivateReminder = isPrivateReminder,
+                        customerId = selectedCustomerId,
+                        invoiceId = selectedInvoiceId
                     )
                     onSave(note)
                 }

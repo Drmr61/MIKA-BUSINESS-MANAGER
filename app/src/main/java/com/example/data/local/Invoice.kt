@@ -32,7 +32,8 @@ data class Invoice(
     val paymentMethod: String = "نقدی", // نقدی, کارتخوان, واریز بانکی, نسیه/اعتباری
     val bankAccountId: Long? = null,
     val status: String = "قطعی", // پیش‌نویس, قطعی, باطل شده
-    val notes: String = ""
+    val notes: String = "",
+    val sourceInvoiceId: Long? = null // فاکتور فروش اصلی برای برگشت فروش
 )
 
 @Entity(
@@ -45,7 +46,10 @@ data class Invoice(
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["invoiceId"])]
+    indices = [
+        Index(value = ["invoiceId"]),
+        Index(value = ["invoiceId", "isCurrent"])
+    ]
 )
 data class InvoiceItem(
     @PrimaryKey(autoGenerate = true)
@@ -57,5 +61,13 @@ data class InvoiceItem(
     val quantity: Double = 1.0,
     val unitPrice: Long = 0L,
     val discount: Long = 0L,
-    val totalPrice: Long = 0L // quantity * unitPrice - discount
+    val totalPrice: Long = 0L, // quantity * unitPrice - discount
+    val purchaseUnitCost: Long? = null, // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
+    val sourceInvoiceItemId: Long? = null, // ردیف فاکتور فروش اصلی برای برگشت فروش
+    val purchaseLineNetValueExact: String? = null,
+    val purchaseUnitCostExact: String? = null,
+    @androidx.room.ColumnInfo(defaultValue = "'LEGACY_ESTIMATED'")
+    val costSnapshotStatus: String = "LEGACY_ESTIMATED",
+    @androidx.room.ColumnInfo(defaultValue = "1")
+    val isCurrent: Boolean = true
 )
