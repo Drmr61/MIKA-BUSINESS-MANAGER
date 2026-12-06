@@ -1927,8 +1927,13 @@ class BusinessRepository(private val database: AppDatabase) {
         if (transaction.type == "دریافت_از_مشتری") {
             val customerId = transaction.customerId
                 ?: throw IllegalArgumentException("برای ثبت دریافت از مشتری، انتخاب طرف حساب الزامی است.")
-            require(customerDao.getCustomerByIdDirect(customerId) != null) {
-                "مشتری انتخاب‌شده برای ثبت دریافت یافت نشد."
+            val customer = customerDao.getCustomerByIdDirect(customerId)
+                ?: throw IllegalArgumentException("مشتری انتخاب‌شده برای ثبت دریافت یافت نشد.")
+            require(customer.type != "تأمین‌کننده") {
+                "برای ثبت دریافت از مشتری، طرف حساب باید از نوع مشتری یا هر دو باشد."
+            }
+            require(transaction.bankAccountId != null) {
+                "برای ثبت دریافت، انتخاب صندوق یا حساب بانکی مقصد الزامی است."
             }
         }
         transaction.bankAccountId?.let { accId ->
