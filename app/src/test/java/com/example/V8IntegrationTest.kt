@@ -2635,8 +2635,13 @@ class V8IntegrationTest {
             val firstRestore = restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!
             assertEquals(450_000L, firstRestore.currentBalance)
 
-            // A later local balance must never be overwritten by replaying an older backup.
-            restoredRepository.saveCustomer(firstRestore.copy(currentBalance = 900_000L))
+            // Simulate a later ledger posting on this device. Editing customer details
+            // must not be used to change a ledger-controlled balance.
+            restoredDb.customerDao().adjustCustomerBalance(sourceCustomerId, 450_000L)
+            assertEquals(
+                900_000L,
+                restoredDb.customerDao().getCustomerByIdDirect(sourceCustomerId)!!.currentBalance
+            )
             assertTrue(BackupHelper.restoreBackupFromJson(backupJson, restoredRepository))
 
             val customers = restoredRepository.allCustomers.first()
