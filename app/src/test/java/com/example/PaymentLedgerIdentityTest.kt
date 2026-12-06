@@ -418,6 +418,7 @@ class PaymentLedgerIdentityTest {
                 type = "خرید",
                 dateShamsi = "1405/09/02",
                 finalTotal = 50_000L,
+                paidAmount = 50_000L,
                 status = "قطعی"
             ),
             emptyList(),
