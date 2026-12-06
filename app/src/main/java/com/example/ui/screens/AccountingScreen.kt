@@ -1947,7 +1947,8 @@ fun RecordTransactionDialog(
     var amountInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("اجاره") }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
-    var selectedCustomerId by remember(customers) { mutableStateOf(customers.firstOrNull()?.id) }
+    val receiptCustomers = remember(customers) { customers.filter { it.type != "تأمین‌کننده" } }
+    var selectedCustomerId by remember(receiptCustomers) { mutableStateOf<Long?>(null) }
     var customerMenuExpanded by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf("نقدی") }
     var description by remember { mutableStateOf("") }
@@ -1997,12 +1998,12 @@ fun RecordTransactionDialog(
 
                 if (type == "دریافت_از_مشتری") {
                     Text("مشتری دریافت‌کننده رسید:", style = MaterialTheme.typography.labelMedium)
-                    val selectedCustomer = customers.firstOrNull { it.id == selectedCustomerId }
+                    val selectedCustomer = receiptCustomers.firstOrNull { it.id == selectedCustomerId }
                     Box {
                         OutlinedButton(
                             onClick = { customerMenuExpanded = true },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = customers.isNotEmpty()
+                            enabled = receiptCustomers.isNotEmpty()
                         ) {
                             Text(selectedCustomer?.name ?: "انتخاب مشتری")
                         }
@@ -2010,7 +2011,7 @@ fun RecordTransactionDialog(
                             expanded = customerMenuExpanded,
                             onDismissRequest = { customerMenuExpanded = false }
                         ) {
-                            customers.forEach { customer ->
+                            receiptCustomers.forEach { customer ->
                                 DropdownMenuItem(
                                     text = { Text(customer.name) },
                                     onClick = {
@@ -2021,7 +2022,7 @@ fun RecordTransactionDialog(
                             }
                         }
                     }
-                    if (customers.isEmpty()) {
+                    if (receiptCustomers.isEmpty()) {
                         Text("برای ثبت دریافت، ابتدا یک مشتری تعریف کنید.", color = RoseExpense, style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -2063,7 +2064,7 @@ fun RecordTransactionDialog(
         },
         confirmButton = {
             Button(
-                enabled = type != "دریافت_از_مشتری" || customers.any { it.id == selectedCustomerId },
+                enabled = type != "دریافت_از_مشتری" || receiptCustomers.any { it.id == selectedCustomerId },
                 onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0) {
