@@ -25,6 +25,8 @@ import com.example.util.PersianDateHelper
 @Composable
 fun ReportsScreen(viewModel: BusinessViewModel) {
     val dateFilter by viewModel.dateFilter.collectAsStateWithLifecycle()
+    val customDateStart by viewModel.customDateStart.collectAsStateWithLifecycle()
+    val customDateEnd by viewModel.customDateEnd.collectAsStateWithLifecycle()
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val invoices by viewModel.invoices.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
@@ -37,7 +39,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         customers.filter { it.currentBalance > 0 }.sortedByDescending { it.currentBalance }
     }
 
-    val expenseTransactions = remember(transactions, dateFilter) {
+    val expenseTransactions = remember(transactions, dateFilter, customDateStart, customDateEnd) {
         transactions.filter { tx ->
             tx.type == "هزینه" && when (dateFilter) {
                 DateFilter.TODAY -> com.example.util.PersianDateHelper.isToday(tx.timestamp)
@@ -45,6 +47,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 DateFilter.THIS_MONTH -> com.example.util.PersianDateHelper.isThisMonth(tx.timestamp)
                 DateFilter.THIS_YEAR -> com.example.util.PersianDateHelper.isThisYear(tx.timestamp)
                 DateFilter.ALL -> true
+                DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(tx.timestamp, customDateStart, customDateEnd)
             }
         }
     }
@@ -73,6 +76,40 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         selected = dateFilter == filter,
                         onClick = { viewModel.setDateFilter(filter) },
                         label = { Text(filter.title) }
+                    )
+                }
+            }
+
+            if (dateFilter == DateFilter.CUSTOM) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = customDateStart,
+                        onValueChange = { viewModel.setCustomDateStart(PersianDateHelper.formatDateInput(it)) },
+                        label = { Text("از تاریخ") },
+                        placeholder = { Text("۱۴۰۵/۰۹/۰۱") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = customDateEnd,
+                        onValueChange = { viewModel.setCustomDateEnd(PersianDateHelper.formatDateInput(it)) },
+                        label = { Text("تا تاریخ") },
+                        placeholder = { Text("۱۴۰۵/۰۹/۳۰") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                val validRange = runCatching {
+                    val start = PersianDateHelper.normalizeAndValidateDate(customDateStart)
+                    val end = PersianDateHelper.normalizeAndValidateDate(customDateEnd)
+                    start <= end
+                }.getOrDefault(false)
+                if (!validRange) {
+                    Text(
+                        "بازه تاریخ معتبر نیست؛ تاریخ شروع و پایان را به‌درستی وارد کنید.",
+                        color = RoseExpense,
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
