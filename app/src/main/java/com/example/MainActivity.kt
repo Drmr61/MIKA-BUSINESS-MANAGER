@@ -66,6 +66,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
     val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
     val transactionAccounts by viewModel.accounts.collectAsStateWithLifecycle()
     val transactionCustomers by viewModel.customers.collectAsStateWithLifecycle()
+    val editingProduct by viewModel.editingProduct.collectAsStateWithLifecycle()
     val entryReminders by viewModel.entryReminders.collectAsStateWithLifecycle()
     var showEntryReminders by remember { mutableStateOf(false) }
     LaunchedEffect(isUnlocked, entryReminders) { if (isUnlocked && entryReminders.isNotEmpty()) showEntryReminders = true }
@@ -255,6 +256,16 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
             currency = settings?.currency ?: "تومان",
             onDismiss = { viewModel.closeTransactionDialog() },
             onSave = { tx -> viewModel.saveTransaction(tx) }
+        )
+    }
+
+    // Product editor is hosted globally so the dashboard's "new product" shortcut works.
+    editingProduct?.let { product ->
+        ProductEditDialog(
+            initialProduct = product,
+            currency = settings?.currency ?: "تومان",
+            onDismiss = { viewModel.closeProductDialog() },
+            onSave = { updated -> viewModel.saveProduct(updated) }
         )
     }
 
