@@ -4201,7 +4201,7 @@ class V8IntegrationTest {
             rejected = true
         }
         assertTrue(rejected)
-        assertEquals(stockAfterValidReturn, db.productDao().getProductByIdDirect(productId)!!.currentStock)
+        assertEquals(stockAfterValidReturn, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(invoiceCountAfterValidReturn, db.invoiceDao().getAllInvoicesDirect().size)
     }
 
