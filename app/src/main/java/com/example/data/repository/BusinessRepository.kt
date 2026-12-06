@@ -992,7 +992,7 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         for (pay in payments) {
-            if (pay.bankAccountId != null && (pay.method == "نقدی" || pay.method == "کارتخوان" || pay.method == "حواله_بانکی")) {
+            if (pay.bankAccountId != null && pay.method in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
                 val delta = if (isIncomingSettlement) -pay.amount else pay.amount
                 accountAndSettingsDao.adjustAccountBalance(pay.bankAccountId, delta)
             }
