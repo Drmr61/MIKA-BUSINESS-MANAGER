@@ -55,6 +55,7 @@ import androidx.room.PrimaryKey
         Index(value = ["idempotencyKey"], unique = true),
         Index(value = ["productId", "id"]),
         Index(value = ["sourceInvoiceItemId", "id"]),
+        Index(value = ["sourceInvoiceId"]),
         Index(value = ["stockMovementId"]),
         Index(value = ["sourceAllocationId"], unique = true),
         Index(value = ["reversesEntryId"])
