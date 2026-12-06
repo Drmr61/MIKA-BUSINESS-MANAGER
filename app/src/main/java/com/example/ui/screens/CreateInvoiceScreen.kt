@@ -1235,7 +1235,7 @@ fun CreateInvoiceScreen(
 
     if (showSourceInvoicePicker) {
         val selectableSourceInvoices = invoices.filter {
-            it.type == if (isSalesReturn) "فروش" else "خرید" &&
+            it.type == (if (isSalesReturn) "فروش" else "خرید") &&
                 it.status == "قطعی" &&
                 selectedCustomer != null &&
                 it.customerId == selectedCustomer!!.id
@@ -1423,7 +1423,7 @@ fun CreateInvoiceScreen(
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth(),
                             singleLine = true,
-                            readOnly = invoiceType == "برگشت_فروش"
+                            readOnly = isReturnInvoice
                         )
 
                         Spacer(modifier = Modifier.height(8.dp))
