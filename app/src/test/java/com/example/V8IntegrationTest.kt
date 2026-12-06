@@ -6664,6 +6664,16 @@ class V8IntegrationTest {
                 .count { it.type == "دریافت_از_تأمین_کننده" && it.amount == 600L }
         )
 
+        val originalPurchase = repository.getInvoiceWithItemsDirect(purchaseId)!!
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(originalPurchase.invoice, originalPurchase.items, originalPurchase.payments)
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.cancelInvoice(originalPurchase.invoice) }
+        }
+
         val invalidExcessReturn = Invoice(
             invoiceNumber = "PURCHASE-RETURN-EXCESS-01",
             type = "برگشت_خرید",
