@@ -81,6 +81,9 @@ fun CreateInvoiceScreen(
     }
 
     var invoiceType by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.type ?: initialType) }
+    val isReturnInvoice = invoiceType in listOf("برگشت_فروش", "برگشت_خرید")
+    val isSalesReturn = invoiceType == "برگشت_فروش"
+    val isPurchaseReturn = invoiceType == "برگشت_خرید"
     var invoiceNumber by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.invoiceNumber ?: "") }
     var dateShamsi by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.dateShamsi ?: PersianDateHelper.getTodayPersianString()) }
     var dueDateShamsi by remember(editKey) { mutableStateOf(editingInvoice?.invoice?.dueDateShamsi ?: "") }
@@ -113,16 +116,16 @@ fun CreateInvoiceScreen(
             }
         }
     }
-    val priorSalesReturnIds = remember(invoices, editKey, selectedSourceInvoice) {
+    val priorReturnInvoiceIds = remember(invoices, editKey, selectedSourceInvoice, invoiceType) {
         invoices.filter {
-            it.type == "برگشت_فروش" &&
+            it.type == invoiceType &&
                 it.sourceInvoiceId == selectedSourceInvoice?.id &&
                 it.id != editKey &&
                 it.status == "قطعی"
         }.map { it.id }.toSet()
     }
-    val returnedQuantityBySourceItem = remember(allInvoiceItems, priorSalesReturnIds) {
-        allInvoiceItems.filter { it.invoiceId in priorSalesReturnIds && it.sourceInvoiceItemId != null }
+    val returnedQuantityBySourceItem = remember(allInvoiceItems, priorReturnInvoiceIds) {
+        allInvoiceItems.filter { it.invoiceId in priorReturnInvoiceIds && it.sourceInvoiceItemId != null }
             .groupBy { it.sourceInvoiceItemId!! }
             .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
     }
@@ -208,7 +211,7 @@ fun CreateInvoiceScreen(
         invoiceItems.sumOf { it.totalPrice }
     }
     val discount = if (
-        invoiceType == "برگشت_فروش" &&
+        isReturnInvoice &&
         selectedSourceInvoice != null &&
         selectedSourceInvoice!!.subtotal > 0L
     ) {
@@ -222,7 +225,7 @@ fun CreateInvoiceScreen(
         (it.subtotal - it.discountAmount).coerceAtLeast(0L)
     } ?: 0L
     val taxAmount = if (
-        invoiceType == "برگشت_فروش" &&
+        isReturnInvoice &&
         selectedSourceInvoice != null &&
         sourceNetBeforeTax > 0L
     ) {
@@ -292,7 +295,7 @@ fun CreateInvoiceScreen(
                     bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
                     status = "قطعی",
                     notes = notes,
-                    sourceInvoiceId = if (invoiceType == "برگشت_فروش") selectedSourceInvoice?.id else null
+                    sourceInvoiceId = if (isReturnInvoice) selectedSourceInvoice?.id else null
                 )
 
                 val paymentsToSave = paymentDrafts.map { draft ->
@@ -371,6 +374,7 @@ fun CreateInvoiceScreen(
                         else when (invoiceType) {
                             "فروش" -> "ثبت فاکتور فروش"
                             "برگشت_فروش" -> "ثبت برگشت از فروش"
+                            "برگشت_خرید" -> "ثبت برگشت از خرید"
                             else -> "ثبت فاکتور خرید"
                         }
                     )
@@ -391,8 +395,8 @@ fun CreateInvoiceScreen(
                                 errorMessage = "لطفاً طرف حساب (مشتری یا تأمین‌کننده) را مشخص کنید."
                                 return@TextButton
                             }
-                            if (invoiceType == "برگشت_فروش" && selectedSourceInvoice == null) {
-                                errorMessage = "ابتدا فاکتور فروش اصلی را انتخاب کنید."
+                            if (isReturnInvoice && selectedSourceInvoice == null) {
+                                errorMessage = if (isSalesReturn) "ابتدا فاکتور فروش اصلی را انتخاب کنید." else "ابتدا فاکتور خرید اصلی را انتخاب کنید."
                                 return@TextButton
                             }
 
@@ -483,6 +487,13 @@ fun CreateInvoiceScreen(
                         label = { Text("برگشت فروش") },
                         modifier = Modifier.weight(1f)
                     )
+                    FilterChip(
+                        selected = invoiceType == "برگشت_خرید",
+                        enabled = editingInvoice == null,
+                        onClick = { invoiceType = "برگشت_خرید"; selectedSourceInvoice = null; invoiceItems.clear() },
+                        label = { Text("برگشت خرید") },
+                        modifier = Modifier.weight(1f)
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -527,7 +538,7 @@ fun CreateInvoiceScreen(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column {
-                            val partyTitle = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "مشتری (خریدار)" else "تأمین‌کننده (فروشنده)"
+                            val partyTitle = if (invoiceType == "فروش" || isSalesReturn) "مشتری (خریدار)" else "تأمین‌کننده (فروشنده)"
                             Text(
                                 text = partyTitle,
                                 style = MaterialTheme.typography.labelMedium,
@@ -553,7 +564,7 @@ fun CreateInvoiceScreen(
                 }
             }
 
-            if (invoiceType == "برگشت_فروش") {
+            if (isReturnInvoice) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -566,14 +577,15 @@ fun CreateInvoiceScreen(
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
                     ) {
                         Column(modifier = Modifier.padding(14.dp)) {
-                            Text("فاکتور فروش اصلی", style = MaterialTheme.typography.labelMedium)
+                            Text(if (isSalesReturn) "فاکتور فروش اصلی" else "فاکتور خرید اصلی", style = MaterialTheme.typography.labelMedium)
                             Text(
                                 selectedSourceInvoice?.let { "شماره ${it.invoiceNumber} • ${it.dateShamsi}" }
                                     ?: "برای انتخاب فاکتور اصلی لمس کنید",
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                "مقدار برگشتی و بهای خرید بر اساس همین فاکتور کنترل می‌شود.",
+                                if (isSalesReturn) "مقدار برگشتی و بهای خرید بر اساس همین فاکتور کنترل می‌شود."
+                                else "مقدار برگشتی، قیمت خرید و مانده تأمین‌کننده بر اساس همین فاکتور کنترل می‌شود.",
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
@@ -595,14 +607,14 @@ fun CreateInvoiceScreen(
                     )
                     Button(
                         onClick = {
-                            if (invoiceType == "برگشت_فروش" && selectedSourceInvoice == null) {
-                                if (selectedCustomer == null) errorMessage = "ابتدا مشتری را انتخاب کنید."
+                            if (isReturnInvoice && selectedSourceInvoice == null) {
+                                if (selectedCustomer == null) errorMessage = "ابتدا طرف حساب را انتخاب کنید."
                                 else showSourceInvoicePicker = true
                             } else {
                                 showAddProductDialog = true
                             }
                         },
-                        enabled = invoiceType != "برگشت_فروش" || selectedSourceInvoice != null,
+                        enabled = !isReturnInvoice || selectedSourceInvoice != null,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.testTag("add_item_to_invoice_button")
                     ) {
@@ -734,28 +746,28 @@ fun CreateInvoiceScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedTextField(
-                                value = if (invoiceType == "برگشت_فروش") CurrencyFormatter.formatInput(discount.toString()) else discountInput,
-                                onValueChange = { if (invoiceType != "برگشت_فروش") discountInput = CurrencyFormatter.formatInput(it) },
+                                value = if (isReturnInvoice) CurrencyFormatter.formatInput(discount.toString()) else discountInput,
+                                onValueChange = { if (!isReturnInvoice) discountInput = CurrencyFormatter.formatInput(it) },
                                 label = { Text("تخفیف کل ($currency)") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1f),
                                 singleLine = true,
-                                readOnly = invoiceType == "برگشت_فروش"
+                                readOnly = isReturnInvoice
                             )
 
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Checkbox(
-                                        checked = if (invoiceType == "برگشت_فروش") (selectedSourceInvoice?.taxAmount ?: 0L) > 0L else isTaxEnabled,
-                                        onCheckedChange = { if (invoiceType != "برگشت_فروش") isTaxEnabled = it },
-                                        enabled = invoiceType != "برگشت_فروش"
+                                        checked = if (isReturnInvoice) (selectedSourceInvoice?.taxAmount ?: 0L) > 0L else isTaxEnabled,
+                                        onCheckedChange = { if (!isReturnInvoice) isTaxEnabled = it },
+                                        enabled = !isReturnInvoice
                                     )
                                     Text(
-                                        if (invoiceType == "برگشت_فروش") "مالیات طبق فاکتور اصلی" else "مالیات ارزش افزوده",
+                                        if (isReturnInvoice) "مالیات طبق فاکتور اصلی" else "مالیات ارزش افزوده",
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                 }
-                                if (isTaxEnabled && invoiceType != "برگشت_فروش") {
+                                if (isTaxEnabled && !isReturnInvoice) {
                                     OutlinedTextField(
                                         value = taxPercentInput,
                                         onValueChange = { taxPercentInput = it },
@@ -763,7 +775,7 @@ fun CreateInvoiceScreen(
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true
                                     )
-                                } else if (invoiceType == "برگشت_فروش" && (selectedSourceInvoice?.taxAmount ?: 0L) > 0L) {
+                                } else if (isReturnInvoice && (selectedSourceInvoice?.taxAmount ?: 0L) > 0L) {
                                     Text(
                                         "مالیات به نسبت مبلغ برگشتی از فاکتور اصلی محاسبه می‌شود.",
                                         style = MaterialTheme.typography.bodySmall
@@ -833,7 +845,7 @@ fun CreateInvoiceScreen(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        val isSale = invoiceType == "فروش"
+                        val isSale = invoiceType == "فروش" || invoiceType == "برگشت_خرید" || invoiceType == "برگشت_خرید"
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1064,7 +1076,7 @@ fun CreateInvoiceScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text(when (invoiceType) { "فروش" -> "مانده طلب / نسیه:"; "برگشت_فروش" -> "مانده پرداخت به مشتری:"; else -> "مانده بدهی به تأمین‌کننده:" }, style = MaterialTheme.typography.bodyMedium)
+                            Text(when (invoiceType) { "فروش" -> "مانده طلب / نسیه:"; "برگشت_فروش" -> "مانده پرداخت به مشتری:"; "برگشت_خرید" -> "مانده دریافت از تأمین‌کننده:"; else -> "مانده بدهی به تأمین‌کننده:" }, style = MaterialTheme.typography.bodyMedium)
                             Text(
                                 CurrencyFormatter.formatAmount(remainingBalance, currency),
                                 style = MaterialTheme.typography.bodyMedium,
@@ -1118,7 +1130,7 @@ fun CreateInvoiceScreen(
             val query = normalizeFa(customerSearchQuery)
             customers.filter { customer ->
                 val type = normalizeFa(customer.type)
-                val roleMatches = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") {
+                val roleMatches = if (invoiceType == "فروش" || isSalesReturn) {
                     type in setOf("مشتری", "هردو", "مشتریوتأمینکننده")
                 } else {
                     // Purchase invoices must also find counterparties created in older versions
@@ -1140,7 +1152,7 @@ fun CreateInvoiceScreen(
 
         AlertDialog(
             onDismissRequest = { showCustomerPicker = false },
-            title = { Text(if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "انتخاب مشتری" else "انتخاب تأمین‌کننده یا طرف حساب") },
+            title = { Text(if (invoiceType == "فروش" || isSalesReturn) "انتخاب مشتری" else "انتخاب تأمین‌کننده یا طرف حساب") },
             text = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     OutlinedTextField(
@@ -1208,7 +1220,7 @@ fun CreateInvoiceScreen(
             confirmButton = {
                 TextButton(onClick = {
                     showCustomerPicker = false
-                    viewModel.openCustomerDialog(Customer(type = if (invoiceType == "فروش" || invoiceType == "برگشت_فروش") "مشتری" else "تأمین‌کننده"))
+                    viewModel.openCustomerDialog(Customer(type = if (invoiceType == "فروش" || isSalesReturn) "مشتری" else "تأمین‌کننده"))
                 }) {
                     Text("+ تعریف طرف حساب جدید")
                 }
@@ -1223,17 +1235,17 @@ fun CreateInvoiceScreen(
 
     if (showSourceInvoicePicker) {
         val selectableSourceInvoices = invoices.filter {
-            it.type == "فروش" &&
+            it.type == if (isSalesReturn) "فروش" else "خرید" &&
                 it.status == "قطعی" &&
                 selectedCustomer != null &&
                 it.customerId == selectedCustomer!!.id
         }
         AlertDialog(
             onDismissRequest = { showSourceInvoicePicker = false },
-            title = { Text("انتخاب فاکتور فروش اصلی") },
+            title = { Text(if (isSalesReturn) "انتخاب فاکتور فروش اصلی" else "انتخاب فاکتور خرید اصلی") },
             text = {
                 if (selectableSourceInvoices.isEmpty()) {
-                    Text("برای این مشتری فاکتور فروش قطعی یافت نشد.")
+                    Text(if (isSalesReturn) "برای این مشتری فاکتور فروش قطعی یافت نشد." else "برای این تأمین‌کننده فاکتور خرید قطعی یافت نشد.")
                 } else {
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
@@ -1280,7 +1292,7 @@ fun CreateInvoiceScreen(
         val filteredProducts = remember(products, productSearch, invoiceType, availableSourceItems) {
             products.filter { product ->
                 (productSearch.isBlank() || product.name.contains(productSearch, ignoreCase = true) || product.code.contains(productSearch)) &&
-                    (invoiceType != "برگشت_فروش" || availableSourceItems.any { it.productId == product.id })
+                    (!isReturnInvoice || availableSourceItems.any { it.productId == product.id })
             }
         }
 
@@ -1311,7 +1323,7 @@ fun CreateInvoiceScreen(
                                         .fillMaxWidth()
                                         .clickable {
                                             selectedProduct = p
-                                            val sourceLine = if (invoiceType == "برگشت_فروش") {
+                                            val sourceLine = if (isReturnInvoice) {
                                                 availableSourceItems.filter { it.productId == p.id }.maxByOrNull { it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0) }
                                             } else null
                                             selectedSourceLine = sourceLine
@@ -1326,7 +1338,7 @@ fun CreateInvoiceScreen(
                                             }
                                             unitPriceInput = CurrencyFormatter.formatInput(
                                                 when {
-                                                    invoiceType == "برگشت_فروش" -> sourceLine?.unitPrice ?: p.salePrice
+                                                    isReturnInvoice -> sourceLine?.unitPrice ?: if (isSalesReturn) p.salePrice else p.purchasePrice
                                                     invoiceType == "فروش" -> p.salePrice
                                                     else -> p.purchasePrice
                                                 }.toString()
@@ -1346,7 +1358,7 @@ fun CreateInvoiceScreen(
                                             val sourcePrice = availableSourceItems.firstOrNull { it.productId == p.id }?.unitPrice
                                             val priceLabel = when (invoiceType) {
                                                 "فروش" -> "فروش: ${CurrencyFormatter.formatAmount(p.salePrice, currency)}"
-                                                "برگشت_فروش" -> "قیمت فاکتور اصلی: ${CurrencyFormatter.formatAmount(sourcePrice ?: p.salePrice, currency)}"
+                                                "برگشت_فروش", "برگشت_خرید" -> "قیمت فاکتور اصلی: ${CurrencyFormatter.formatAmount(sourcePrice ?: if (isSalesReturn) p.salePrice else p.purchasePrice, currency)}"
                                                 else -> "خرید: ${CurrencyFormatter.formatAmount(p.purchasePrice, currency)}"
                                             }
                                             Text(priceLabel, style = MaterialTheme.typography.bodySmall)
@@ -1379,7 +1391,7 @@ fun CreateInvoiceScreen(
                                 value = quantityInput,
                                 onValueChange = {
                                     quantityInput = CurrencyFormatter.formatQuantityInput(it)
-                                    if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
+                                    if (isReturnInvoice && selectedSourceLine != null) {
                                         val enteredQty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                                         val proportionalDiscount = if (selectedSourceLine!!.quantity > 0.0 && enteredQty.isFinite()) {
                                             (selectedSourceLine!!.discount * enteredQty / selectedSourceLine!!.quantity).toLong().coerceAtLeast(0L)
@@ -1399,7 +1411,7 @@ fun CreateInvoiceScreen(
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                 modifier = Modifier.weight(1.2f),
                                 singleLine = true,
-                                readOnly = invoiceType == "برگشت_فروش"
+                                readOnly = isReturnInvoice
                             )
                         }
 
@@ -1420,7 +1432,7 @@ fun CreateInvoiceScreen(
                         val sourceRemaining = selectedSourceLine?.let {
                             it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
                         } ?: 0.0
-                        val withinReturnableQuantity = invoiceType != "برگشت_فروش" ||
+                        val withinReturnableQuantity = !isReturnInvoice ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
@@ -1428,7 +1440,7 @@ fun CreateInvoiceScreen(
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
-                        if (invoiceType == "برگشت_فروش" && selectedSourceLine != null) {
+                        if (isReturnInvoice && selectedSourceLine != null) {
                             Text(
                                 text = "حداکثر مقدار قابل برگشت: ${CurrencyFormatter.formatQuantity(sourceRemaining, selectedProduct!!.unit)}",
                                 style = MaterialTheme.typography.bodySmall,
@@ -1499,7 +1511,7 @@ fun CreateInvoiceScreen(
                         it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
                     } ?: 0.0
                     val canAdd = qty.isFinite() && qty > 0.0 &&
-                        (invoiceType != "برگشت_فروش" ||
+                        (!isReturnInvoice ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9))
 
                     Button(
@@ -1517,7 +1529,7 @@ fun CreateInvoiceScreen(
                                     unit = prod.unit,
                                     quantity = qty,
                                     unitPrice = prc,
-                                    purchaseUnitCost = if (invoiceType == "برگشت_فروش") {
+                                    purchaseUnitCost = if (isReturnInvoice) {
                                         selectedSourceLine?.purchaseUnitCost ?: prod.purchasePrice
                                     } else prod.purchasePrice,
                                     sourceInvoiceItemId = selectedSourceLine?.id,
