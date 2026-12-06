@@ -397,9 +397,114 @@ class BusinessRepository(private val database: AppDatabase) {
                 "مالیات و مبلغ نهایی برگشت باید متناسب با فاکتور فروش اصلی باشد."
             }
             sourceItems
+        } else if (normalizedInvoice.type == "برگشت_خرید") {
+            val sourceInvoiceId = normalizedInvoice.sourceInvoiceId
+                ?: throw IllegalArgumentException("برای برگشت خرید باید فاکتور خرید اصلی انتخاب شود.")
+            val sourceInvoice = invoiceDao.getInvoiceByIdDirect(sourceInvoiceId)
+                ?: throw IllegalArgumentException("فاکتور خرید اصلی یافت نشد.")
+            require(sourceInvoice.type == "خرید" && sourceInvoice.status == "قطعی") {
+                "فقط از فاکتور خرید قطعی می‌توان برگشت ثبت کرد."
+            }
+            require(normalizedInvoice.customerId == sourceInvoice.customerId) {
+                "تأمین‌کننده برگشت باید با تأمین‌کننده فاکتور اصلی یکسان باشد."
+            }
+            if (normalizedInvoice.id > 0L) {
+                val existingReturn = invoiceDao.getInvoiceByIdDirect(normalizedInvoice.id)
+                    ?: throw IllegalArgumentException("فاکتور برگشت خرید برای ویرایش یافت نشد.")
+                require(existingReturn.sourceInvoiceId == sourceInvoiceId) {
+                    "فاکتور اصلی برگشت خرید پس از ثبت قابل تغییر نیست."
+                }
+            }
+
+            val allInvoices = invoiceDao.getAllInvoicesDirect()
+            val allItems = invoiceDao.getAllInvoiceItemsDirect()
+            val sourceItems = invoiceDao.getItemsForInvoiceDirect(sourceInvoiceId).associateBy { it.id }
+            val sourceProductIds = sourceItems.values.map { it.productId }.toSet()
+            val legacyReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_خرید" &&
+                        it.sourceInvoiceId == null &&
+                        it.customerId == sourceInvoice.customerId &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            require(allItems.none { it.invoiceId in legacyReturnIds && it.productId in sourceProductIds }) {
+                "برای این تأمین‌کننده برگشت خرید قدیمیِ بدون اتصال به فاکتور اصلی وجود دارد؛ ابتدا سوابق قدیمی باید تطبیق داده شوند."
+            }
+            val priorReturnIds = allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_خرید" &&
+                        it.sourceInvoiceId == sourceInvoiceId &&
+                        it.id != normalizedInvoice.id &&
+                        it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+            val priorReturnsBySourceItem = allItems.asSequence()
+                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
+                .groupBy { it.sourceInvoiceItemId!! }
+                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+            require(items.isNotEmpty()) { "برای برگشت خرید حداقل یک قلم باید انتخاب شود." }
+            require(items.all { it.sourceInvoiceItemId != null }) {
+                "هر قلم برگشت خرید باید به ردیف متناظر در فاکتور خرید اصلی متصل باشد."
+            }
+            require(items.mapNotNull { it.sourceInvoiceItemId }.distinct().size == items.size) {
+                "یک ردیف از فاکتور خرید اصلی نمی‌تواند در یک برگشت چند بار تکرار شود."
+            }
+            items.forEach { returnedItem ->
+                val sourceItemId = returnedItem.sourceInvoiceItemId!!
+                val sourceItem = sourceItems[sourceItemId]
+                    ?: throw IllegalArgumentException("ردیف انتخاب‌شده متعلق به فاکتور خرید اصلی نیست.")
+                require(returnedItem.productId == sourceItem.productId) {
+                    "کالای برگشتی با کالای ردیف خرید اصلی مطابقت ندارد."
+                }
+                require(returnedItem.unitPrice == sourceItem.unitPrice) {
+                    "قیمت خرید کالای برگشتی باید مطابق فاکتور اصلی باشد."
+                }
+                require(sourceItem.quantity > 0.0) {
+                    "مقدار ردیف خرید اصلی برای محاسبه برگشت معتبر نیست."
+                }
+                val expectedLineDiscount = (
+                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
+                ).toLong().coerceAtLeast(0L)
+                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
+                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
+                    "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
+                }
+                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
+                    "تخفیف و مبلغ ردیف برگشت خرید باید متناسب با ردیف فاکتور اصلی باشد."
+                }
+                val alreadyReturned = priorReturnsBySourceItem[sourceItemId] ?: 0.0
+                require(alreadyReturned + returnedItem.quantity <= sourceItem.quantity + 1e-9) {
+                    "مقدار برگشتی از مقدار خریداری‌شده در فاکتور اصلی بیشتر است."
+                }
+            }
+            val returnSubtotal = items.sumOf { it.totalPrice }
+            require(normalizedInvoice.subtotal == returnSubtotal) {
+                "جمع اقلام برگشت خرید با مبلغ ردیف‌ها برابر نیست."
+            }
+            val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
+                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+            } else 0L
+            require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
+                "تخفیف برگشت خرید باید متناسب با تخفیف فاکتور اصلی باشد."
+            }
+            val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
+            val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
+            val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
+                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+            } else 0L
+            require(normalizedInvoice.taxAmount == expectedReturnTax &&
+                normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
+            ) {
+                "مالیات و مبلغ نهایی برگشت خرید باید متناسب با فاکتور خرید اصلی باشد."
+            }
+            sourceItems
         } else {
             require(normalizedInvoice.sourceInvoiceId == null && items.all { it.sourceInvoiceItemId == null }) {
-                "اتصال به فاکتور اصلی فقط برای برگشت فروش مجاز است."
+                "اتصال به فاکتور اصلی فقط برای اسناد برگشت فروش یا برگشت خرید مجاز است."
             }
             emptyMap()
         }
@@ -492,7 +597,7 @@ class BusinessRepository(private val database: AppDatabase) {
         val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
         val mappedItems = items.map { item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
-            val sourceItem = if (normalizedInvoice.type == "برگشت_فروش") {
+            val sourceItem = if (normalizedInvoice.type in listOf("برگشت_فروش", "برگشت_خرید")) {
                 item.sourceInvoiceItemId?.let(sourceItemsById::get)
                     ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
             } else null
