@@ -6585,4 +6585,168 @@ class V8IntegrationTest {
         assertEquals(2, history.size)
     }
 
+
+    @Test
+    fun test_purchase_return_is_linked_prorated_and_cannot_exceed_original_quantity(): Unit = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده مرجوعی", type = "تأمین‌کننده"))
+        val bankId = repository.saveAccount(BankAccount(title = "صندوق برگشت خرید", type = "صندوق"))
+        val productId = repository.saveProduct(Product(name = "کالای خریداری‌شده", purchasePrice = 1_000L, currentStock = 0.0))
+
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-SOURCE-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده مرجوعی",
+                dateShamsi = "1405/10/01",
+                subtotal = 4_000L,
+                finalTotal = 4_000L,
+                remainingBalance = 4_000L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای خریداری‌شده",
+                    quantity = 4.0,
+                    unitPrice = 1_000L,
+                    totalPrice = 4_000L
+                )
+            )
+        )
+        val sourceLine = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+
+        val partialReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-PARTIAL-01",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده مرجوعی",
+                dateShamsi = "1405/10/02",
+                sourceInvoiceId = purchaseId,
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                paidAmount = 600L,
+                remainingBalance = 400L,
+                paymentMethod = PaymentMethod.CASH
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourceLine.productName,
+                    unit = sourceLine.unit,
+                    quantity = 1.0,
+                    unitPrice = sourceLine.unitPrice,
+                    totalPrice = 1_000L,
+                    sourceInvoiceItemId = sourceLine.id
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    invoiceNumber = "PURCHASE-RETURN-PARTIAL-01",
+                    method = PaymentMethod.CASH,
+                    amount = 600L,
+                    bankAccountId = bankId,
+                    bankAccountTitle = "صندوق برگشت خرید"
+                )
+            )
+        )
+
+        val savedReturn = repository.getInvoiceWithItemsDirect(partialReturnId)!!
+        assertEquals(purchaseId, savedReturn.invoice.sourceInvoiceId)
+        assertEquals(sourceLine.id, savedReturn.items.single().sourceInvoiceItemId)
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(600L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-3_600L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForInvoiceDirect("PURCHASE-RETURN-PARTIAL-01")
+                .count { it.type == "دریافت_از_تأمین_کننده" && it.amount == 600L }
+        )
+
+        val invalidExcessReturn = Invoice(
+            invoiceNumber = "PURCHASE-RETURN-EXCESS-01",
+            type = "برگشت_خرید",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده مرجوعی",
+            dateShamsi = "1405/10/03",
+            sourceInvoiceId = purchaseId,
+            subtotal = 4_000L,
+            finalTotal = 4_000L,
+            remainingBalance = 4_000L
+        )
+        val excessItems = listOf(
+            InvoiceItem(
+                productId = productId,
+                productName = sourceLine.productName,
+                unit = sourceLine.unit,
+                quantity = 4.0,
+                unitPrice = sourceLine.unitPrice,
+                totalPrice = 4_000L,
+                sourceInvoiceItemId = sourceLine.id
+            )
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(invalidExcessReturn, excessItems) }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-EXCESS-01"))
+        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
+    @Test
+    fun test_purchase_return_rejects_wrong_supplier_and_unlinked_source_line(): Unit = runBlocking {
+        val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده اصلی", type = "تأمین‌کننده"))
+        val otherSupplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده دیگر", type = "تأمین‌کننده"))
+        val productId = repository.saveProduct(Product(name = "کالای کنترل ارتباط", purchasePrice = 500L, currentStock = 0.0))
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-SOURCE-02",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده اصلی",
+                dateShamsi = "1405/10/01",
+                subtotal = 1_000L,
+                finalTotal = 1_000L,
+                remainingBalance = 1_000L
+            ),
+            listOf(InvoiceItem(productId = productId, productName = "کالای کنترل ارتباط", quantity = 2.0, unitPrice = 500L, totalPrice = 1_000L))
+        )
+        val sourceLine = repository.getInvoiceWithItemsDirect(purchaseId)!!.items.single()
+
+        val wrongSupplierReturn = Invoice(
+            invoiceNumber = "PURCHASE-RETURN-WRONG-SUPPLIER",
+            type = "برگشت_خرید",
+            customerId = otherSupplierId,
+            customerName = "تأمین‌کننده دیگر",
+            dateShamsi = "1405/10/02",
+            sourceInvoiceId = purchaseId,
+            subtotal = 500L,
+            finalTotal = 500L,
+            remainingBalance = 500L
+        )
+        val linkedItem = InvoiceItem(
+            productId = productId,
+            productName = sourceLine.productName,
+            quantity = 1.0,
+            unitPrice = 500L,
+            totalPrice = 500L,
+            sourceInvoiceItemId = sourceLine.id
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(wrongSupplierReturn, listOf(linkedItem)) }
+        }
+
+        val unlinkedReturn = wrongSupplierReturn.copy(
+            invoiceNumber = "PURCHASE-RETURN-UNLINKED",
+            customerId = supplierId,
+            customerName = "تأمین‌کننده اصلی"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(unlinkedReturn, listOf(linkedItem.copy(sourceInvoiceItemId = null))) }
+        }
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-WRONG-SUPPLIER"))
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-UNLINKED"))
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+    }
+
 }
