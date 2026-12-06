@@ -39,6 +39,13 @@ fun InvoicePreviewDialog(
     val invoice = data.invoice
     val items = data.items
     val currency = settings.currency
+    val invoiceTypeLabel = when (invoice.type) {
+        "فروش" -> "فروش"
+        "خرید" -> "خرید"
+        "برگشت_فروش" -> "برگشت از فروش"
+        "برگشت_خرید" -> "برگشت از خرید"
+        else -> invoice.type
+    }
 
     var showCancelConfirm by remember { mutableStateOf(false) }
 
@@ -119,7 +126,7 @@ fun InvoicePreviewDialog(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "نوع: فاکتور ${invoice.type}",
+                                            text = "نوع: فاکتور $invoiceTypeLabel",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
