@@ -414,11 +414,12 @@ class BusinessRepository(private val database: AppDatabase) {
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
                 val originalPayments = invoiceDao.getPaymentsForInvoiceDirect(existingInvoice.id)
-                require(originalPayments.isNotEmpty()) {
-                    "برای تبدیل فاکتور فروش به سند دریافت، باید ردیف‌های دریافت قبلی موجود باشند."
-                }
-                require(payments == originalPayments) {
-                    "در سند دریافت بدون قلم، دریافت‌های قبلی قابل تغییر یا حذف نیستند."
+                require(
+                    originalPayments.isEmpty() &&
+                        existingInvoice.paidAmount == 0L &&
+                        payments.isEmpty()
+                ) {
+                    "فاکتور فروش دارای پرداخت است؛ حذف همه اقلام مجاز نیست. برای مرجوعی کالا از فاکتور برگشت از فروش استفاده کنید."
                 }
             }
             if (existingInvoice.type == "فروش") {
