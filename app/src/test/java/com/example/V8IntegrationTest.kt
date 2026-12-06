@@ -3226,6 +3226,30 @@ class V8IntegrationTest {
 
 
     @Test
+    fun editing_customer_and_account_details_preserves_ledger_controlled_balances(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "طرف حساب مانده‌دار", currentBalance = 125_000L)
+        )
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب دارای موجودی", type = "بانک", currentBalance = 875_000L)
+        )
+
+        val staleCustomerEdit = db.customerDao().getCustomerByIdDirect(customerId)!!
+            .copy(name = "طرف حساب ویرایش‌شده", currentBalance = 0L)
+        val staleAccountEdit = repository.getAccountByIdDirect(accountId)!!
+            .copy(title = "حساب ویرایش‌شده", currentBalance = 0L)
+
+        repository.saveCustomer(staleCustomerEdit)
+        repository.saveAccount(staleAccountEdit)
+
+        assertEquals(125_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(875_000L, repository.getAccountByIdDirect(accountId)!!.currentBalance)
+        assertEquals("طرف حساب ویرایش‌شده", db.customerDao().getCustomerByIdDirect(customerId)!!.name)
+        assertEquals("حساب ویرایش‌شده", repository.getAccountByIdDirect(accountId)!!.title)
+    }
+
+
+    @Test
     fun test_account_and_settings_audit_events_are_atomic_and_not_duplicated_45(): Unit = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب تاریخچه", type = "بانک")
