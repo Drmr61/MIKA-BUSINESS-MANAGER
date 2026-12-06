@@ -555,11 +555,18 @@ object BackupHelper {
                 require(sameId == null || sameId.invoiceNumber == incomingNumber) {
                     "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
                 }
-                // A matching invoice number may legitimately have a different local ID
-                // when a backup comes from another device. upsertInvoicesDirect maps that
-                // source ID to the existing local invoice. The sameId check above still
-                // rejects an incoming ID that belongs to a different invoice.
-                // Do not reject sameNumberId != incomingId here.
+                // A matching invoice number may have a different local ID on another device,
+                // but it must still identify the same invoice kind. Otherwise a purchase
+                // could be incorrectly treated as an existing sales invoice (or vice versa).
+                val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
+                val sameNumberInvoice = sameNumberId?.let(existingInvoicesById::get)
+                val incomingType = incoming.optString("type")
+                require(sameNumberInvoice == null || incomingType.isBlank() ||
+                    sameNumberInvoice.type == incomingType) {
+                    "بازیابی متوقف شد: شمارهٔ فاکتور در دستگاه برای نوع دیگری از فاکتور استفاده شده است. اطلاعات فعلی حفظ شد."
+                }
+                // upsertInvoicesDirect maps a valid cross-device source ID to the existing
+                // local invoice. An incoming ID already owned by another invoice is rejected above.
             }
         }
         val existingInvoiceNumbers = existingInvoices.associate { it.id to it.invoiceNumber }
