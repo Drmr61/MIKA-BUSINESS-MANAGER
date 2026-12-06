@@ -1924,6 +1924,13 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
+        if (transaction.type == "دریافت_از_مشتری") {
+            val customerId = transaction.customerId
+                ?: throw IllegalArgumentException("برای ثبت دریافت از مشتری، انتخاب طرف حساب الزامی است.")
+            require(customerDao.getCustomerByIdDirect(customerId) != null) {
+                "مشتری انتخاب‌شده برای ثبت دریافت یافت نشد."
+            }
+        }
         transaction.bankAccountId?.let { accId ->
             val account = accountAndSettingsDao.getAccountByIdDirect(accId)
                 ?: throw IllegalArgumentException("حساب مالی انتخاب‌شده یافت نشد.")
