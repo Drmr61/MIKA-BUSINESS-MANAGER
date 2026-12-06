@@ -14,6 +14,19 @@ import java.math.BigDecimal
 object InventoryValuationMigration {
 
     /**
+     * Room 20 -> 21: index the invoice foreign key used by valuation history.
+     * This is an additive schema-only change; no financial rows are rewritten.
+     */
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_inventory_valuation_entries_sourceInvoiceId` " +
+                    "ON `inventory_valuation_entries` (`sourceInvoiceId`)"
+            )
+        }
+    }
+
+    /**
      * Room 18 -> 19: one original valuation event may be reversed by several
      * independent partial-return events. Keep the self-reference indexed, but
      * remove its uniqueness constraint; idempotency remains enforced per event.
