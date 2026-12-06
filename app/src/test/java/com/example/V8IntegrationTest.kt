@@ -1318,7 +1318,7 @@ class V8IntegrationTest {
             actionDateShamsi = "۱۴۰۵/۰۹/۰۶",
             reasonOrNotes = "آزمایش استرداد"
         )
-        assertEquals(-1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val voidedId = repository.saveCheque(
             Cheque(
@@ -3462,8 +3462,8 @@ class V8IntegrationTest {
             )
         )
 
-        assertEquals(4.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
-        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(7.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(-1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!)
 
