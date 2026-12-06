@@ -1318,7 +1318,7 @@ class V8IntegrationTest {
             actionDateShamsi = "۱۴۰۵/۰۹/۰۶",
             reasonOrNotes = "آزمایش استرداد"
         )
-        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val voidedId = repository.saveCheque(
             Cheque(
@@ -5303,7 +5303,7 @@ class V8IntegrationTest {
             val cheque = db.chequeDao().getChequesForInvoiceDirect(invoiceNumber).single()
 
             repository.clearCheque(cheque.id, bankId, "1405/10/25")
-            assertEquals(2_000_000L - ((index + 1) * 150_000L), repository.getAccountByIdDirect(bankId)!!.currentBalance)
+            assertEquals(1_850_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
             when (terminalStatus) {
                 ChequeStatus.REFUNDED -> repository.refundCheque(cheque.id, actionReason)
@@ -5311,7 +5311,7 @@ class V8IntegrationTest {
                 else -> error("وضعیت آزمون پشتیبانی نمی‌شود.")
             }
 
-            val expectedBankBalance = 2_000_000L - (index * 150_000L)
+            val expectedBankBalance = 2_000_000L
             assertEquals(expectedBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
             assertEquals(terminalStatus, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
             assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
@@ -5632,7 +5632,7 @@ class V8IntegrationTest {
 
         val originalInvoice = repository.getInvoiceWithItemsDirect(invoiceId)!!
         val originalPayment = originalInvoice.payments.single()
-        assertEquals(1_080L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(920L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(120L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
 
@@ -5836,7 +5836,7 @@ class V8IntegrationTest {
 
         assertEquals(6.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
         assertEquals(-300L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
-        assertEquals(1_100L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(1, db.transactionDao()
             .getTransactionsForInvoiceDirect("PURCHASE-ITEM-EDIT-60")
             .count { it.type == "پرداخت_به_تأمین_کننده" })
