@@ -33,7 +33,8 @@ enum class DateFilter(val title: String) {
     THIS_WEEK("این هفته"),
     THIS_MONTH("این ماه"),
     THIS_YEAR("امسال"),
-    ALL("همه زمان‌ها")
+    ALL("همه زمان‌ها"),
+    CUSTOM("بازه دلخواه")
 }
 
 internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
@@ -92,6 +93,14 @@ internal fun calculateStockShortages(
 
 internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
     grossProfit + otherIncome - totalExpenses
+
+internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, endDate: String): Boolean {
+    val start = runCatching { PersianDateHelper.normalizeAndValidateDate(startDate) }.getOrNull() ?: return false
+    val end = runCatching { PersianDateHelper.normalizeAndValidateDate(endDate) }.getOrNull() ?: return false
+    if (start > end) return false
+    val date = PersianDateHelper.formatTimestampToPersian(timestamp)
+    return date >= start && date <= end
+}
 
 internal fun calculateGrossProfit(
     invoices: List<Invoice>,
@@ -154,6 +163,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun setDateFilter(filter: DateFilter) {
         _dateFilter.value = filter
     }
+
+    private val _customDateStart = MutableStateFlow(PersianDateHelper.getTodayPersianString())
+    val customDateStart: StateFlow<String> = _customDateStart.asStateFlow()
+    private val _customDateEnd = MutableStateFlow(PersianDateHelper.getTodayPersianString())
+    val customDateEnd: StateFlow<String> = _customDateEnd.asStateFlow()
+
+    fun setCustomDateStart(value: String) { _customDateStart.value = value }
+    fun setCustomDateEnd(value: String) { _customDateEnd.value = value }
 
     // App Security Lock
     private val _isUnlocked = MutableStateFlow(true)
@@ -433,8 +450,9 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         combine(customers, products) { cust, prod -> Pair(cust, prod) },
         accounts,
         cheques,
-        combine(repository.allInvoiceItems, dateFilter) { items, filter -> items to filter }
-    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filter) ->
+        combine(repository.allInvoiceItems, combine(dateFilter, customDateStart, customDateEnd) { filter, start, end -> Triple(filter, start, end) }) { items, filterState -> items to filterState }
+    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filterState) ->
+        val (filter, customStart, customEnd) = filterState
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { inv ->
             when (filter) {
@@ -443,6 +461,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(inv.timestamp)
                 DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(inv.timestamp)
                 DateFilter.ALL -> true
+                DateFilter.CUSTOM -> matchesCustomPersianDateRange(inv.timestamp, customStart, customEnd)
             }
         }
 
@@ -453,6 +472,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(tx.timestamp)
                 DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(tx.timestamp)
                 DateFilter.ALL -> true
+                DateFilter.CUSTOM -> matchesCustomPersianDateRange(tx.timestamp, customStart, customEnd)
             }
         }
 
