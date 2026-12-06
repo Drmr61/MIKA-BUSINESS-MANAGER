@@ -83,7 +83,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
-    // Display 3-second Splash Screen on app launch
+    // Display 5-second Splash Screen on app launch
     if (showSplash) {
         SplashScreen(
             onTimeout = {
@@ -135,7 +135,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                     Column {
                         Text(
                             text = when (currentTab) {
-                                ScreenTab.DASHBOARD -> settings?.businessName ?: "مدیریت کسب و کار میکا"
+                                ScreenTab.DASHBOARD -> settings?.businessName ?: "حسابداری هوش مصنوعی میکا"
                                 ScreenTab.INVOICES -> "مدیریت فاکتورها"
                                 ScreenTab.PRODUCTS -> "کالاها، خدمات و انبار"
                                 ScreenTab.CUSTOMERS -> "طرف‌های حساب و اشخاص"
@@ -150,7 +150,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "مدیریت کسب و کار میکا (MIKA BUSINESS MANAGER)",
+                            text = "Hesabdary Mika AI",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
