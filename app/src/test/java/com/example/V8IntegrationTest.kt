@@ -6222,12 +6222,18 @@ class V8IntegrationTest {
         val pendingInvoice = db.invoiceDao().getInvoiceByIdDirect(pendingReturnId)!!
         repository.saveInvoiceWithItems(
             pendingInvoice.copy(
+                subtotal = 80L,
                 finalTotal = 80L,
                 paidAmount = 25L,
                 remainingBalance = 55L,
                 notes = "ویرایش برگشت خرید با جایگزینی چک"
             ),
-            emptyList(),
+            listOf(
+                repository.getInvoiceWithItemsDirect(pendingReturnId)!!.items.single().copy(
+                    quantity = 0.8,
+                    totalPrice = 80L
+                )
+            ),
             listOf(
                 oldPendingPayment.copy(
                     amount = 25L,
@@ -6319,7 +6325,7 @@ class V8IntegrationTest {
         val clearedInvoice = db.invoiceDao().getInvoiceByIdDirect(clearedReturnId)!!
         repository.saveInvoiceWithItems(
             clearedInvoice.copy(notes = "ویرایش توضیحات بدون تغییر چک وصول‌شده"),
-            emptyList(),
+            repository.getInvoiceWithItemsDirect(clearedReturnId)!!.items,
             repository.getPaymentsForInvoiceDirect(clearedReturnId)
         )
 
