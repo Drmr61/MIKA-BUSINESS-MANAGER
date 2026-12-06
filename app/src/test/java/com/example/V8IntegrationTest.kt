@@ -6707,7 +6707,7 @@ class V8IntegrationTest {
                     bankAccountId = bankId,
                     bankAccountTitle = "بانک برگشت از خرید",
                     trackingNumber = "PR-CHK-01",
-                    notes = "بانک: بانک برگشت از خرید | صادرکننده: تأمین‌کننده مرجوعی | سررسید: 1405/10/31"
+                    notes = "بانک: بانک برگشت از خرید | صادرکننده: تأمین‌کننده مرجوعی | سررسید: 1405/10/30"
                 )
             )
         )
