@@ -536,14 +536,19 @@ class BusinessRepository(private val database: AppDatabase) {
                     "دریافت‌های ثبت‌شده در سند دریافت بدون قلم قابل حذف یا جایگزینی نیستند."
                 }
             }
-            if (existingInvoice.type == "فروش") {
+            val relatedReturnType = when (existingInvoice.type) {
+                "فروش" -> "برگشت_فروش"
+                "خرید" -> "برگشت_خرید"
+                else -> null
+            }
+            if (relatedReturnType != null) {
                 val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
-                    it.type == "برگشت_فروش" &&
+                    it.type == relatedReturnType &&
                         it.sourceInvoiceId == existingInvoice.id &&
                         it.status == "قطعی"
                 }
                 require(!hasFinalizedReturns) {
-                    "این فاکتور فروش دارای برگشت قطعی است؛ برای حفظ ارتباط تاریخی و محاسبات انبار و سود، ویرایش فاکتور اصلی مجاز نیست."
+                    "این فاکتور اصلی دارای برگشت قطعی است؛ برای حفظ ارتباط تاریخی و محاسبات انبار و حساب طرف مقابل، ویرایش فاکتور اصلی مجاز نیست."
                 }
             }
             effectiveInvoiceNumber = existingInvoice.invoiceNumber
@@ -1185,14 +1190,19 @@ class BusinessRepository(private val database: AppDatabase) {
                 "فاکتور برگشت از فروش قابل ابطال نیست؛ در صورت نیاز آن را ویرایش کنید."
             }
         }
-        if (current.type == "فروش") {
+        val relatedReturnType = when (current.type) {
+            "فروش" -> "برگشت_فروش"
+            "خرید" -> "برگشت_خرید"
+            else -> null
+        }
+        if (relatedReturnType != null) {
             val hasFinalizedReturns = invoiceDao.getAllInvoicesDirect().any {
-                it.type == "برگشت_فروش" &&
+                it.type == relatedReturnType &&
                     it.sourceInvoiceId == current.id &&
                     it.status == "قطعی"
             }
             require(!hasFinalizedReturns) {
-                "این فاکتور فروش دارای برگشت قطعی است؛ ابتدا باید برگشت‌های مرتبط تعیین تکلیف شوند. ابطال فاکتور اصلی انجام نشد."
+                "این فاکتور اصلی دارای برگشت قطعی است؛ ابتدا باید برگشت‌های مرتبط تعیین تکلیف شوند. ابطال فاکتور اصلی انجام نشد."
             }
         }
         if (current.status == "قطعی") {
