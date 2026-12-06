@@ -25,6 +25,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.BankAccount
 import com.example.data.local.Cheque
 import com.example.data.local.ChequeBook
+import com.example.data.local.Customer
 import com.example.data.local.ChequeStatus
 import com.example.data.local.ChequeType
 import com.example.data.local.FinancialTransaction
@@ -76,8 +77,6 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var chequePendingVoid by remember { mutableStateOf<Cheque?>(null) }
     var pendingBookLeafVoid by remember { mutableStateOf<Pair<ChequeBook, Long>?>(null) }
 
-    val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
-    val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
     val showTransferDialog by viewModel.showTransferDialog.collectAsStateWithLifecycle()
     val editingAccount by viewModel.editingAccount.collectAsStateWithLifecycle()
     val editingCheque by viewModel.editingCheque.collectAsStateWithLifecycle()
@@ -1120,17 +1119,6 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         )
     }
 
-    // Record Transaction Dialog
-    if (showTransactionDialog) {
-        RecordTransactionDialog(
-            type = transactionDialogType,
-            accounts = accounts,
-            currency = currency,
-            onDismiss = { viewModel.closeTransactionDialog() },
-            onSave = { tx -> viewModel.saveTransaction(tx) }
-        )
-    }
-
     // Transfer Dialog
     if (showTransferDialog) {
         TransferDialog(
@@ -1951,6 +1939,7 @@ fun TransactionItemCard(
 fun RecordTransactionDialog(
     type: String,
     accounts: List<BankAccount>,
+    customers: List<Customer>,
     currency: String,
     onDismiss: () -> Unit,
     onSave: (FinancialTransaction) -> Unit
@@ -1958,6 +1947,8 @@ fun RecordTransactionDialog(
     var amountInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("اجاره") }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    var selectedCustomerId by remember(customers) { mutableStateOf(customers.firstOrNull()?.id) }
+    var customerMenuExpanded by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf("نقدی") }
     var description by remember { mutableStateOf("") }
     var pendingTransaction by remember { mutableStateOf<FinancialTransaction?>(null) }
@@ -2004,6 +1995,37 @@ fun RecordTransactionDialog(
                     }
                 }
 
+                if (type == "دریافت_از_مشتری") {
+                    Text("مشتری دریافت‌کننده رسید:", style = MaterialTheme.typography.labelMedium)
+                    val selectedCustomer = customers.firstOrNull { it.id == selectedCustomerId }
+                    Box {
+                        OutlinedButton(
+                            onClick = { customerMenuExpanded = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = customers.isNotEmpty()
+                        ) {
+                            Text(selectedCustomer?.name ?: "انتخاب مشتری")
+                        }
+                        DropdownMenu(
+                            expanded = customerMenuExpanded,
+                            onDismissRequest = { customerMenuExpanded = false }
+                        ) {
+                            customers.forEach { customer ->
+                                DropdownMenuItem(
+                                    text = { Text(customer.name) },
+                                    onClick = {
+                                        selectedCustomerId = customer.id
+                                        customerMenuExpanded = false
+                                    }
+                                )
+                            }
+                        }
+                    }
+                    if (customers.isEmpty()) {
+                        Text("برای ثبت دریافت، ابتدا یک مشتری تعریف کنید.", color = RoseExpense, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+
                 val activeAccountsList = remember(accounts) { accounts.filter { it.isActive } }
                 val displayAccounts = if (activeAccountsList.isNotEmpty()) activeAccountsList else accounts
                 if (displayAccounts.isNotEmpty()) {
@@ -2040,13 +2062,18 @@ fun RecordTransactionDialog(
             }
         },
         confirmButton = {
-            Button(onClick = {
+            Button(
+                enabled = type != "دریافت_از_مشتری" || customers.any { it.id == selectedCustomerId },
+                onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0) {
                     val acc = accounts.find { it.id == selectedAccountId }
+                    val selectedCustomer = customers.firstOrNull { it.id == selectedCustomerId }
                     val transaction = FinancialTransaction(
                         type = type,
                         amount = amt,
+                        customerId = selectedCustomer?.id,
+                        customerName = selectedCustomer?.name.orEmpty(),
                         bankAccountId = selectedAccountId,
                         bankAccountName = acc?.title ?: "صندوق",
                         category = if (type == "هزینه") selectedCategory else "",
