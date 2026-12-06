@@ -7066,4 +7066,19 @@ class V8IntegrationTest {
         }
         assertEquals(beforeRejectedReceipt, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(1, db.transactionDao().getTransactionsForCustomer(customerId).first().size)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 50L,
+                        customerId = customerId,
+                        customerName = "مشتری دریافت مستقیم"
+                    )
+                )
+            }
+        }
+        assertEquals(700L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
