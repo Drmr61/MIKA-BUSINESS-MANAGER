@@ -7012,3 +7012,15 @@ class V8IntegrationTest {
     }
 
 }
+
+
+    @Test
+    fun test_custom_persian_report_date_range_is_inclusive_and_rejects_invalid_or_reversed_dates() {
+        val today = PersianDateHelper.getTodayPersianString()
+        val timestamp = System.currentTimeMillis()
+        assertTrue(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, today, today))
+        assertTrue(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, "۱۴۰۰/۰۱/۰۱", today))
+        assertFalse(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, today, "۱۴۰۰/۰۱/۰۱"))
+        assertFalse(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, "۱۴۰۵/۱۰/۳۱", today))
+        assertFalse(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, "", today))
+    }
