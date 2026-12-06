@@ -7024,3 +7024,46 @@ class V8IntegrationTest {
         assertFalse(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, "۱۴۰۵/۱۰/۳۱", today))
         assertFalse(com.example.ui.viewmodel.matchesCustomPersianDateRange(timestamp, "", today))
     }
+
+
+    @Test
+    fun test_manual_customer_receipt_requires_valid_customer_and_updates_customer_and_bank_balances() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری دریافت مستقیم", type = "مشتری", currentBalance = 1_000L)
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "صندوق دریافت مستقیم", type = "صندوق", currentBalance = 100L)
+        )
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 300L,
+                customerId = customerId,
+                customerName = "مشتری دریافت مستقیم",
+                bankAccountId = bankId,
+                bankAccountName = "صندوق دریافت مستقیم",
+                dateShamsi = "1405/09/05"
+            )
+        )
+
+        assertEquals(700L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, db.transactionDao().getTransactionsForCustomer(customerId).first().size)
+
+        val beforeRejectedReceipt = repository.getAccountByIdDirect(bankId)!!.currentBalance
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 50L,
+                        bankAccountId = bankId,
+                        bankAccountName = "صندوق دریافت مستقیم"
+                    )
+                )
+            }
+        }
+        assertEquals(beforeRejectedReceipt, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(1, db.transactionDao().getTransactionsForCustomer(customerId).first().size)
+    }
