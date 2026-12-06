@@ -7011,7 +7011,6 @@ class V8IntegrationTest {
         assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
     }
 
-}
 
 
     @Test
@@ -7082,3 +7081,4 @@ class V8IntegrationTest {
         assertEquals(700L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
+}
