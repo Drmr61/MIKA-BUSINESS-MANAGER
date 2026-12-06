@@ -6674,6 +6674,51 @@ class V8IntegrationTest {
             runBlocking { repository.cancelInvoice(originalPurchase.invoice) }
         }
 
+        val fullReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-RETURN-FULL-01",
+                type = "برگشت_خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده مرجوعی",
+                dateShamsi = "1405/10/03",
+                sourceInvoiceId = purchaseId,
+                subtotal = 3_000L,
+                finalTotal = 3_000L,
+                paidAmount = 3_000L,
+                remainingBalance = 0L,
+                paymentMethod = PaymentMethod.CHEQUE
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourceLine.productName,
+                    unit = sourceLine.unit,
+                    quantity = 3.0,
+                    unitPrice = sourceLine.unitPrice,
+                    totalPrice = 3_000L,
+                    sourceInvoiceItemId = sourceLine.id
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    invoiceNumber = "PURCHASE-RETURN-FULL-01",
+                    method = PaymentMethod.CHEQUE,
+                    amount = 3_000L,
+                    bankAccountId = bankId,
+                    bankAccountTitle = "بانک برگشت از خرید",
+                    trackingNumber = "PR-CHK-01",
+                    notes = "بانک: بانک برگشت از خرید | صادرکننده: تأمین‌کننده مرجوعی | سررسید: 1405/10/31"
+                )
+            )
+        )
+        val fullReturnCheque = db.chequeDao().getChequesForInvoiceDirect("PURCHASE-RETURN-FULL-01").single()
+        assertEquals(ChequeType.RECEIVABLE, fullReturnCheque.type)
+        assertEquals(ChequeStatus.PENDING, fullReturnCheque.status)
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(600L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        repository.clearCheque(fullReturnCheque.id, bankId, "1405/10/04")
+        assertEquals(3_600L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
         val invalidExcessReturn = Invoice(
             invoiceNumber = "PURCHASE-RETURN-EXCESS-01",
             type = "برگشت_خرید",
@@ -6700,7 +6745,8 @@ class V8IntegrationTest {
             runBlocking { repository.saveInvoiceWithItems(invalidExcessReturn, excessItems) }
         }
         assertNull(db.invoiceDao().getInvoiceByNumberDirect("PURCHASE-RETURN-EXCESS-01"))
-        assertEquals(3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.001)
+        assertEquals(ChequeStatus.CLEARED, db.chequeDao().getChequesForInvoiceDirect("PURCHASE-RETURN-FULL-01").single().status)
     }
 
     @Test
