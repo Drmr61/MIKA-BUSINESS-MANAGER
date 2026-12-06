@@ -1124,6 +1124,46 @@ class V8IntegrationTest {
         )
         val sourceSaleItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
 
+        // Purchase-return cases below must reference a real, finalized purchase line.
+        // Use a separate funding account so this fixture does not affect the cash-flow assertions.
+        val purchaseFundingBankId = repository.saveAccount(
+            BankAccount(title = "حساب تأمین خرید آزمون", type = "بانک", currentBalance = 1_000L)
+        )
+        val purchaseProductId = repository.saveProduct(
+            Product(name = "کالای خرید برگشتی آزمون", purchasePrice = 100L, currentStock = 0.0)
+        )
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-PURCHASE-SOURCE-20",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
+                dateShamsi = "1405/09/01",
+                subtotal = 300L,
+                finalTotal = 300L,
+                paidAmount = 300L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = "کالای خرید برگشتی آزمون",
+                    quantity = 3.0,
+                    unitPrice = 100L,
+                    totalPrice = 300L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 300L,
+                    bankAccountId = purchaseFundingBankId
+                )
+            )
+        )
+        val sourcePurchaseLine = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!.items.single()
+
         repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "RETURN-SALE-CASH-01",
@@ -1165,9 +1205,19 @@ class V8IntegrationTest {
                 dateShamsi = "1405/09/01",
                 finalTotal = 100L,
                 paidAmount = 30L,
-                bankAccountId = bankId
+                bankAccountId = bankId,
+                sourceInvoiceId = sourcePurchaseId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = sourcePurchaseLine.productName,
+                    quantity = 1.0,
+                    unitPrice = sourcePurchaseLine.unitPrice,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourcePurchaseLine.id
+                )
+            ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 30L, bankAccountId = bankId))
         )
         assertEquals(1_200L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
@@ -1186,9 +1236,19 @@ class V8IntegrationTest {
                 customerName = "تأمین‌کننده برگشت خرید",
                 dateShamsi = "1405/09/01",
                 finalTotal = 100L,
-                paidAmount = 30L
+                paidAmount = 30L,
+                sourceInvoiceId = sourcePurchaseId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = sourcePurchaseLine.productName,
+                    quantity = 1.0,
+                    unitPrice = sourcePurchaseLine.unitPrice,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourcePurchaseLine.id
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
@@ -1214,9 +1274,19 @@ class V8IntegrationTest {
                 customerName = "تأمین‌کننده برگشت خرید",
                 dateShamsi = "1405/09/01",
                 finalTotal = 50L,
-                paidAmount = 20L
+                paidAmount = 20L,
+                sourceInvoiceId = sourcePurchaseId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = sourcePurchaseLine.productName,
+                    quantity = 0.5,
+                    unitPrice = sourcePurchaseLine.unitPrice,
+                    totalPrice = 50L,
+                    sourceInvoiceItemId = sourcePurchaseLine.id
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
@@ -1782,6 +1852,41 @@ class V8IntegrationTest {
         )
         val sourceSaleItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
 
+        val purchaseFundingBankId = repository.saveAccount(
+            BankAccount(title = "حساب تأمین خرید مرحله‌ای", type = "بانک", currentBalance = 100_000L)
+        )
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "INCREMENTAL-PURCHASE-SOURCE-31",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده برگشت خرید",
+                dateShamsi = "1405/09/02",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 100_000L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای برگشت مرحله‌ای",
+                    quantity = 1.0,
+                    unitPrice = 100_000L,
+                    totalPrice = 100_000L
+                )
+            ),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CASH,
+                    amount = 100_000L,
+                    bankAccountId = purchaseFundingBankId
+                )
+            )
+        )
+        val sourcePurchaseLine = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!.items.single()
+
         val purchaseReturnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "INCREMENTAL-RETURN-PURCHASE-01",
@@ -1789,10 +1894,21 @@ class V8IntegrationTest {
                 customerId = supplierId,
                 customerName = "تأمین‌کننده برگشت خرید",
                 dateShamsi = "1405/09/02",
+                subtotal = 100_000L,
                 finalTotal = 100_000L,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = sourcePurchaseId
             ),
-            emptyList()
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourcePurchaseLine.productName,
+                    quantity = 1.0,
+                    unitPrice = sourcePurchaseLine.unitPrice,
+                    totalPrice = 100_000L,
+                    sourceInvoiceItemId = sourcePurchaseLine.id
+                )
+            )
         )
         repository.addPaymentToInvoice(
             purchaseReturnId,
@@ -5925,7 +6041,7 @@ class V8IntegrationTest {
             )
         )
 
-        repository.saveInvoiceWithItems(
+        val sourcePurchaseId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PURCHASE-SOURCE-FOR-RETURN-61",
                 type = "خرید",
@@ -5952,6 +6068,7 @@ class V8IntegrationTest {
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = bankId))
         )
 
+        val sourcePurchaseLine = repository.getInvoiceWithItemsDirect(sourcePurchaseId)!!.items.single()
         val returnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PURCHASE-RETURN-ITEM-EDIT-61",
@@ -5964,16 +6081,18 @@ class V8IntegrationTest {
                 paidAmount = 50L,
                 remainingBalance = 150L,
                 paymentMethod = PaymentMethod.CASH,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = sourcePurchaseId
             ),
             listOf(
                 InvoiceItem(
                     productId = productId,
-                    productName = "کالای برگشت خرید قابل ویرایش",
+                    productName = sourcePurchaseLine.productName,
                     quantity = 2.0,
-                    unitPrice = 100L,
+                    unitPrice = sourcePurchaseLine.unitPrice,
                     totalPrice = 200L,
-                    purchaseUnitCost = 100L
+                    purchaseUnitCost = 100L,
+                    sourceInvoiceItemId = sourcePurchaseLine.id
                 )
             ),
             listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 50L, bankAccountId = bankId))
@@ -6024,6 +6143,40 @@ class V8IntegrationTest {
         val pendingSupplierId = repository.saveCustomer(
             Customer(name = "تأمین‌کننده چک در انتظار برگشت خرید", type = "تأمین‌کننده")
         )
+        val clearedSupplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده چک وصول‌شده برگشت خرید", type = "تأمین‌کننده")
+        )
+        val purchaseFundingBankId = repository.saveAccount(
+            BankAccount(title = "حساب تأمین فاکتورهای آزمون چک", type = "بانک", currentBalance = 1_000L)
+        )
+        val purchaseProductId = repository.saveProduct(
+            Product(name = "کالای برگشت چک تأمین‌کننده", purchasePrice = 100L, currentStock = 0.0)
+        )
+        val pendingSourceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-SOURCE-PENDING-59",
+                type = "خرید",
+                customerId = pendingSupplierId,
+                customerName = "تأمین‌کننده چک در انتظار برگشت خرید",
+                dateShamsi = "1405/10/28",
+                subtotal = 200L,
+                finalTotal = 200L,
+                paidAmount = 200L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = "کالای برگشت چک تأمین‌کننده",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 200L, bankAccountId = purchaseFundingBankId))
+        )
+        val pendingSourceLine = repository.getInvoiceWithItemsDirect(pendingSourceId)!!.items.single()
         val pendingReturnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PURCHASE-RETURN-PENDING-CHEQUE-59",
@@ -6035,9 +6188,19 @@ class V8IntegrationTest {
                 paidAmount = 30L,
                 remainingBalance = 70L,
                 paymentMethod = PaymentMethod.CHEQUE,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = pendingSourceId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = pendingSourceLine.productName,
+                    quantity = 1.0,
+                    unitPrice = pendingSourceLine.unitPrice,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = pendingSourceLine.id
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
@@ -6086,9 +6249,31 @@ class V8IntegrationTest {
         assertEquals(55L, db.customerDao().getCustomerByIdDirect(pendingSupplierId)!!.currentBalance)
         assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
-        val clearedSupplierId = repository.saveCustomer(
-            Customer(name = "تأمین‌کننده چک وصول‌شده برگشت خرید", type = "تأمین‌کننده")
+        val clearedSourceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-SOURCE-CLEARED-59",
+                type = "خرید",
+                customerId = clearedSupplierId,
+                customerName = "تأمین‌کننده چک وصول‌شده برگشت خرید",
+                dateShamsi = "1405/10/28",
+                subtotal = 100L,
+                finalTotal = 100L,
+                paidAmount = 100L,
+                remainingBalance = 0L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = "کالای برگشت چک تأمین‌کننده",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                )
+            ),
+            listOf(InvoicePayment(method = PaymentMethod.CASH, amount = 100L, bankAccountId = purchaseFundingBankId))
         )
+        val clearedSourceLine = repository.getInvoiceWithItemsDirect(clearedSourceId)!!.items.single()
         val clearedReturnId = repository.saveInvoiceWithItems(
             Invoice(
                 invoiceNumber = "PURCHASE-RETURN-CLEARED-CHEQUE-59",
@@ -6100,9 +6285,19 @@ class V8IntegrationTest {
                 paidAmount = 20L,
                 remainingBalance = 30L,
                 paymentMethod = PaymentMethod.CHEQUE,
-                status = "قطعی"
+                status = "قطعی",
+                sourceInvoiceId = clearedSourceId
             ),
-            emptyList(),
+            listOf(
+                InvoiceItem(
+                    productId = purchaseProductId,
+                    productName = clearedSourceLine.productName,
+                    quantity = 0.5,
+                    unitPrice = clearedSourceLine.unitPrice,
+                    totalPrice = 50L,
+                    sourceInvoiceItemId = clearedSourceLine.id
+                )
+            ),
             listOf(
                 InvoicePayment(
                     method = PaymentMethod.CHEQUE,
