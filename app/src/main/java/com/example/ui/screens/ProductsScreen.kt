@@ -204,16 +204,6 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    // Add / Edit Product Dialog
-    if (editingProduct != null) {
-        ProductEditDialog(
-            initialProduct = editingProduct!!,
-            currency = currency,
-            onDismiss = { viewModel.closeProductDialog() },
-            onSave = { updated -> viewModel.saveProduct(updated) }
-        )
-    }
-
     // Confirm before deleting a product; invoice items keep their historical name and price snapshots.
     productPendingDelete?.let { product ->
         AlertDialog(
