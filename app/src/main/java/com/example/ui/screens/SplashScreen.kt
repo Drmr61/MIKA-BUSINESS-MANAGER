@@ -59,7 +59,7 @@ fun SplashScreen(
                 animationSpec = tween(durationMillis = 5000, easing = LinearEasing)
             )
         }
-        // Exactly 3 seconds display
+        // Exactly 5 seconds display
         delay(5000L)
         onTimeout()
     }
@@ -198,7 +198,7 @@ fun SplashScreen(
                                 fontSize = 13.sp
                             )
                             Text(
-                                text = "Mika AI Technology",
+                                text = "تکنولوژی هوش مصنوعی میکا",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF38BDF8),
