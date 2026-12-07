@@ -329,11 +329,12 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "ارزش موجودی انبار",
+                    title = "برآورد ارزش موجودی",
                     amount = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency),
                     icon = Icons.Default.Inventory2,
                     accentColor = CyanAccent,
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    subtitle = "بر اساس موجودی و قیمت خرید کارت کالا؛ نه میانگین موزون"
                 )
             }
 
@@ -556,7 +557,8 @@ fun MetricCard(
     amount: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitle: String? = null
 ) {
     Card(
         modifier = modifier,
@@ -588,6 +590,14 @@ fun MetricCard(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface
             )
+            if (subtitle != null) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
