@@ -121,6 +121,7 @@ internal fun calculateGrossProfit(
         .forEach { invoice ->
             val items = itemsByInvoice[invoice.id].orEmpty()
             var knownCost = 0L
+            var invoiceHasUnknownCost = false
             items.forEach { item ->
                 val unitCost = item.purchaseUnitCost
                 val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
@@ -133,15 +134,20 @@ internal fun calculateGrossProfit(
                     extendedCost > Long.MAX_VALUE.toDouble()
                 ) {
                     unknownCostLineCount++
+                    invoiceHasUnknownCost = true
                 } else {
                     knownCost = Math.addExact(knownCost, extendedCost.toLong())
                 }
             }
-            val partialGrossProfit = invoiceNetAmountBeforeTax(invoice) - knownCost
-            knownProfit = Math.addExact(
-                knownProfit,
-                if (invoice.type == "برگشت_فروش") -partialGrossProfit else partialGrossProfit
-            )
+            // Do not publish even a partial invoice margin: its revenue cannot be
+            // reliably allocated when one or more line costs are unknown.
+            if (!invoiceHasUnknownCost) {
+                val invoiceGrossProfit = invoiceNetAmountBeforeTax(invoice) - knownCost
+                knownProfit = Math.addExact(
+                    knownProfit,
+                    if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
+                )
+            }
         }
     return GrossProfitCalculation(
         knownAmount = knownProfit,
