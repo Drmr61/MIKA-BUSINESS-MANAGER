@@ -1,0 +1,109 @@
+package com.example
+
+import com.example.data.repository.MovingAverageCosting
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MovingAverageCostingTest {
+
+    @Test
+    fun weightedAverageReceiptAndIssuePreserveInventoryValue() {
+        val opening = MovingAverageCosting.opening(quantity = 10.0, unitCost = 100L)
+        val received = MovingAverageCosting.receive(opening, quantity = 10.0, unitCost = 200L)
+
+        assertEquals(20.0, received.state.quantity, 0.000001)
+        assertEquals(3_000L, received.state.inventoryValue)
+        assertEquals(150L, received.state.averageUnitCost)
+
+        val issued = MovingAverageCosting.issue(received.state, quantity = 4.0)
+        assertEquals(600L, issued.recognizedCost)
+        assertEquals(16.0, issued.state.quantity, 0.000001)
+        assertEquals(2_400L, issued.state.inventoryValue)
+        assertEquals(150L, issued.state.averageUnitCost)
+    }
+
+    @Test
+    fun issueBelowZeroUsesLastKnownCostAndKeepsShortageValued() {
+        val opening = MovingAverageCosting.opening(quantity = 2.0, unitCost = 100L)
+        val issued = MovingAverageCosting.issue(opening, quantity = 5.0)
+
+        assertEquals(500L, issued.recognizedCost)
+        assertEquals(-3.0, issued.state.quantity, 0.000001)
+        assertEquals(-300L, issued.state.inventoryValue)
+        assertEquals(100L, issued.state.lastKnownUnitCost)
+    }
+
+    @Test
+    fun partialReceiptAgainstNegativeStockKeepsRemainingDeficitAndReportsVariance() {
+        val negative = MovingAverageCosting.issue(
+            MovingAverageCosting.opening(quantity = 0.0, unitCost = 100L),
+            quantity = 5.0
+        ).state
+
+        val receipt = MovingAverageCosting.receive(negative, quantity = 3.0, unitCost = 120L)
+
+        assertEquals(-2.0, receipt.state.quantity, 0.000001)
+        assertEquals(-200L, receipt.state.inventoryValue)
+        assertEquals(100L, receipt.state.lastKnownUnitCost)
+        assertEquals(60L, receipt.costVariance)
+    }
+
+    @Test
+    fun exactReceiptAgainstNegativeStockClearsQuantityAndRecognizesVariance() {
+        val negative = MovingAverageCosting.issue(
+            MovingAverageCosting.opening(quantity = 0.0, unitCost = 100L),
+            quantity = 5.0
+        ).state
+
+        val receipt = MovingAverageCosting.receive(negative, quantity = 5.0, unitCost = 120L)
+
+        assertEquals(0.0, receipt.state.quantity, 0.000001)
+        assertEquals(0L, receipt.state.inventoryValue)
+        assertEquals(100L, receipt.costVariance)
+    }
+
+    @Test
+    fun receiptAboveNegativeStockStartsNewPositiveInventoryAtActualCost() {
+        val negative = MovingAverageCosting.issue(
+            MovingAverageCosting.opening(quantity = 0.0, unitCost = 100L),
+            quantity = 5.0
+        ).state
+
+        val receipt = MovingAverageCosting.receive(negative, quantity = 8.0, unitCost = 120L)
+
+        assertEquals(3.0, receipt.state.quantity, 0.000001)
+        assertEquals(360L, receipt.state.inventoryValue)
+        assertEquals(120L, receipt.state.averageUnitCost)
+        assertEquals(100L, receipt.costVariance)
+    }
+
+    @Test
+    fun salesReturnUsesOriginalSaleCostRatherThanCurrentPurchaseCost() {
+        val current = MovingAverageCosting.opening(quantity = 5.0, unitCost = 180L)
+        val returned = MovingAverageCosting.returnFromSale(current, quantity = 2.0, originalSaleUnitCost = 120L)
+
+        assertEquals(7.0, returned.state.quantity, 0.000001)
+        assertEquals(1_140L, returned.state.inventoryValue)
+        assertEquals(162L, returned.state.averageUnitCost)
+    }
+
+    @Test
+    fun purchaseReturnIssuesAtCurrentMovingAverage() {
+        val current = MovingAverageCosting.opening(quantity = 10.0, unitCost = 150L)
+        val returned = MovingAverageCosting.returnToSupplier(current, quantity = 2.0)
+
+        assertEquals(300L, returned.recognizedCost)
+        assertEquals(8.0, returned.state.quantity, 0.000001)
+        assertEquals(1_200L, returned.state.inventoryValue)
+        assertEquals(150L, returned.state.averageUnitCost)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun invalidNegativeReceiptQuantityIsRejected() {
+        MovingAverageCosting.receive(
+            MovingAverageCosting.opening(quantity = 2.0, unitCost = 100L),
+            quantity = -1.0,
+            unitCost = 100L
+        )
+    }
+}
