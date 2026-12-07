@@ -102,28 +102,52 @@ internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, e
     return date >= start && date <= end
 }
 
+internal data class GrossProfitCalculation(
+    /** Sum for lines with an explicitly recorded historical cost; not a final profit if incomplete. */
+    val knownAmount: Long,
+    val isComplete: Boolean,
+    val unknownCostLineCount: Int
+)
+
 internal fun calculateGrossProfit(
     invoices: List<Invoice>,
-    invoiceItems: List<InvoiceItem>,
-    products: List<Product>
-): Long {
+    invoiceItems: List<InvoiceItem>
+): GrossProfitCalculation {
     val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
-    val productsById = products.associateBy { it.id }
-    return invoices.asSequence()
+    var knownProfit = 0L
+    var unknownCostLineCount = 0
+    invoices.asSequence()
         .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
-        .sumOf { invoice ->
-            val costOfGoods = (itemsByInvoice[invoice.id] ?: emptyList()).sumOf { item ->
+        .forEach { invoice ->
+            val items = itemsByInvoice[invoice.id].orEmpty()
+            var knownCost = 0L
+            items.forEach { item ->
                 val unitCost = item.purchaseUnitCost
-                    ?: productsById[item.productId]?.purchasePrice
-                    ?: 0L
-                val extendedCost = item.quantity * unitCost.coerceAtLeast(0L).toDouble()
-                if (item.quantity.isFinite() && item.quantity > 0.0 && extendedCost.isFinite()) {
-                    extendedCost.toLong().coerceAtLeast(0L)
-                } else 0L
+                val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
+                if (
+                    unitCost == null ||
+                    unitCost < 0L ||
+                    !item.quantity.isFinite() ||
+                    item.quantity <= 0.0 ||
+                    !extendedCost.isFinite() ||
+                    extendedCost > Long.MAX_VALUE.toDouble()
+                ) {
+                    unknownCostLineCount++
+                } else {
+                    knownCost = Math.addExact(knownCost, extendedCost.toLong())
+                }
             }
-            val invoiceGrossProfit = invoiceNetAmountBeforeTax(invoice) - costOfGoods
-            if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
+            val partialGrossProfit = invoiceNetAmountBeforeTax(invoice) - knownCost
+            knownProfit = Math.addExact(
+                knownProfit,
+                if (invoice.type == "برگشت_فروش") -partialGrossProfit else partialGrossProfit
+            )
         }
+    return GrossProfitCalculation(
+        knownAmount = knownProfit,
+        isComplete = unknownCostLineCount == 0,
+        unknownCostLineCount = unknownCostLineCount
+    )
 }
 
 data class DashboardMetrics(
@@ -133,6 +157,8 @@ data class DashboardMetrics(
     val totalOtherIncome: Long = 0L,
     val grossProfit: Long = 0L,
     val netProfit: Long = 0L,
+    val profitIsComplete: Boolean = true,
+    val unknownCostLineCount: Int = 0,
     val totalCashAndBank: Long = 0L,
     val totalReceivables: Long = 0L, // مطالبات از مشتریان
     val totalPayables: Long = 0L,    // بدهی به تأمین‌کنندگان
@@ -479,7 +505,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
         val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
-        val totalGrossProfit = calculateGrossProfit(filteredInvoices, filteredItems, prodList)
+        val grossProfitCalculation = calculateGrossProfit(filteredInvoices, filteredItems)
+        val totalGrossProfit = grossProfitCalculation.knownAmount
 
         var totalExpenses = 0L
         var totalOtherIncome = 0L
@@ -517,6 +544,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             totalOtherIncome = totalOtherIncome,
             grossProfit = totalGrossProfit,
             netProfit = netProfit,
+            profitIsComplete = grossProfitCalculation.isComplete,
+            unknownCostLineCount = grossProfitCalculation.unknownCostLineCount,
             totalCashAndBank = totalCashAndBank,
             totalReceivables = totalReceivables,
             totalPayables = totalPayables,
