@@ -1,0 +1,96 @@
+package com.example
+
+import android.content.Context
+import androidx.sqlite.db.SupportSQLiteDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppDatabase
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class InventoryCostMigrationTest {
+
+    private var helper: SupportSQLiteOpenHelper? = null
+
+    @After
+    fun tearDown() {
+        helper?.close()
+    }
+
+    @Test
+    fun migration13To15PreservesLegacyRowsAndMarksTheirCostStatusUnknown() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(
+                    db: SupportSQLiteDatabase,
+                    oldVersion: Int,
+                    newVersion: Int
+                ) = Unit
+            })
+            .build()
+        helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        val db = helper!!.writableDatabase
+
+        // Reproduce the costing tables as they existed at schema version 14.
+        AppDatabase.MIGRATION_13_14.migrate(db)
+        db.execSQL(
+            """
+            INSERT INTO inventory_cost_balances
+                (productId, quantity, inventoryValue, averageUnitCost, lastKnownUnitCost, updatedAt)
+            VALUES (41, 7.5, 900, 120, 125, 123456)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO inventory_cost_movements
+                (id, productId, sourceKey, sourceType, sourceId, sourceLineId,
+                 occurredAt, sequence, quantityDelta, unitCost, recognizedCost,
+                 costVariance, resultingQuantity, resultingInventoryValue,
+                 averageUnitCost, lastKnownUnitCost)
+            VALUES (9, 41, 'legacy-source', 'legacy', 8, 3,
+                    123400, 2, 7.5, 120, 0, 0, 7.5, 900, 120, 125)
+            """.trimIndent()
+        )
+
+        AppDatabase.MIGRATION_14_15.migrate(db)
+
+        db.query(
+            """
+            SELECT quantity, inventoryValue, averageUnitCost, lastKnownUnitCost,
+                   hasKnownUnitCost
+            FROM inventory_cost_balances WHERE productId = 41
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(7.5, cursor.getDouble(0), 0.000001)
+            assertEquals(900L, cursor.getLong(1))
+            assertEquals(120L, cursor.getLong(2))
+            assertEquals(125L, cursor.getLong(3))
+            // Legacy numeric values are retained, but are not promoted to verified costs.
+            assertEquals(0, cursor.getInt(4))
+        }
+
+        db.query(
+            """
+            SELECT unitCostKnown, recognizedCostKnown, costVarianceKnown
+            FROM inventory_cost_movements WHERE id = 9
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(0, cursor.getInt(0))
+            assertEquals(0, cursor.getInt(1))
+            assertEquals(0, cursor.getInt(2))
+        }
+    }
+}
