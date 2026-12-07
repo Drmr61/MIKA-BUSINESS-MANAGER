@@ -17,21 +17,25 @@ internal object MovingAverageCosting {
         val quantity: Double,
         val inventoryValue: Long,
         val averageUnitCost: Long,
-        val lastKnownUnitCost: Long = averageUnitCost
+        val lastKnownUnitCost: Long = averageUnitCost,
+        /** False means the cost is unknown, not that the goods are free. */
+        val hasKnownUnitCost: Boolean = true
     )
 
     data class Result(
         val state: State,
         val recognizedCost: Long = 0L,
-        val costVariance: Long = 0L
+        val costVariance: Long = 0L,
+        val recognizedCostKnown: Boolean = true,
+        val costVarianceKnown: Boolean = true
     )
 
-    fun opening(quantity: Double, unitCost: Long): State {
+    fun opening(quantity: Double, unitCost: Long, costIsKnown: Boolean = true): State {
         require(quantity.isFinite()) { "مقدار موجودی افتتاحیه معتبر نیست." }
         require(unitCost >= 0L) { "بهای واحد نمی‌تواند منفی باشد." }
         val value = safeMoney(quantity * unitCost.toDouble())
         val average = if (quantity > 0.0) safeMoney(value.toDouble() / quantity) else unitCost
-        return State(quantity, value, average, unitCost)
+        return State(quantity, value, average, unitCost, costIsKnown)
     }
 
     /** Receive goods at their net landed unit cost. */
@@ -43,9 +47,11 @@ internal object MovingAverageCosting {
         val receiptValue = safeMoney(quantity * unitCost.toDouble())
         if (state.quantity < 0.0) {
             val deficitCovered = minOf(quantity, -state.quantity)
-            val provisionalCost = safeMoney(deficitCovered * state.lastKnownUnitCost.toDouble())
+            val provisionalCost = if (state.hasKnownUnitCost) {
+                safeMoney(deficitCovered * state.lastKnownUnitCost.toDouble())
+            } else 0L
             val actualCoveredCost = safeMoney(deficitCovered * unitCost.toDouble())
-            val variance = actualCoveredCost - provisionalCost
+            val variance = if (state.hasKnownUnitCost) actualCoveredCost - provisionalCost else 0L
             val remainingReceipt = quantity - deficitCovered
             val newQuantity = state.quantity + quantity
 
@@ -54,16 +60,18 @@ internal object MovingAverageCosting {
                 // negative quantity valued provisionally at the last known cost.
                 val remainingDeficitValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
                 return Result(
-                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, state.lastKnownUnitCost),
-                    costVariance = variance
+                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
+                    costVariance = variance,
+                    costVarianceKnown = state.hasKnownUnitCost
                 )
             }
             if (newQuantity <= 1e-9) {
                 // At zero stock, no inventory value may remain; the difference is
                 // a separately recognized cost variance.
                 return Result(
-                    State(0.0, 0L, state.lastKnownUnitCost, unitCost),
-                    costVariance = variance
+                    State(0.0, 0L, state.lastKnownUnitCost, unitCost, true),
+                    costVariance = variance,
+                    costVarianceKnown = state.hasKnownUnitCost
                 )
             }
 
@@ -71,7 +79,8 @@ internal object MovingAverageCosting {
             val average = safeMoney(remainingValue.toDouble() / newQuantity)
             return Result(
                 State(newQuantity, remainingValue, average, unitCost),
-                costVariance = variance
+                costVariance = variance,
+                costVarianceKnown = state.hasKnownUnitCost
             )
         }
 
@@ -93,26 +102,31 @@ internal object MovingAverageCosting {
             issuedFromAvailable >= availableQuantity - 1e-9 -> state.inventoryValue
             else -> safeMoney(issuedFromAvailable * state.averageUnitCost.toDouble())
         }
-        val costFromShortage = safeMoney(shortageIssued * state.lastKnownUnitCost.toDouble())
+        val costFromShortage = if (state.hasKnownUnitCost) {
+            safeMoney(shortageIssued * state.lastKnownUnitCost.toDouble())
+        } else 0L
         val cost = safeAdd(costFromAvailable, costFromShortage)
+        val recognizedCostKnown = shortageIssued <= 0.0 || state.hasKnownUnitCost
         val newQuantity = state.quantity - quantity
 
         return when {
             newQuantity < -1e-9 -> {
                 val remainingNegativeValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
                 Result(
-                    State(newQuantity, remainingNegativeValue, state.lastKnownUnitCost, state.lastKnownUnitCost),
-                    recognizedCost = cost
+                    State(newQuantity, remainingNegativeValue, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
+                    recognizedCost = cost,
+                    recognizedCostKnown = recognizedCostKnown
                 )
             }
             newQuantity <= 1e-9 -> Result(
-                State(0.0, 0L, state.lastKnownUnitCost, state.lastKnownUnitCost),
-                recognizedCost = cost
+                State(0.0, 0L, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
+                recognizedCost = cost,
+                recognizedCostKnown = recognizedCostKnown
             )
             else -> {
                 val newValue = safeMoney(state.inventoryValue.toDouble() - costFromAvailable.toDouble())
                 val average = safeMoney(newValue.toDouble() / newQuantity)
-                Result(State(newQuantity, newValue, average, average), recognizedCost = cost)
+                Result(State(newQuantity, newValue, average, average, true), recognizedCost = cost, recognizedCostKnown = recognizedCostKnown)
             }
         }
     }
@@ -145,14 +159,17 @@ internal object MovingAverageCosting {
         val sequence: Long,
         val kind: EventKind,
         val quantity: Double,
-        val unitCost: Long = 0L
+        val unitCost: Long = 0L,
+        val unitCostKnown: Boolean = true
     )
 
     data class AppliedEvent(
         val event: Event,
         val state: State,
         val recognizedCost: Long,
-        val costVariance: Long
+        val costVariance: Long,
+        val recognizedCostKnown: Boolean,
+        val costVarianceKnown: Boolean
     )
 
     /**
@@ -187,7 +204,7 @@ internal object MovingAverageCosting {
                         "موجودی افتتاحیه باید اولین رویداد دفتر بهای کالا باشد."
                     }
                     openingSeen = true
-                    Result(opening(event.quantity, event.unitCost))
+                    Result(opening(event.quantity, event.unitCost, event.unitCostKnown))
                 }
                 EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost)
                 EventKind.ISSUE -> issue(state, event.quantity)
@@ -195,7 +212,7 @@ internal object MovingAverageCosting {
                 EventKind.PURCHASE_RETURN -> returnToSupplier(state, event.quantity)
             }
             state = result.state
-            applied += AppliedEvent(event, state, result.recognizedCost, result.costVariance)
+            applied += AppliedEvent(event, state, result.recognizedCost, result.costVariance, result.recognizedCostKnown, result.costVarianceKnown)
         }
         return applied
     }
