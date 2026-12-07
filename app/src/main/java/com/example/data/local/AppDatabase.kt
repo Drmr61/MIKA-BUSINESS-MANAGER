@@ -26,9 +26,11 @@ import kotlinx.coroutines.launch
         Note::class,
         Loan::class,
         LoanInstallment::class,
-        AuditLog::class
+        AuditLog::class,
+        InventoryCostBalance::class,
+        InventoryCostMovement::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +45,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun loanDao(): LoanDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun inventoryCostDao(): InventoryCostDao
 
     companion object {
         @Volatile
@@ -527,6 +530,51 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Costing schema only. Existing balances are intentionally not guessed from
+         * Product.purchasePrice: legacy products may have mixed purchase prices and
+         * historical sales. A controlled ledger rebuild must establish opening state
+         * before this costing ledger is used by live invoice posting.
+         */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `inventory_cost_balances` (
+                        `productId` INTEGER NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `inventoryValue` INTEGER NOT NULL,
+                        `averageUnitCost` INTEGER NOT NULL,
+                        `lastKnownUnitCost` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`productId`)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `inventory_cost_movements` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceKey` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `sourceId` INTEGER NOT NULL,
+                        `sourceLineId` INTEGER NOT NULL,
+                        `occurredAt` INTEGER NOT NULL,
+                        `sequence` INTEGER NOT NULL,
+                        `quantityDelta` REAL NOT NULL,
+                        `unitCost` INTEGER NOT NULL,
+                        `recognizedCost` INTEGER NOT NULL,
+                        `costVariance` INTEGER NOT NULL,
+                        `resultingQuantity` REAL NOT NULL,
+                        `resultingInventoryValue` INTEGER NOT NULL,
+                        `averageUnitCost` INTEGER NOT NULL,
+                        `lastKnownUnitCost` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_inventory_cost_movements_productId_occurredAt_sequence` ON `inventory_cost_movements` (`productId`, `occurredAt`, `sequence`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_inventory_cost_movements_productId_sourceKey` ON `inventory_cost_movements` (`productId`, `sourceKey`)")
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -605,7 +653,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_9_10,
                         MIGRATION_10_11,
                         MIGRATION_11_12,
-                        MIGRATION_12_13
+                        MIGRATION_12_13,
+                        MIGRATION_13_14
                     )
                     .addCallback(DatabaseCallback())
                     .build()
