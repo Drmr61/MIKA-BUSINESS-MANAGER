@@ -196,7 +196,7 @@ internal object MovingAverageCosting {
                 .thenBy { it.sequence }
                 .thenBy { it.sourceKey }
         )
-        var state = State(0.0, 0L, 0L, 0L)
+        var state = State(0.0, 0L, 0L, 0L, hasKnownUnitCost = false)
         var openingSeen = false
         val applied = ArrayList<AppliedEvent>(ordered.size)
 

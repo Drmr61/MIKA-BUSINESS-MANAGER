@@ -175,6 +175,37 @@ class MovingAverageCostingTest {
         assertEquals(false, receipt.costVarianceKnown)
     }
 
+
+    @Test
+    fun replayWithoutOpeningCostMarksEarlyNegativeIssueAsUnknown() {
+        val replayed = MovingAverageCosting.replay(
+            listOf(
+                MovingAverageCosting.Event(
+                    "sale-before-opening",
+                    10L,
+                    0L,
+                    MovingAverageCosting.EventKind.ISSUE,
+                    2.0
+                ),
+                MovingAverageCosting.Event(
+                    "later-receipt",
+                    20L,
+                    0L,
+                    MovingAverageCosting.EventKind.RECEIPT,
+                    1.0,
+                    150L
+                )
+            )
+        )
+
+        assertEquals(-2.0, replayed[0].state.quantity, 0.000001)
+        assertEquals(false, replayed[0].recognizedCostKnown)
+        assertEquals(false, replayed[0].state.hasKnownUnitCost)
+        assertEquals(-1.0, replayed[1].state.quantity, 0.000001)
+        assertEquals(false, replayed[1].costVarianceKnown)
+        assertEquals(false, replayed[1].state.hasKnownUnitCost)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun replayRejectsDuplicateSourceKeys() {
         val event = MovingAverageCosting.Event(
