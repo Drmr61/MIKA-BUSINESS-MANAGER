@@ -139,18 +139,34 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     Spacer(modifier = Modifier.height(14.dp))
 
                     ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
-                    ReportLine(label = "۲. بهای تمام‌شده کالای فروش‌رفته", value = CurrencyFormatter.formatAmount(metrics.totalSales - metrics.grossProfit, currency))
+                    ReportLine(
+                        label = "۲. بهای تمام‌شده کالای فروش‌رفته",
+                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.totalSales - metrics.grossProfit, currency) else "نامشخص"
+                    )
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    ReportLine(label = "سود ناخالص بر اساس بهای خرید اقلام", value = CurrencyFormatter.formatAmount(metrics.grossProfit, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
-                    Text("برای فاکتورهای جدید، بهای خرید هر کالا در زمان ثبت فاکتور نگهداری می‌شود؛ برای فاکتورهای قدیمی فاقد این سابقه، قیمت خرید فعلی کالا مبنای برآورد است.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ReportLine(
+                        label = "سود ناخالص بر اساس بهای تاریخی ثبت‌شده",
+                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.grossProfit, currency) else "ناقص؛ قابل اتکا نیست",
+                        isBold = true,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (metrics.profitIsComplete) {
+                            "بهای تمام‌شده بر اساس بهای ثبت‌شده در زمان هر فاکتور محاسبه شده است."
+                        } else {
+                            "برای ${metrics.unknownCostLineCount} ردیف فاکتور، بهای تاریخی ثبت نشده است؛ قیمت خرید فعلی جایگزین نشده و سود نهایی این بازه قابل تعیین دقیق نیست."
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     ReportLine(label = "درآمدهای متفرقه", value = "+ " + CurrencyFormatter.formatAmount(metrics.totalOtherIncome, currency), color = EmeraldSuccess)
                     ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
                     ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                     ReportLine(
-                        label = "سود خالص تخمینی",
-                        value = CurrencyFormatter.formatAmount(metrics.netProfit, currency),
+                        label = if (metrics.profitIsComplete) "سود خالص تخمینی" else "سود خالص؛ اطلاعات بهای تمام‌شده ناقص است",
+                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.netProfit, currency) else "نامشخص",
                         isBold = true,
                         color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
                     )
