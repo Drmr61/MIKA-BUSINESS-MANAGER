@@ -15,8 +15,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 3)
-        root.put("schemaVersion", 3)
+        root.put("version", 4)
+        root.put("schemaVersion", 4)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
@@ -117,6 +117,7 @@ object BackupHelper {
             obj.put("subtotal", inv.subtotal)
             obj.put("discountAmount", inv.discountAmount)
             obj.put("taxAmount", inv.taxAmount)
+            obj.put("taxPercent", inv.taxPercent)
             obj.put("finalTotal", inv.finalTotal)
             obj.put("paidAmount", inv.paidAmount)
             obj.put("remainingBalance", inv.remainingBalance)
@@ -834,6 +835,7 @@ object BackupHelper {
                                 subtotal = obj.optLong("subtotal", 0L),
                                 discountAmount = obj.optLong("discountAmount", 0L),
                                 taxAmount = obj.optLong("taxAmount", 0L),
+                                taxPercent = obj.optDouble("taxPercent", 0.0),
                                 finalTotal = obj.optLong("finalTotal", 0L),
                                 paidAmount = obj.optLong("paidAmount", 0L),
                                 remainingBalance = obj.optLong("remainingBalance", 0L),

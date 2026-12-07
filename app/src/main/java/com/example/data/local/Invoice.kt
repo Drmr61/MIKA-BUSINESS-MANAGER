@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -25,7 +26,9 @@ data class Invoice(
     val dueDateShamsi: String = "", // تاریخ سررسید تسویه
     val subtotal: Long = 0L, // جمع اقلام
     val discountAmount: Long = 0L, // مبلغ تخفیف کل
-    val taxAmount: Long = 0L, // مالیات بر ارزش افزوده
+    val taxAmount: Long = 0L, // مبلغ مالیات همین فاکتور
+    @ColumnInfo(defaultValue = "0.0")
+    val taxPercent: Double = 0.0, // نرخ مالیات ثبت‌شده برای همین فاکتور؛ مستقل از تنظیمات پیش‌فرض
     val finalTotal: Long = 0L, // مبلغ نهایی قابل پرداخت
     val paidAmount: Long = 0L, // مبلغ پرداخت شده
     val remainingBalance: Long = 0L, // مانده بدهی / بستانکاری فاکتور

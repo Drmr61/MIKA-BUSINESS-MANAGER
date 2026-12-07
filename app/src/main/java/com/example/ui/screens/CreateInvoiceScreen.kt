@@ -29,6 +29,8 @@ import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.data.repository.calculateInvoiceTaxAmount
+import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -70,7 +72,14 @@ fun CreateInvoiceScreen(
     }
     val initialTaxPct = remember(editKey, settings) {
         val inv = editingInvoice?.invoice
-        if (inv != null && inv.taxAmount > 0L) {
+        if (inv != null && inv.taxPercent > 0.0) {
+            if (inv.taxPercent == inv.taxPercent.toLong().toDouble()) {
+                inv.taxPercent.toLong().toString()
+            } else {
+                java.math.BigDecimal.valueOf(inv.taxPercent).stripTrailingZeros().toPlainString()
+            }
+        } else if (inv != null && inv.taxAmount > 0L) {
+            // Legacy invoices did not persist their exact percentage.
             val base = (inv.subtotal - inv.discountAmount).coerceAtLeast(1L)
             val pct = (inv.taxAmount * 100.0) / base
             String.format(java.util.Locale.US, "%.1f", pct).removeSuffix(".0")
@@ -142,7 +151,7 @@ fun CreateInvoiceScreen(
 
     // Overall discount and tax
     var discountInput by remember(editKey) { mutableStateOf(CurrencyFormatter.formatInput((editingInvoice?.invoice?.discountAmount ?: 0L).toString())) }
-    var isTaxEnabled by remember(editKey) { mutableStateOf((editingInvoice?.invoice?.taxAmount ?: 0L) > 0L) }
+    var isTaxEnabled by remember(editKey) { mutableStateOf((editingInvoice?.invoice?.taxAmount ?: 0L) > 0L || (editingInvoice?.invoice?.taxPercent ?: 0.0) > 0.0) }
     var taxPercentInput by remember(editKey) { mutableStateOf(initialTaxPct) }
 
     // Multi-Payment List (Simultaneous Payments: Cash, POS, Transfer, Cheque)
@@ -220,7 +229,7 @@ fun CreateInvoiceScreen(
         CurrencyFormatter.parseLongInput(discountInput) ?: 0L
     }
     val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
-    val taxRate = (CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0) / 100.0
+    val parsedTaxPercent = CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0
     val sourceNetBeforeTax = selectedSourceInvoice?.let {
         (it.subtotal - it.discountAmount).coerceAtLeast(0L)
     } ?: 0L
@@ -229,9 +238,9 @@ fun CreateInvoiceScreen(
         selectedSourceInvoice != null &&
         sourceNetBeforeTax > 0L
     ) {
-        (afterDiscount.toDouble() * selectedSourceInvoice!!.taxAmount / sourceNetBeforeTax).toLong()
+        prorateInvoiceTaxAmount(selectedSourceInvoice!!.taxAmount, afterDiscount, sourceNetBeforeTax)
     } else if (isTaxEnabled) {
-        (afterDiscount * taxRate).toLong()
+        calculateInvoiceTaxAmount(afterDiscount, parsedTaxPercent)
     } else 0L
     val finalTotal = afterDiscount + taxAmount
 
@@ -288,6 +297,16 @@ fun CreateInvoiceScreen(
                     subtotal = subtotal,
                     discountAmount = discount,
                     taxAmount = taxAmount,
+                    taxPercent = when {
+                        isReturnInvoice -> selectedSourceInvoice?.let { source ->
+                            if (source.taxPercent > 0.0) source.taxPercent
+                            else if (source.subtotal > source.discountAmount) {
+                                source.taxAmount * 100.0 / (source.subtotal - source.discountAmount)
+                            } else 0.0
+                        } ?: 0.0
+                        isTaxEnabled -> parsedTaxPercent
+                        else -> 0.0
+                    },
                     finalTotal = finalTotal,
                     paidAmount = effectiveTotalPaid,
                     remainingBalance = (finalTotal - effectiveTotalPaid).coerceAtLeast(0L),
@@ -398,6 +417,16 @@ fun CreateInvoiceScreen(
                             if (isReturnInvoice && selectedSourceInvoice == null) {
                                 errorMessage = if (isSalesReturn) "ابتدا فاکتور فروش اصلی را انتخاب کنید." else "ابتدا فاکتور خرید اصلی را انتخاب کنید."
                                 return@TextButton
+                            }
+
+                            if (isTaxEnabled && !isReturnInvoice) {
+                                val enteredTaxPercent = CurrencyFormatter.parseDoubleInput(taxPercentInput)
+                                if (enteredTaxPercent == null || !enteredTaxPercent.isFinite() ||
+                                    enteredTaxPercent < 0.0 || enteredTaxPercent > 100.0
+                                ) {
+                                    errorMessage = "درصد مالیات باید عددی معتبر بین ۰ تا ۱۰۰ باشد."
+                                    return@TextButton
+                                }
                             }
 
                             // Recorded payments cannot be converted into customer credit by deleting all sale lines.
@@ -771,7 +800,7 @@ fun CreateInvoiceScreen(
                                     OutlinedTextField(
                                         value = taxPercentInput,
                                         onValueChange = { taxPercentInput = it },
-                                        label = { Text("درصد مالیات %") },
+                                        label = { Text("درصد مالیات همین فاکتور (%)") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true
                                     )
