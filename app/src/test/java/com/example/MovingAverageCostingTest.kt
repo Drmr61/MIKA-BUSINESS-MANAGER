@@ -120,4 +120,34 @@ class MovingAverageCostingTest {
             unitCost = 100L
         )
     }
+
+    @Test
+    fun replaySortsEventsAndPreservesOriginalSaleCostForReturns() {
+        val replayed = MovingAverageCosting.replay(
+            listOf(
+                MovingAverageCosting.Event("sale", 30L, 0L, MovingAverageCosting.EventKind.ISSUE, 2.0),
+                MovingAverageCosting.Event("purchase", 20L, 0L, MovingAverageCosting.EventKind.RECEIPT, 4.0, 200L),
+                MovingAverageCosting.Event("opening", 10L, 0L, MovingAverageCosting.EventKind.OPENING, 4.0, 100L),
+                MovingAverageCosting.Event("sale-return", 40L, 0L, MovingAverageCosting.EventKind.SALES_RETURN, 1.0, 100L)
+            )
+        )
+
+        assertEquals(4, replayed.size)
+        assertEquals("opening", replayed[0].event.sourceKey)
+        assertEquals("purchase", replayed[1].event.sourceKey)
+        assertEquals("sale", replayed[2].event.sourceKey)
+        assertEquals(600L, replayed[2].recognizedCost)
+        assertEquals("sale-return", replayed[3].event.sourceKey)
+        assertEquals(700L, replayed[3].state.inventoryValue)
+        assertEquals(7.0, replayed[3].state.quantity, 0.000001)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun replayRejectsDuplicateSourceKeys() {
+        val event = MovingAverageCosting.Event(
+            "duplicate", 1L, 0L, MovingAverageCosting.EventKind.OPENING, 1.0, 100L
+        )
+        MovingAverageCosting.replay(listOf(event, event.copy(occurredAt = 2L)))
+    }
+
 }

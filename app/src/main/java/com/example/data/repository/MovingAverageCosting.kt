@@ -126,6 +126,80 @@ internal object MovingAverageCosting {
     /** Return purchased goods to a supplier at the current moving-average cost. */
     fun returnToSupplier(state: State, quantity: Double): Result = issue(state, quantity)
 
+
+    enum class EventKind {
+        OPENING,
+        RECEIPT,
+        ISSUE,
+        SALES_RETURN,
+        PURCHASE_RETURN
+    }
+
+    /**
+     * Immutable source event used when rebuilding one product's cost history.
+     * Quantity is always positive; the event kind determines inventory direction.
+     */
+    data class Event(
+        val sourceKey: String,
+        val occurredAt: Long,
+        val sequence: Long,
+        val kind: EventKind,
+        val quantity: Double,
+        val unitCost: Long = 0L
+    )
+
+    data class AppliedEvent(
+        val event: Event,
+        val state: State,
+        val recognizedCost: Long,
+        val costVariance: Long
+    )
+
+    /**
+     * Replays a product's immutable cost events in deterministic chronological order.
+     * Duplicate/blank source keys and misplaced opening events are rejected so a
+     * malformed history cannot silently produce a plausible but incorrect balance.
+     */
+    fun replay(events: List<Event>): List<AppliedEvent> {
+        require(events.all { it.sourceKey.isNotBlank() }) {
+            "شناسه منبع رویداد بهای موجودی الزامی است."
+        }
+        require(events.map { it.sourceKey }.distinct().size == events.size) {
+            "رویداد تکراری در دفتر بهای موجودی وجود دارد."
+        }
+        require(events.all { it.quantity.isFinite() && it.quantity > 0.0 }) {
+            "مقدار رویداد بهای موجودی باید مثبت و معتبر باشد."
+        }
+
+        val ordered = events.sortedWith(
+            compareBy<Event> { it.occurredAt }
+                .thenBy { it.sequence }
+                .thenBy { it.sourceKey }
+        )
+        var state = State(0.0, 0L, 0L, 0L)
+        var openingSeen = false
+        val applied = ArrayList<AppliedEvent>(ordered.size)
+
+        ordered.forEachIndexed { index, event ->
+            val result = when (event.kind) {
+                EventKind.OPENING -> {
+                    require(index == 0 && !openingSeen) {
+                        "موجودی افتتاحیه باید اولین رویداد دفتر بهای کالا باشد."
+                    }
+                    openingSeen = true
+                    Result(opening(event.quantity, event.unitCost))
+                }
+                EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost)
+                EventKind.ISSUE -> issue(state, event.quantity)
+                EventKind.SALES_RETURN -> returnFromSale(state, event.quantity, event.unitCost)
+                EventKind.PURCHASE_RETURN -> returnToSupplier(state, event.quantity)
+            }
+            state = result.state
+            applied += AppliedEvent(event, state, result.recognizedCost, result.costVariance)
+        }
+        return applied
+    }
+
     private fun requireValid(state: State) {
         require(state.quantity.isFinite()) { "موجودی کالا معتبر نیست." }
         require(state.averageUnitCost >= 0L && state.lastKnownUnitCost >= 0L) {
