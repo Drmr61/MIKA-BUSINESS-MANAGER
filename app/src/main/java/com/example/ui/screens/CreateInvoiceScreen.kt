@@ -1529,9 +1529,12 @@ fun CreateInvoiceScreen(
                                     unit = prod.unit,
                                     quantity = qty,
                                     unitPrice = prc,
+                                    // Do not substitute the product card's current price for
+                                    // an unknown historical cost. New sale costs will be supplied
+                                    // by the weighted-average ledger once invoice integration is enabled.
                                     purchaseUnitCost = if (isReturnInvoice) {
-                                        selectedSourceLine?.purchaseUnitCost ?: prod.purchasePrice
-                                    } else prod.purchasePrice,
+                                        selectedSourceLine?.purchaseUnitCost
+                                    } else null,
                                     sourceInvoiceItemId = selectedSourceLine?.id,
                                     discount = disc,
                                     totalPrice = rowTotal
