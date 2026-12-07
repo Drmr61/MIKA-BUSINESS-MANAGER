@@ -1,5 +1,6 @@
 package com.example.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -16,6 +17,8 @@ data class InventoryCostBalance(
     val inventoryValue: Long,
     val averageUnitCost: Long,
     val lastKnownUnitCost: Long,
+    @ColumnInfo(defaultValue = "0")
+    val hasKnownUnitCost: Boolean = false,
     val updatedAt: Long = System.currentTimeMillis()
 )
 
@@ -44,6 +47,12 @@ data class InventoryCostMovement(
     val unitCost: Long,
     val recognizedCost: Long,
     val costVariance: Long,
+    @ColumnInfo(defaultValue = "0")
+    val unitCostKnown: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val recognizedCostKnown: Boolean = false,
+    @ColumnInfo(defaultValue = "0")
+    val costVarianceKnown: Boolean = false,
     val resultingQuantity: Double,
     val resultingInventoryValue: Long,
     val averageUnitCost: Long,
