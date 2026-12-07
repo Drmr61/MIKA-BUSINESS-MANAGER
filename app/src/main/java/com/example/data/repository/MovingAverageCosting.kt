@@ -81,8 +81,14 @@ internal object MovingAverageCosting {
             safeAdd(knownValue, safeMoney(remainingReceipt * unitCost.toDouble()))
         } else knownValue
         val nextUnknownQty = if (unitCostKnown) unknownQty else unknownQty + remainingReceipt
-        val hasLast = state.hasKnownUnitCost || unitCostKnown
-        val lastCost = if (unitCostKnown) unitCost else state.lastKnownUnitCost
+        // Do not let a partial receipt assign its cost to the still-unresolved
+        // historical shortage. A new last-known cost becomes eligible only after
+        // the previous deficit has been fully cleared.
+        val shortageRemains = remainingShortage > EPS
+        val hasLast = if (shortageRemains) state.hasKnownUnitCost
+            else state.hasKnownUnitCost || unitCostKnown
+        val lastCost = if (!shortageRemains && unitCostKnown) unitCost
+            else state.lastKnownUnitCost
 
         val next = build(nextKnownQty, nextKnownValue, nextUnknownQty,
             remainingShortage, shortageValue, lastCost, hasLast)
