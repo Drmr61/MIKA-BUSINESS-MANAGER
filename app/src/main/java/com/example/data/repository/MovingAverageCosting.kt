@@ -110,7 +110,16 @@ internal object MovingAverageCosting {
         originalSaleCostKnown: Boolean = true
     ): Result {
         require(originalSaleUnitCost >= 0L) { "بهای تاریخی فروش معتبر نیست." }
-        return receive(state, quantity, originalSaleUnitCost, originalSaleCostKnown)
+        val received = receive(state, quantity, originalSaleUnitCost, originalSaleCostKnown)
+        // A sales return reverses the original sale's cost. Keep this amount separate
+        // from shortage variance, and never mark an unknown historical cost as known.
+        val returnedCost = if (originalSaleCostKnown) {
+            safeMoney(quantity * originalSaleUnitCost.toDouble())
+        } else 0L
+        return received.copy(
+            recognizedCost = returnedCost,
+            recognizedCostKnown = originalSaleCostKnown
+        )
     }
 
     /** Supplier returns consume known-cost stock at its current weighted average first. */

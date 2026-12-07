@@ -328,4 +328,29 @@ class MovingAverageCostingTest {
         assertEquals(true, returned.recognizedCostKnown)
     }
 
+
+    @Test
+    fun salesReturnReportsReversedHistoricalCost() {
+        val stock = MovingAverageCosting.opening(5.0, 180L)
+        val returned = MovingAverageCosting.returnFromSale(
+            stock, quantity = 2.0, originalSaleUnitCost = 120L
+        )
+        assertEquals(240L, returned.recognizedCost)
+        assertEquals(true, returned.recognizedCostKnown)
+        assertEquals(1_140L, returned.state.inventoryValue)
+    }
+
+    @Test
+    fun unknownHistoricalSalesReturnMarksReversedCostUnknown() {
+        val stock = MovingAverageCosting.opening(5.0, 180L)
+        val returned = MovingAverageCosting.returnFromSale(
+            stock, quantity = 2.0, originalSaleUnitCost = 0L,
+            originalSaleCostKnown = false
+        )
+        assertEquals(0L, returned.recognizedCost)
+        assertEquals(false, returned.recognizedCostKnown)
+        assertEquals(5.0, returned.state.knownQuantity, 0.000001)
+        assertEquals(2.0, returned.state.unknownQuantity, 0.000001)
+    }
+
 }
