@@ -300,8 +300,12 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
-                    title = "سود خالص",
-                    amount = CurrencyFormatter.formatAmount(metrics.netProfit, currency),
+                    title = if (metrics.profitIsComplete) "سود خالص" else "سود خالص (ناقص)",
+                    amount = if (metrics.profitIsComplete) {
+                        CurrencyFormatter.formatAmount(metrics.netProfit, currency)
+                    } else {
+                        "نامشخص"
+                    },
                     icon = Icons.Default.MonetizationOn,
                     accentColor = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense,
                     modifier = Modifier.weight(1f)
