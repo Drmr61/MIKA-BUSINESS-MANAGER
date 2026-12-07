@@ -154,7 +154,8 @@ internal object MovingAverageCosting {
 
     /**
      * Immutable source event used when rebuilding one product's cost history.
-     * Quantity is always positive; the event kind determines inventory direction.
+     * Non-opening event quantities are positive; OPENING may be negative to
+     * represent a verified negative starting stock balance.
      */
     data class Event(
         val sourceKey: String,
@@ -187,8 +188,11 @@ internal object MovingAverageCosting {
         require(events.map { it.sourceKey }.distinct().size == events.size) {
             "رویداد تکراری در دفتر بهای موجودی وجود دارد."
         }
-        require(events.all { it.quantity.isFinite() && it.quantity > 0.0 }) {
-            "مقدار رویداد بهای موجودی باید مثبت و معتبر باشد."
+        require(events.all {
+            it.quantity.isFinite() &&
+                (it.kind == EventKind.OPENING || it.quantity > 0.0)
+        }) {
+            "مقدار رویداد بهای موجودی معتبر نیست؛ فقط موجودی افتتاحیه می‌تواند منفی باشد."
         }
 
         val ordered = events.sortedWith(

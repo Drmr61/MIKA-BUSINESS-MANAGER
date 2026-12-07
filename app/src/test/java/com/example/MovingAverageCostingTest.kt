@@ -206,6 +206,55 @@ class MovingAverageCostingTest {
         assertEquals(false, replayed[1].state.hasKnownUnitCost)
     }
 
+
+    @Test
+    fun replayAcceptsNegativeOpeningBalanceAndKeepsItsCostStatus() {
+        val replayed = MovingAverageCosting.replay(
+            listOf(
+                MovingAverageCosting.Event(
+                    "negative-opening",
+                    1L,
+                    0L,
+                    MovingAverageCosting.EventKind.OPENING,
+                    -4.0,
+                    125L,
+                    unitCostKnown = true
+                ),
+                MovingAverageCosting.Event(
+                    "later-receipt",
+                    2L,
+                    0L,
+                    MovingAverageCosting.EventKind.RECEIPT,
+                    2.0,
+                    150L
+                )
+            )
+        )
+
+        assertEquals(-4.0, replayed[0].state.quantity, 0.000001)
+        assertEquals(-500L, replayed[0].state.inventoryValue)
+        assertEquals(true, replayed[0].state.hasKnownUnitCost)
+        assertEquals(-2.0, replayed[1].state.quantity, 0.000001)
+        assertEquals(-250L, replayed[1].state.inventoryValue)
+        assertEquals(50L, replayed[1].costVariance)
+        assertEquals(true, replayed[1].costVarianceKnown)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun replayRejectsNegativeQuantityForNonOpeningEvents() {
+        MovingAverageCosting.replay(
+            listOf(
+                MovingAverageCosting.Event(
+                    "invalid-sale",
+                    1L,
+                    0L,
+                    MovingAverageCosting.EventKind.ISSUE,
+                    -2.0
+                )
+            )
+        )
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun replayRejectsDuplicateSourceKeys() {
         val event = MovingAverageCosting.Event(
