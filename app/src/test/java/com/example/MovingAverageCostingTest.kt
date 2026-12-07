@@ -263,4 +263,69 @@ class MovingAverageCostingTest {
         MovingAverageCosting.replay(listOf(event, event.copy(occurredAt = 2L)))
     }
 
+
+    @Test
+    fun unknownCostSalesReturnRemainsInSeparateUnknownLayer() {
+        val known = MovingAverageCosting.opening(5.0, 100L)
+        val returned = MovingAverageCosting.returnFromSale(
+            known, quantity = 2.0, originalSaleUnitCost = 0L,
+            originalSaleCostKnown = false
+        )
+        assertEquals(7.0, returned.state.quantity, 0.000001)
+        assertEquals(5.0, returned.state.knownQuantity, 0.000001)
+        assertEquals(2.0, returned.state.unknownQuantity, 0.000001)
+        assertEquals(500L, returned.state.inventoryValue)
+        assertEquals(100L, returned.state.averageUnitCost)
+    }
+
+    @Test
+    fun salesConsumeUnknownLayerBeforeKnownLayerAndMarkCostIncomplete() {
+        val known = MovingAverageCosting.opening(5.0, 100L)
+        val mixed = MovingAverageCosting.returnFromSale(known, 2.0, 0L, false).state
+        val sale = MovingAverageCosting.issue(mixed, 3.0)
+        assertEquals(4.0, sale.state.knownQuantity, 0.000001)
+        assertEquals(0.0, sale.state.unknownQuantity, 0.000001)
+        assertEquals(100L, sale.recognizedCost)
+        assertEquals(false, sale.recognizedCostKnown)
+        assertEquals(400L, sale.state.inventoryValue)
+    }
+
+    @Test
+    fun unknownHistoricalSalesReturnReplayDoesNotCreateZeroCostKnownStock() {
+        val replayed = MovingAverageCosting.replay(listOf(
+            MovingAverageCosting.Event("opening", 1L, 0L,
+                MovingAverageCosting.EventKind.OPENING, 4.0, 100L),
+            MovingAverageCosting.Event("historical-return", 2L, 0L,
+                MovingAverageCosting.EventKind.SALES_RETURN, 2.0, 0L, false)
+        ))
+        val state = replayed.last().state
+        assertEquals(4.0, state.knownQuantity, 0.000001)
+        assertEquals(2.0, state.unknownQuantity, 0.000001)
+        assertEquals(600L, state.inventoryValue)
+        assertEquals(100L, state.averageUnitCost)
+    }
+
+    @Test
+    fun knownReceiptCoversUnknownShortageWithoutInventingVariance() {
+        val shortage = MovingAverageCosting.issue(
+            MovingAverageCosting.opening(0.0, 0L, false), 3.0
+        ).state
+        val receipt = MovingAverageCosting.receive(shortage, 4.0, 150L)
+        assertEquals(1.0, receipt.state.knownQuantity, 0.000001)
+        assertEquals(0.0, receipt.state.unknownQuantity, 0.000001)
+        assertEquals(150L, receipt.state.inventoryValue)
+        assertEquals(false, receipt.costVarianceKnown)
+    }
+
+    @Test
+    fun supplierReturnConsumesKnownWeightedAverageBeforeUnknownLayer() {
+        val known = MovingAverageCosting.opening(5.0, 100L)
+        val mixed = MovingAverageCosting.returnFromSale(known, 2.0, 0L, false).state
+        val returned = MovingAverageCosting.returnToSupplier(mixed, 2.0)
+        assertEquals(3.0, returned.state.knownQuantity, 0.000001)
+        assertEquals(2.0, returned.state.unknownQuantity, 0.000001)
+        assertEquals(200L, returned.recognizedCost)
+        assertEquals(true, returned.recognizedCostKnown)
+    }
+
 }

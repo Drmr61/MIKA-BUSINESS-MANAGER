@@ -1,25 +1,29 @@
 package com.example.data.repository
 
 /**
- * Pure moving-average inventory valuation rules.
+ * Pure moving-average inventory valuation.
  *
- * Quantities may be fractional. Monetary values are stored in the app's smallest
- * currency unit (Long); intermediate calculations use Double and are range-checked.
- *
- * Negative stock is provisionally valued at the last known average cost. When a
- * later receipt covers that deficit, the difference between the receipt's actual
- * cost and the provisional cost is returned as a cost variance instead of being
- * silently folded into zero-quantity inventory.
+ * Positive stock is split into cost-known and cost-unknown layers. Unknown cost is
+ * never represented as a zero-cost known layer. Negative stock is kept separately
+ * and provisionally valued at the last known unit cost when one exists.
  */
 internal object MovingAverageCosting {
 
     data class State(
+        /** Net physical quantity: known + unknown - shortage. */
         val quantity: Double,
+        /** Net value: known inventory value - provisional shortage value. */
         val inventoryValue: Long,
+        /** Weighted average of cost-known positive stock only. */
         val averageUnitCost: Long,
         val lastKnownUnitCost: Long = averageUnitCost,
-        /** False means the cost is unknown, not that the goods are free. */
-        val hasKnownUnitCost: Boolean = true
+        /** Whether a last known unit cost is available for provisional shortages. */
+        val hasKnownUnitCost: Boolean = true,
+        val knownQuantity: Double = if (quantity > 0.0 && hasKnownUnitCost) quantity else 0.0,
+        val unknownQuantity: Double = if (quantity > 0.0 && !hasKnownUnitCost) quantity else 0.0,
+        val shortageQuantity: Double = (-quantity).coerceAtLeast(0.0),
+        val knownInventoryValue: Long = inventoryValue.coerceAtLeast(0L),
+        val shortageProvisionalValue: Long = if (inventoryValue < 0L) -inventoryValue else 0L
     )
 
     data class Result(
@@ -33,130 +37,136 @@ internal object MovingAverageCosting {
     fun opening(quantity: Double, unitCost: Long, costIsKnown: Boolean = true): State {
         require(quantity.isFinite()) { "مقدار موجودی افتتاحیه معتبر نیست." }
         require(unitCost >= 0L) { "بهای واحد نمی‌تواند منفی باشد." }
-        require(quantity <= 0.0 || costIsKnown) {
-            "برای موجودی افتتاحیه مثبت، تعیین بهای واقعی یا برآورد تأییدشده الزامی است."
+        return when {
+            quantity > EPS && costIsKnown ->
+                build(knownQty = quantity, knownValue = safeMoney(quantity * unitCost.toDouble()),
+                    unknownQty = 0.0, shortageQty = 0.0, shortageValue = 0L,
+                    lastCost = unitCost, hasLastCost = true)
+            quantity > EPS ->
+                build(knownQty = 0.0, knownValue = 0L, unknownQty = quantity,
+                    shortageQty = 0.0, shortageValue = 0L, lastCost = unitCost,
+                    hasLastCost = false)
+            quantity < -EPS ->
+                build(knownQty = 0.0, knownValue = 0L, unknownQty = 0.0,
+                    shortageQty = -quantity,
+                    shortageValue = if (costIsKnown) safeMoney(-quantity * unitCost.toDouble()) else 0L,
+                    lastCost = unitCost, hasLastCost = costIsKnown)
+            else -> build(0.0, 0L, 0.0, 0.0, 0L, unitCost, costIsKnown)
         }
-        val value = safeMoney(quantity * unitCost.toDouble())
-        val average = if (quantity > 0.0) safeMoney(value.toDouble() / quantity) else unitCost
-        return State(quantity, value, average, unitCost, costIsKnown)
     }
 
-    /** Receive goods at their net landed unit cost. */
-    fun receive(state: State, quantity: Double, unitCost: Long): Result {
+    fun receive(state: State, quantity: Double, unitCost: Long, unitCostKnown: Boolean = true): Result {
         requireValid(state)
         require(quantity.isFinite() && quantity > 0.0) { "مقدار ورود باید مثبت و معتبر باشد." }
         require(unitCost >= 0L) { "بهای خرید واحد نمی‌تواند منفی باشد." }
 
-        val receiptValue = safeMoney(quantity * unitCost.toDouble())
-        if (state.quantity < 0.0) {
-            val deficitCovered = minOf(quantity, -state.quantity)
-            val provisionalCost = if (state.hasKnownUnitCost) {
-                safeMoney(deficitCovered * state.lastKnownUnitCost.toDouble())
-            } else 0L
-            val actualCoveredCost = safeMoney(deficitCovered * unitCost.toDouble())
-            val variance = if (state.hasKnownUnitCost) actualCoveredCost - provisionalCost else 0L
-            val remainingReceipt = quantity - deficitCovered
-            val newQuantity = state.quantity + quantity
-
-            if (newQuantity < -1e-9) {
-                // The receipt did not fully cover the shortage. Keep the remaining
-                // negative quantity valued provisionally at the last known cost.
-                val remainingDeficitValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
-                return Result(
-                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
-                    costVariance = variance,
-                    costVarianceKnown = state.hasKnownUnitCost
-                )
-            }
-            if (newQuantity <= 1e-9) {
-                // At zero stock, no inventory value may remain; the difference is
-                // a separately recognized cost variance.
-                return Result(
-                    State(0.0, 0L, state.lastKnownUnitCost, unitCost, true),
-                    costVariance = variance,
-                    costVarianceKnown = state.hasKnownUnitCost
-                )
-            }
-
-            val remainingValue = safeMoney(remainingReceipt * unitCost.toDouble())
-            val average = safeMoney(remainingValue.toDouble() / newQuantity)
-            return Result(
-                State(newQuantity, remainingValue, average, unitCost),
-                costVariance = variance,
-                costVarianceKnown = state.hasKnownUnitCost
-            )
-        }
-
-        val newQuantity = state.quantity + quantity
-        val newValue = safeMoney(state.inventoryValue.toDouble() + receiptValue.toDouble())
-        val average = if (newQuantity > 0.0) safeMoney(newValue.toDouble() / newQuantity) else unitCost
-        return Result(State(newQuantity, newValue, average, average))
-    }
-
-    /** Issue goods at the current moving average, including a provisional cost for negative stock. */
-    fun issue(state: State, quantity: Double): Result {
-        requireValid(state)
-        require(quantity.isFinite() && quantity > 0.0) { "مقدار خروج باید مثبت و معتبر باشد." }
-        val availableQuantity = state.quantity.coerceAtLeast(0.0)
-        val issuedFromAvailable = minOf(quantity, availableQuantity)
-        val shortageIssued = (quantity - issuedFromAvailable).coerceAtLeast(0.0)
-        val costFromAvailable = when {
-            issuedFromAvailable <= 0.0 -> 0L
-            issuedFromAvailable >= availableQuantity - 1e-9 -> state.inventoryValue
-            else -> safeMoney(issuedFromAvailable * state.averageUnitCost.toDouble())
-        }
-        val costFromShortage = if (state.hasKnownUnitCost) {
-            safeMoney(shortageIssued * state.lastKnownUnitCost.toDouble())
+        val covered = minOf(quantity, state.shortageQuantity)
+        val remainingShortage = (state.shortageQuantity - covered).coerceAtLeast(0.0)
+        val actualCoveredKnown = unitCostKnown
+        val varianceKnown = covered <= EPS || (state.hasKnownUnitCost && actualCoveredKnown)
+        val variance = if (covered > EPS && varianceKnown) {
+            safeMoney(covered * unitCost.toDouble()) -
+                safeMoney(covered * state.lastKnownUnitCost.toDouble())
         } else 0L
-        val cost = safeAdd(costFromAvailable, costFromShortage)
-        val recognizedCostKnown = shortageIssued <= 0.0 || state.hasKnownUnitCost
-        val newQuantity = state.quantity - quantity
+        val remainingReceipt = (quantity - covered).coerceAtLeast(0.0)
+        val shortageValue = if (remainingShortage > EPS && state.hasKnownUnitCost) {
+            safeMoney(remainingShortage * state.lastKnownUnitCost.toDouble())
+        } else 0L
 
-        return when {
-            newQuantity < -1e-9 -> {
-                val remainingNegativeValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
-                Result(
-                    State(newQuantity, remainingNegativeValue, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
-                    recognizedCost = cost,
-                    recognizedCostKnown = recognizedCostKnown
-                )
-            }
-            newQuantity <= 1e-9 -> Result(
-                State(0.0, 0L, state.lastKnownUnitCost, state.lastKnownUnitCost, state.hasKnownUnitCost),
-                recognizedCost = cost,
-                recognizedCostKnown = recognizedCostKnown
-            )
-            else -> {
-                val newValue = safeMoney(state.inventoryValue.toDouble() - costFromAvailable.toDouble())
-                val average = safeMoney(newValue.toDouble() / newQuantity)
-                Result(State(newQuantity, newValue, average, average, true), recognizedCost = cost, recognizedCostKnown = recognizedCostKnown)
-            }
-        }
-    }
+        val knownQty = state.knownQuantity
+        val knownValue = state.knownInventoryValue
+        val unknownQty = state.unknownQuantity
+        val nextKnownQty = if (unitCostKnown) knownQty + remainingReceipt else knownQty
+        val nextKnownValue = if (unitCostKnown) {
+            safeAdd(knownValue, safeMoney(remainingReceipt * unitCost.toDouble()))
+        } else knownValue
+        val nextUnknownQty = if (unitCostKnown) unknownQty else unknownQty + remainingReceipt
+        val hasLast = state.hasKnownUnitCost || unitCostKnown
+        val lastCost = if (unitCostKnown) unitCost else state.lastKnownUnitCost
 
-    /** Return goods from a customer at the original sale's recorded unit cost. */
-    fun returnFromSale(state: State, quantity: Double, originalSaleUnitCost: Long): Result {
-        require(originalSaleUnitCost >= 0L) { "بهای تاریخی فروش معتبر نیست." }
-        return receive(state, quantity, originalSaleUnitCost)
-    }
-
-    /** Return purchased goods to a supplier at the current moving-average cost. */
-    fun returnToSupplier(state: State, quantity: Double): Result = issue(state, quantity)
-
-
-    enum class EventKind {
-        OPENING,
-        RECEIPT,
-        ISSUE,
-        SALES_RETURN,
-        PURCHASE_RETURN
+        val next = build(nextKnownQty, nextKnownValue, nextUnknownQty,
+            remainingShortage, shortageValue, lastCost, hasLast)
+        return Result(next, costVariance = variance, costVarianceKnown = varianceKnown)
     }
 
     /**
-     * Immutable source event used when rebuilding one product's cost history.
-     * Non-opening event quantities are positive; OPENING may be negative to
-     * represent a verified negative starting stock balance.
+     * Sales consume unknown-cost stock first. This conservative ordering preserves
+     * known cost layers and marks COGS incomplete whenever an unknown layer is used.
      */
+    fun issue(state: State, quantity: Double): Result =
+        issueInternal(state, quantity, consumeUnknownFirst = true)
+
+    /** Customer return restores the original sale cost; unknown historical cost stays unknown. */
+    fun returnFromSale(
+        state: State,
+        quantity: Double,
+        originalSaleUnitCost: Long,
+        originalSaleCostKnown: Boolean = true
+    ): Result {
+        require(originalSaleUnitCost >= 0L) { "بهای تاریخی فروش معتبر نیست." }
+        return receive(state, quantity, originalSaleUnitCost, originalSaleCostKnown)
+    }
+
+    /** Supplier returns consume known-cost stock at its current weighted average first. */
+    fun returnToSupplier(state: State, quantity: Double): Result =
+        issueInternal(state, quantity, consumeUnknownFirst = false)
+
+    private fun issueInternal(state: State, quantity: Double, consumeUnknownFirst: Boolean): Result {
+        requireValid(state)
+        require(quantity.isFinite() && quantity > 0.0) { "مقدار خروج باید مثبت و معتبر باشد." }
+
+        var remaining = quantity
+        var knownQty = state.knownQuantity
+        var knownValue = state.knownInventoryValue
+        var unknownQty = state.unknownQuantity
+        var recognized = 0L
+        var unknownConsumed = 0.0
+
+        fun consumeKnown() {
+            if (remaining <= EPS || knownQty <= EPS) return
+            val take = minOf(remaining, knownQty)
+            val cost = if (take >= knownQty - EPS) knownValue
+                else safeMoney(take * state.averageUnitCost.toDouble())
+            recognized = safeAdd(recognized, cost)
+            knownQty = (knownQty - take).coerceAtLeast(0.0)
+            knownValue = (knownValue - cost).coerceAtLeast(0L)
+            remaining -= take
+        }
+        fun consumeUnknown() {
+            if (remaining <= EPS || unknownQty <= EPS) return
+            val take = minOf(remaining, unknownQty)
+            unknownQty = (unknownQty - take).coerceAtLeast(0.0)
+            unknownConsumed += take
+            remaining -= take
+        }
+
+        if (consumeUnknownFirst) {
+            consumeUnknown()
+            consumeKnown()
+        } else {
+            consumeKnown()
+            consumeUnknown()
+        }
+
+        val shortageAdded = remaining.coerceAtLeast(0.0)
+        val shortageQty = state.shortageQuantity + shortageAdded
+        val shortageValue = if (state.hasKnownUnitCost) {
+            safeMoney(shortageQty * state.lastKnownUnitCost.toDouble())
+        } else 0L
+        val recognizedKnown = unknownConsumed <= EPS &&
+            (shortageAdded <= EPS || state.hasKnownUnitCost)
+        val shortageCost = if (shortageAdded > EPS && state.hasKnownUnitCost) {
+            safeMoney(shortageAdded * state.lastKnownUnitCost.toDouble())
+        } else 0L
+        recognized = safeAdd(recognized, shortageCost)
+
+        val next = build(knownQty, knownValue, unknownQty, shortageQty,
+            shortageValue, state.lastKnownUnitCost, state.hasKnownUnitCost)
+        return Result(next, recognizedCost = recognized, recognizedCostKnown = recognizedKnown)
+    }
+
+    enum class EventKind { OPENING, RECEIPT, ISSUE, SALES_RETURN, PURCHASE_RETURN }
+
     data class Event(
         val sourceKey: String,
         val occurredAt: Long,
@@ -176,11 +186,6 @@ internal object MovingAverageCosting {
         val costVarianceKnown: Boolean
     )
 
-    /**
-     * Replays a product's immutable cost events in deterministic chronological order.
-     * Duplicate/blank source keys and misplaced opening events are rejected so a
-     * malformed history cannot silently produce a plausible but incorrect balance.
-     */
     fun replay(events: List<Event>): List<AppliedEvent> {
         require(events.all { it.sourceKey.isNotBlank() }) {
             "شناسه منبع رویداد بهای موجودی الزامی است."
@@ -188,19 +193,14 @@ internal object MovingAverageCosting {
         require(events.map { it.sourceKey }.distinct().size == events.size) {
             "رویداد تکراری در دفتر بهای موجودی وجود دارد."
         }
-        require(events.all {
-            it.quantity.isFinite() &&
-                (it.kind == EventKind.OPENING || it.quantity > 0.0)
-        }) {
+        require(events.all { it.quantity.isFinite() &&
+            (it.kind == EventKind.OPENING || it.quantity > 0.0) }) {
             "مقدار رویداد بهای موجودی معتبر نیست؛ فقط موجودی افتتاحیه می‌تواند منفی باشد."
         }
 
-        val ordered = events.sortedWith(
-            compareBy<Event> { it.occurredAt }
-                .thenBy { it.sequence }
-                .thenBy { it.sourceKey }
-        )
-        var state = State(0.0, 0L, 0L, 0L, hasKnownUnitCost = false)
+        val ordered = events.sortedWith(compareBy<Event> { it.occurredAt }
+            .thenBy { it.sequence }.thenBy { it.sourceKey })
+        var state = opening(0.0, 0L, costIsKnown = false)
         var openingSeen = false
         val applied = ArrayList<AppliedEvent>(ordered.size)
 
@@ -213,30 +213,59 @@ internal object MovingAverageCosting {
                     openingSeen = true
                     Result(opening(event.quantity, event.unitCost, event.unitCostKnown))
                 }
-                EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost)
+                EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost, event.unitCostKnown)
                 EventKind.ISSUE -> issue(state, event.quantity)
-                EventKind.SALES_RETURN -> returnFromSale(state, event.quantity, event.unitCost)
+                EventKind.SALES_RETURN -> returnFromSale(
+                    state, event.quantity, event.unitCost, event.unitCostKnown
+                )
                 EventKind.PURCHASE_RETURN -> returnToSupplier(state, event.quantity)
             }
             state = result.state
-            applied += AppliedEvent(event, state, result.recognizedCost, result.costVariance, result.recognizedCostKnown, result.costVarianceKnown)
+            applied += AppliedEvent(event, state, result.recognizedCost, result.costVariance,
+                result.recognizedCostKnown, result.costVarianceKnown)
         }
         return applied
     }
 
+    private fun build(
+        knownQty: Double,
+        knownValue: Long,
+        unknownQty: Double,
+        shortageQty: Double,
+        shortageValue: Long,
+        lastCost: Long,
+        hasLastCost: Boolean
+    ): State {
+        require(knownQty >= -EPS && unknownQty >= -EPS && shortageQty >= -EPS)
+        require(knownValue >= 0L && shortageValue >= 0L && lastCost >= 0L)
+        val kq = knownQty.coerceAtLeast(0.0)
+        val uq = unknownQty.coerceAtLeast(0.0)
+        val sq = shortageQty.coerceAtLeast(0.0)
+        val value = Math.subtractExact(knownValue, shortageValue)
+        val netQty = kq + uq - sq
+        val average = if (kq > EPS) safeMoney(knownValue.toDouble() / kq) else 0L
+        return State(netQty, value, average, lastCost, hasLastCost,
+            kq, uq, sq, knownValue, shortageValue)
+    }
+
     private fun requireValid(state: State) {
-        require(state.quantity.isFinite()) { "موجودی کالا معتبر نیست." }
-        require(state.averageUnitCost >= 0L && state.lastKnownUnitCost >= 0L) {
-            "بهای میانگین موجودی نمی‌تواند منفی باشد."
+        require(state.quantity.isFinite() && state.knownQuantity.isFinite() &&
+            state.unknownQuantity.isFinite() && state.shortageQuantity.isFinite()) {
+            "موجودی کالا معتبر نیست."
         }
+        require(state.knownQuantity >= -EPS && state.unknownQuantity >= -EPS &&
+            state.shortageQuantity >= -EPS && state.knownInventoryValue >= 0L &&
+            state.shortageProvisionalValue >= 0L && state.averageUnitCost >= 0L &&
+            state.lastKnownUnitCost >= 0L) { "اطلاعات بهای موجودی معتبر نیست." }
     }
 
     private fun safeAdd(left: Long, right: Long): Long = Math.addExact(left, right)
-
     private fun safeMoney(value: Double): Long {
-        require(value.isFinite() && value >= Long.MIN_VALUE.toDouble() && value <= Long.MAX_VALUE.toDouble()) {
+        require(value.isFinite() && value >= 0.0 && value <= Long.MAX_VALUE.toDouble()) {
             "محاسبه بهای موجودی از محدوده عددی معتبر خارج است."
         }
         return value.toLong()
     }
+
+    private const val EPS = 1e-9
 }
