@@ -6689,6 +6689,135 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_migration_14_15_marks_legacy_costing_rows_unknown_and_preserves_data() {
+        val dbName = "migration_14_15_costing_known_state_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(14) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("""
+                            CREATE TABLE `inventory_cost_balances` (
+                                `productId` INTEGER NOT NULL,
+                                `quantity` REAL NOT NULL,
+                                `inventoryValue` INTEGER NOT NULL,
+                                `averageUnitCost` INTEGER NOT NULL,
+                                `lastKnownUnitCost` INTEGER NOT NULL,
+                                `updatedAt` INTEGER NOT NULL,
+                                PRIMARY KEY(`productId`)
+                            )
+                        """.trimIndent())
+                        db.execSQL("""
+                            CREATE TABLE `inventory_cost_movements` (
+                                `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                                `productId` INTEGER NOT NULL,
+                                `sourceKey` TEXT NOT NULL,
+                                `sourceType` TEXT NOT NULL,
+                                `sourceId` INTEGER NOT NULL,
+                                `sourceLineId` INTEGER NOT NULL,
+                                `occurredAt` INTEGER NOT NULL,
+                                `sequence` INTEGER NOT NULL,
+                                `quantityDelta` REAL NOT NULL,
+                                `unitCost` INTEGER NOT NULL,
+                                `recognizedCost` INTEGER NOT NULL,
+                                `costVariance` INTEGER NOT NULL,
+                                `resultingQuantity` REAL NOT NULL,
+                                `resultingInventoryValue` INTEGER NOT NULL,
+                                `averageUnitCost` INTEGER NOT NULL,
+                                `lastKnownUnitCost` INTEGER NOT NULL
+                            )
+                        """.trimIndent())
+                        db.execSQL(
+                            "INSERT INTO inventory_cost_balances " +
+                                "(productId, quantity, inventoryValue, averageUnitCost, lastKnownUnitCost, updatedAt) " +
+                                "VALUES (7, 3.5, 875, 250, 250, 123456)"
+                        )
+                        db.execSQL(
+                            "INSERT INTO inventory_cost_movements " +
+                                "(id, productId, sourceKey, sourceType, sourceId, sourceLineId, occurredAt, sequence, " +
+                                "quantityDelta, unitCost, recognizedCost, costVariance, resultingQuantity, " +
+                                "resultingInventoryValue, averageUnitCost, lastKnownUnitCost) " +
+                                "VALUES (11, 7, 'legacy-sale-11', 'SALE', 21, 31, 123400, 2, -1.0, 250, 250, 0, 2.5, 625, 250, 250)"
+                        )
+                    }
+
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_14_15.migrate(sqliteDb)
+
+            val expectedDefaults = mapOf(
+                "hasKnownUnitCost" to "0",
+                "unitCostKnown" to "0",
+                "recognizedCostKnown" to "0",
+                "costVarianceKnown" to "0"
+            )
+            val tableColumns = mapOf(
+                "inventory_cost_balances" to setOf("hasKnownUnitCost"),
+                "inventory_cost_movements" to setOf("unitCostKnown", "recognizedCostKnown", "costVarianceKnown")
+            )
+            tableColumns.forEach { (table, expectedColumns) ->
+                val found = mutableMapOf<String, Pair<Int, String?>>()
+                sqliteDb.query("PRAGMA table_info(`$table`)").use { cursor ->
+                    val nameIndex = cursor.getColumnIndex("name")
+                    val notNullIndex = cursor.getColumnIndex("notnull")
+                    val defaultIndex = cursor.getColumnIndex("dflt_value")
+                    while (cursor.moveToNext()) {
+                        val name = cursor.getString(nameIndex)
+                        if (name in expectedColumns) {
+                            found[name] = cursor.getInt(notNullIndex) to cursor.getString(defaultIndex)
+                        }
+                    }
+                }
+                assertEquals(expectedColumns, found.keys)
+                expectedColumns.forEach { column ->
+                    assertEquals(1, found[column]!!.first)
+                    assertEquals(expectedDefaults[column], found[column]!!.second)
+                }
+            }
+
+            sqliteDb.query(
+                "SELECT productId, quantity, inventoryValue, averageUnitCost, lastKnownUnitCost, updatedAt, hasKnownUnitCost " +
+                    "FROM inventory_cost_balances WHERE productId = 7"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(7L, cursor.getLong(0))
+                assertEquals(3.5, cursor.getDouble(1), 0.0001)
+                assertEquals(875L, cursor.getLong(2))
+                assertEquals(250L, cursor.getLong(3))
+                assertEquals(250L, cursor.getLong(4))
+                assertEquals(123456L, cursor.getLong(5))
+                assertEquals(0, cursor.getInt(6))
+            }
+
+            sqliteDb.query(
+                "SELECT id, productId, sourceKey, quantityDelta, recognizedCost, resultingQuantity, " +
+                    "resultingInventoryValue, unitCostKnown, recognizedCostKnown, costVarianceKnown " +
+                    "FROM inventory_cost_movements WHERE id = 11"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertEquals(11L, cursor.getLong(0))
+                assertEquals(7L, cursor.getLong(1))
+                assertEquals("legacy-sale-11", cursor.getString(2))
+                assertEquals(-1.0, cursor.getDouble(3), 0.0001)
+                assertEquals(250L, cursor.getLong(4))
+                assertEquals(2.5, cursor.getDouble(5), 0.0001)
+                assertEquals(625L, cursor.getLong(6))
+                assertEquals(0, cursor.getInt(7))
+                assertEquals(0, cursor.getInt(8))
+                assertEquals(0, cursor.getInt(9))
+            }
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+
+    @Test
     fun test_migration_12_13_adds_default_voided_cheque_book_leaf_register() {
         val dbName = "migration_12_13_cheque_book_leaf_register_test"
         val helper = FrameworkSQLiteOpenHelperFactory().create(
