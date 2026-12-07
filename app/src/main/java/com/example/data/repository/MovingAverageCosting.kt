@@ -282,7 +282,7 @@ internal object MovingAverageCosting {
 
     private fun safeAdd(left: Long, right: Long): Long = Math.addExact(left, right)
     private fun safeMoney(value: Double): Long {
-        require(value.isFinite() && value >= 0.0 && value <= Long.MAX_VALUE.toDouble()) {
+        require(value.isFinite() && value >= 0.0 && value < Long.MAX_VALUE.toDouble()) {
             "محاسبه بهای موجودی از محدوده عددی معتبر خارج است."
         }
         return value.toLong()

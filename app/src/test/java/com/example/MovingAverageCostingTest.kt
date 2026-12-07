@@ -367,4 +367,11 @@ class MovingAverageCostingTest {
         )
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun moneyConversionRejectsDoubleRepresentationOfLongOverflow() {
+        // Long.MAX_VALUE rounds to 2^63 as a Double; accepting it would silently
+        // saturate Double.toLong() instead of preserving the exact monetary value.
+        MovingAverageCosting.opening(quantity = 1.0, unitCost = Long.MAX_VALUE)
+    }
+
 }
