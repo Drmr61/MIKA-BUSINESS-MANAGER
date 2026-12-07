@@ -33,6 +33,9 @@ internal object MovingAverageCosting {
     fun opening(quantity: Double, unitCost: Long, costIsKnown: Boolean = true): State {
         require(quantity.isFinite()) { "مقدار موجودی افتتاحیه معتبر نیست." }
         require(unitCost >= 0L) { "بهای واحد نمی‌تواند منفی باشد." }
+        require(quantity <= 0.0 || costIsKnown) {
+            "برای موجودی افتتاحیه مثبت، تعیین بهای واقعی یا برآورد تأییدشده الزامی است."
+        }
         val value = safeMoney(quantity * unitCost.toDouble())
         val average = if (quantity > 0.0) safeMoney(value.toDouble() / quantity) else unitCost
         return State(quantity, value, average, unitCost, costIsKnown)
