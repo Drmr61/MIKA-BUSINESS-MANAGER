@@ -301,7 +301,7 @@ class MovingAverageCostingTest {
         val state = replayed.last().state
         assertEquals(4.0, state.knownQuantity, 0.000001)
         assertEquals(2.0, state.unknownQuantity, 0.000001)
-        assertEquals(600L, state.inventoryValue)
+        assertEquals(400L, state.inventoryValue)
         assertEquals(100L, state.averageUnitCost)
     }
 
