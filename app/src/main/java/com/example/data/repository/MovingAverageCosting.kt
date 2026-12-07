@@ -85,19 +85,35 @@ internal object MovingAverageCosting {
     fun issue(state: State, quantity: Double): Result {
         requireValid(state)
         require(quantity.isFinite() && quantity > 0.0) { "مقدار خروج باید مثبت و معتبر باشد." }
-        val unitCost = if (state.quantity > 0.0) state.averageUnitCost else state.lastKnownUnitCost
-        val cost = safeMoney(quantity * unitCost.toDouble())
+        val availableQuantity = state.quantity.coerceAtLeast(0.0)
+        val issuedFromAvailable = minOf(quantity, availableQuantity)
+        val shortageIssued = (quantity - issuedFromAvailable).coerceAtLeast(0.0)
+        val costFromAvailable = when {
+            issuedFromAvailable <= 0.0 -> 0L
+            issuedFromAvailable >= availableQuantity - 1e-9 -> state.inventoryValue
+            else -> safeMoney(issuedFromAvailable * state.averageUnitCost.toDouble())
+        }
+        val costFromShortage = safeMoney(shortageIssued * state.lastKnownUnitCost.toDouble())
+        val cost = safeAdd(costFromAvailable, costFromShortage)
         val newQuantity = state.quantity - quantity
-        val newValue = safeMoney(state.inventoryValue.toDouble() - cost.toDouble())
 
-        return if (newQuantity <= 1e-9) {
-            Result(
-                State(newQuantity.coerceAtMost(0.0), newValue, unitCost, unitCost),
+        return when {
+            newQuantity < -1e-9 -> {
+                val remainingNegativeValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
+                Result(
+                    State(newQuantity, remainingNegativeValue, state.lastKnownUnitCost, state.lastKnownUnitCost),
+                    recognizedCost = cost
+                )
+            }
+            newQuantity <= 1e-9 -> Result(
+                State(0.0, 0L, state.lastKnownUnitCost, state.lastKnownUnitCost),
                 recognizedCost = cost
             )
-        } else {
-            val average = safeMoney(newValue.toDouble() / newQuantity)
-            Result(State(newQuantity, newValue, average, average), recognizedCost = cost)
+            else -> {
+                val newValue = safeMoney(state.inventoryValue.toDouble() - costFromAvailable.toDouble())
+                val average = safeMoney(newValue.toDouble() / newQuantity)
+                Result(State(newQuantity, newValue, average, average), recognizedCost = cost)
+            }
         }
     }
 
@@ -112,11 +128,12 @@ internal object MovingAverageCosting {
 
     private fun requireValid(state: State) {
         require(state.quantity.isFinite()) { "موجودی کالا معتبر نیست." }
-        require(state.inventoryValue >= Long.MIN_VALUE) { "ارزش موجودی معتبر نیست." }
         require(state.averageUnitCost >= 0L && state.lastKnownUnitCost >= 0L) {
             "بهای میانگین موجودی نمی‌تواند منفی باشد."
         }
     }
+
+    private fun safeAdd(left: Long, right: Long): Long = Math.addExact(left, right)
 
     private fun safeMoney(value: Double): Long {
         require(value.isFinite() && value >= Long.MIN_VALUE.toDouble() && value <= Long.MAX_VALUE.toDouble()) {
