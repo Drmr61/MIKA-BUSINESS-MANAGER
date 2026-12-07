@@ -49,6 +49,15 @@ internal object MovingAverageCosting {
             val remainingReceipt = quantity - deficitCovered
             val newQuantity = state.quantity + quantity
 
+            if (newQuantity < -1e-9) {
+                // The receipt did not fully cover the shortage. Keep the remaining
+                // negative quantity valued provisionally at the last known cost.
+                val remainingDeficitValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
+                return Result(
+                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, unitCost),
+                    costVariance = variance
+                )
+            }
             if (newQuantity <= 1e-9) {
                 // At zero stock, no inventory value may remain; the difference is
                 // a separately recognized cost variance.
@@ -59,7 +68,7 @@ internal object MovingAverageCosting {
             }
 
             val remainingValue = safeMoney(remainingReceipt * unitCost.toDouble())
-            val average = if (newQuantity > 0.0) safeMoney(remainingValue.toDouble() / newQuantity) else unitCost
+            val average = safeMoney(remainingValue.toDouble() / newQuantity)
             return Result(
                 State(newQuantity, remainingValue, average, unitCost),
                 costVariance = variance
