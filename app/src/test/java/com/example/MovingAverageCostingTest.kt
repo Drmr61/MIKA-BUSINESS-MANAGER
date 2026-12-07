@@ -23,6 +23,20 @@ class MovingAverageCostingTest {
     }
 
     @Test
+    fun issuingAllUnitsConsumesExactRemainingInventoryValueAfterRounding() {
+        val first = MovingAverageCosting.opening(quantity = 1.0, unitCost = 100L)
+        val mixed = MovingAverageCosting.receive(first, quantity = 1.0, unitCost = 101L)
+
+        assertEquals(100L, mixed.state.averageUnitCost)
+        assertEquals(201L, mixed.state.inventoryValue)
+
+        val issued = MovingAverageCosting.issue(mixed.state, quantity = 2.0)
+        assertEquals(201L, issued.recognizedCost)
+        assertEquals(0.0, issued.state.quantity, 0.000001)
+        assertEquals(0L, issued.state.inventoryValue)
+    }
+
+    @Test
     fun issueBelowZeroUsesLastKnownCostAndKeepsShortageValued() {
         val opening = MovingAverageCosting.opening(quantity = 2.0, unitCost = 100L)
         val issued = MovingAverageCosting.issue(opening, quantity = 5.0)
