@@ -353,4 +353,18 @@ class MovingAverageCostingTest {
         assertEquals(2.0, returned.state.unknownQuantity, 0.000001)
     }
 
+
+    @Test(expected = IllegalArgumentException::class)
+    fun receiptRejectsQuantityLayerOverflow() {
+        val opening = MovingAverageCosting.opening(
+            quantity = Double.MAX_VALUE,
+            unitCost = 0L
+        )
+        MovingAverageCosting.receive(
+            opening,
+            quantity = Double.MAX_VALUE,
+            unitCost = 0L
+        )
+    }
+
 }

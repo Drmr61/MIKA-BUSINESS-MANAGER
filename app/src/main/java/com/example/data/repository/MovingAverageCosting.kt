@@ -251,6 +251,9 @@ internal object MovingAverageCosting {
         lastCost: Long,
         hasLastCost: Boolean
     ): State {
+        require(knownQty.isFinite() && unknownQty.isFinite() && shortageQty.isFinite()) {
+            "مقدار لایه‌های بهای موجودی از محدوده عددی معتبر خارج است."
+        }
         require(knownQty >= -EPS && unknownQty >= -EPS && shortageQty >= -EPS)
         require(knownValue >= 0L && shortageValue >= 0L && lastCost >= 0L)
         val kq = knownQty.coerceAtLeast(0.0)
@@ -258,6 +261,9 @@ internal object MovingAverageCosting {
         val sq = shortageQty.coerceAtLeast(0.0)
         val value = Math.subtractExact(knownValue, shortageValue)
         val netQty = kq + uq - sq
+        require(netQty.isFinite()) {
+            "موجودی خالص کالا از محدوده عددی معتبر خارج است."
+        }
         val average = if (kq > EPS) safeMoney(knownValue.toDouble() / kq) else 0L
         return State(netQty, value, average, lastCost, hasLastCost,
             kq, uq, sq, knownValue, shortageValue)
