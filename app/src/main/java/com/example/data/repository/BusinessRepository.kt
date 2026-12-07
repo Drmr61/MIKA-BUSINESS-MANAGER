@@ -607,8 +607,10 @@ class BusinessRepository(private val database: AppDatabase) {
                     ?: throw IllegalArgumentException("ردیف برگشت به فاکتور اصلی متصل نیست.")
             } else null
             val purchaseUnitCost = if (sourceItem != null) {
+                // A return must inherit only the source line's historical cost.
+                // Falling back to today's product purchase price would fabricate
+                // a historical cost for legacy sales whose cost is unknown.
                 sourceItem.purchaseUnitCost
-                    ?: productDao.getProductByIdDirect(sourceItem.productId)?.purchasePrice
             } else if (previousItem != null) {
                 // Editing an existing line must never rewrite its historical purchase cost.
                 previousItem.purchaseUnitCost

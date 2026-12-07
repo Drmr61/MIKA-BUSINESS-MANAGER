@@ -7213,4 +7213,76 @@ class V8IntegrationTest {
         assertEquals(700L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
         assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
+
+    @Test
+    fun test_sales_return_preserves_unknown_historical_cost_instead_of_current_product_price(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری برگشت با بهای نامعلوم", type = "مشتری")
+        )
+        val productId = repository.saveProduct(
+            Product(name = "کالای دارای بهای تاریخی نامعلوم", purchasePrice = 999L, currentStock = 0.0)
+        )
+        // Simulate a legacy finalized sale whose line has no historical cost snapshot.
+        val sourceSaleId = db.invoiceDao().insertInvoice(
+            Invoice(
+                invoiceNumber = "LEGACY-SALE-UNKNOWN-COST-RET-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت با بهای نامعلوم",
+                dateShamsi = "1405/10/27",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            )
+        )
+        db.invoiceDao().insertInvoiceItems(
+            listOf(
+                InvoiceItem(
+                    invoiceId = sourceSaleId,
+                    productId = productId,
+                    productName = "کالای دارای بهای تاریخی نامعلوم",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = null
+                )
+            )
+        )
+        val sourceItem = db.invoiceDao().getItemsForInvoiceDirect(sourceSaleId).single()
+
+        val returnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "RETURN-LEGACY-UNKNOWN-COST-01",
+                type = "برگشت_فروش",
+                customerId = customerId,
+                customerName = "مشتری برگشت با بهای نامعلوم",
+                dateShamsi = "1405/10/28",
+                subtotal = 100L,
+                finalTotal = 100L,
+                sourceInvoiceId = sourceSaleId,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای دارای بهای تاریخی نامعلوم",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    sourceInvoiceItemId = sourceItem.id
+                )
+            )
+        )
+
+        val savedReturn = repository.getInvoiceWithItemsDirect(returnId)!!
+        assertNull("برگشت باید بهای تاریخی نامعلوم را از فاکتور اصلی حفظ کند", savedReturn.items.single().purchaseUnitCost)
+
+        val profit = calculateGrossProfit(
+            listOf(savedReturn.invoice),
+            savedReturn.items
+        )
+        assertFalse(profit.isComplete)
+        assertEquals(1, profit.unknownCostLineCount)
+    }
+
 }
