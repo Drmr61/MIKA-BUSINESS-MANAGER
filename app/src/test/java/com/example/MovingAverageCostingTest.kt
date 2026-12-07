@@ -142,6 +142,39 @@ class MovingAverageCostingTest {
         assertEquals(7.0, replayed[3].state.quantity, 0.000001)
     }
 
+    @Test
+    fun unknownOpeningCostDoesNotPretendNegativeStockHasZeroCost() {
+        val unknownOpening = MovingAverageCosting.opening(
+            quantity = 0.0,
+            unitCost = 0L,
+            costIsKnown = false
+        )
+        val issue = MovingAverageCosting.issue(unknownOpening, quantity = 3.0)
+
+        assertEquals(-3.0, issue.state.quantity, 0.000001)
+        assertEquals(0L, issue.recognizedCost)
+        assertEquals(false, issue.recognizedCostKnown)
+        assertEquals(false, issue.state.hasKnownUnitCost)
+
+        val receipt = MovingAverageCosting.receive(issue.state, quantity = 1.0, unitCost = 120L)
+        assertEquals(-2.0, receipt.state.quantity, 0.000001)
+        assertEquals(false, receipt.costVarianceKnown)
+        assertEquals(false, receipt.state.hasKnownUnitCost)
+    }
+
+    @Test
+    fun receiptThatClearsUnknownDeficitEstablishesKnownCostForNewSurplus() {
+        val unknown = MovingAverageCosting.opening(0.0, 0L, costIsKnown = false)
+        val deficit = MovingAverageCosting.issue(unknown, 2.0).state
+        val receipt = MovingAverageCosting.receive(deficit, 3.0, 150L)
+
+        assertEquals(1.0, receipt.state.quantity, 0.000001)
+        assertEquals(150L, receipt.state.inventoryValue)
+        assertEquals(150L, receipt.state.averageUnitCost)
+        assertEquals(true, receipt.state.hasKnownUnitCost)
+        assertEquals(false, receipt.costVarianceKnown)
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun replayRejectsDuplicateSourceKeys() {
         val event = MovingAverageCosting.Event(
