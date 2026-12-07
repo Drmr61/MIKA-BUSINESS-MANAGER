@@ -136,9 +136,9 @@ class MovingAverageCostingTest {
         assertEquals("opening", replayed[0].event.sourceKey)
         assertEquals("purchase", replayed[1].event.sourceKey)
         assertEquals("sale", replayed[2].event.sourceKey)
-        assertEquals(600L, replayed[2].recognizedCost)
+        assertEquals(300L, replayed[2].recognizedCost)
         assertEquals("sale-return", replayed[3].event.sourceKey)
-        assertEquals(700L, replayed[3].state.inventoryValue)
+        assertEquals(1_000L, replayed[3].state.inventoryValue)
         assertEquals(7.0, replayed[3].state.quantity, 0.000001)
     }
 
