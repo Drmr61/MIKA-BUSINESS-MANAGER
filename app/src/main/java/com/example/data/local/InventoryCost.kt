@@ -1,0 +1,51 @@
+package com.example.data.local
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+/**
+ * Current weighted-average inventory cost state for one stock-tracked product.
+ * Monetary values are stored in the app's smallest currency unit (Long).
+ */
+@Entity(tableName = "inventory_cost_balances")
+data class InventoryCostBalance(
+    @PrimaryKey
+    val productId: Long,
+    val quantity: Double,
+    val inventoryValue: Long,
+    val averageUnitCost: Long,
+    val lastKnownUnitCost: Long,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+/**
+ * Auditable, replayable cost event. sourceKey makes applying the same source twice
+ * detectable and prevents duplicate costing during invoice edits or restore.
+ */
+@Entity(
+    tableName = "inventory_cost_movements",
+    indices = [
+        Index(value = ["productId", "occurredAt", "sequence"]),
+        Index(value = ["productId", "sourceKey"], unique = true)
+    ]
+)
+data class InventoryCostMovement(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0,
+    val productId: Long,
+    val sourceKey: String,
+    val sourceType: String,
+    val sourceId: Long,
+    val sourceLineId: Long = 0L,
+    val occurredAt: Long,
+    val sequence: Long = 0L,
+    val quantityDelta: Double,
+    val unitCost: Long,
+    val recognizedCost: Long,
+    val costVariance: Long,
+    val resultingQuantity: Double,
+    val resultingInventoryValue: Long,
+    val averageUnitCost: Long,
+    val lastKnownUnitCost: Long
+)
