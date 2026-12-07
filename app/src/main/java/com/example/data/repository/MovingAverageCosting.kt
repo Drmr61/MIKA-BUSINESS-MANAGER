@@ -54,7 +54,7 @@ internal object MovingAverageCosting {
                 // negative quantity valued provisionally at the last known cost.
                 val remainingDeficitValue = safeMoney(newQuantity * state.lastKnownUnitCost.toDouble())
                 return Result(
-                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, unitCost),
+                    State(newQuantity, remainingDeficitValue, state.lastKnownUnitCost, state.lastKnownUnitCost),
                     costVariance = variance
                 )
             }
