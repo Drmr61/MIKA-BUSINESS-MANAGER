@@ -4296,9 +4296,8 @@ class V8IntegrationTest {
             15L,
             calculateGrossProfit(
                 db.invoiceDao().getAllInvoicesDirect(),
-                db.invoiceDao().getAllInvoiceItemsDirect(),
-                listOf(db.productDao().getProductByIdDirect(productId)!!)
-            )
+                db.invoiceDao().getAllInvoiceItemsDirect()
+            ).knownAmount
         )
 
         val sourceInvoice = db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!
@@ -4418,13 +4417,17 @@ class V8IntegrationTest {
             InvoiceItem(invoiceId = 1L, productId = 1L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 90L, totalPrice = 100L),
             InvoiceItem(invoiceId = 2L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L),
             InvoiceItem(invoiceId = 3L, productId = 1L, quantity = 1.0, unitPrice = 20L, purchaseUnitCost = 10L, totalPrice = 20L),
-            // Legacy invoice line without a snapshot falls back to the product's current cost.
+            // Legacy invoice line without a historical cost must remain unknown.
             InvoiceItem(invoiceId = 4L, productId = 1L, quantity = 1.0, unitPrice = 100L, totalPrice = 100L),
             InvoiceItem(invoiceId = 5L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L)
         )
 
-        // 10 + 50 gross profit, less 10 returned, plus 10 legacy and 40 after discount (tax excluded).
-        assertEquals(100L, calculateGrossProfit(invoices, items, products))
+        // Known historical costs contribute 10 + 50 - 10 + 40 = 90.
+        // The legacy line has no historical cost, so the result must be explicitly incomplete.
+        val profit = calculateGrossProfit(invoices, items)
+        assertEquals(90L, profit.knownAmount)
+        assertFalse(profit.isComplete)
+        assertEquals(1, profit.unknownCostLineCount)
         assertEquals(370L, calculateNetSalesAndPurchases(invoices).first)
     }
 
