@@ -1365,6 +1365,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 type = "هزینه",
                 amount = cheque.amount,
                 category = expenseCategory,
+                customerName = payee,
                 paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
                 trackingNumber = cheque.chequeNumber,
                 description = "پرداخت هزینه $expenseCategory با چک دریافتی شماره ${cheque.chequeNumber}" +

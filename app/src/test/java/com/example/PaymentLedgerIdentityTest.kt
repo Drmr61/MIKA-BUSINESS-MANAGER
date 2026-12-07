@@ -36,6 +36,57 @@ class PaymentLedgerIdentityTest {
     }
 
     @Test
+    fun spending_pending_receivable_cheque_records_one_expense_without_changing_bank_balance() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب بدون برداشت", type = "بانک", currentBalance = 250_000L)
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "RECEIVED-EXPENSE-001",
+                amount = 80_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/09/20",
+                customerName = "مشتری آزمون",
+                type = ChequeType.RECEIVABLE,
+                status = ChequeStatus.PENDING,
+                dateShamsi = "1405/09/01"
+            )
+        )
+
+        repository.spendReceivableChequeForExpense(
+            chequeId = chequeId,
+            expenseCategory = "تعمیرات",
+            transferDateShamsi = "1405/09/10",
+            recipientName = "تعمیرکار آزمون",
+            notes = "تعمیر تجهیزات"
+        )
+
+        val spentCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, spentCheque.status)
+        assertEquals("تعمیرکار آزمون", spentCheque.transferredToName)
+        assertEquals("1405/09/10", spentCheque.transferredDateShamsi)
+
+        val expense = db.transactionDao().getAllTransactionsDirect().single()
+        assertEquals("هزینه", expense.type)
+        assertEquals(80_000L, expense.amount)
+        assertEquals("تعمیرات", expense.category)
+        assertEquals(PaymentMethod.RECEIVED_CHEQUE, expense.paymentMethod)
+        assertEquals("RECEIVED-EXPENSE-001", expense.trackingNumber)
+        assertEquals("تعمیرکار آزمون", expense.customerName)
+        assertEquals(250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val duplicateAttempt = runCatching {
+            repository.spendReceivableChequeForExpense(
+                chequeId = chequeId,
+                expenseCategory = "تعمیرات",
+                transferDateShamsi = "1405/09/10"
+            )
+        }
+        assertNotNull(duplicateAttempt.exceptionOrNull())
+        assertEquals(1, db.transactionDao().getAllTransactionsDirect().size)
+    }
+
+    @Test
     fun deleting_one_of_two_identical_incremental_payments_removes_only_its_ledger_row() = runBlocking {
         val supplierId = repository.saveCustomer(Customer(name = "تأمین‌کننده آزمون", type = "تأمین‌کننده"))
         val bankId = repository.saveAccount(
