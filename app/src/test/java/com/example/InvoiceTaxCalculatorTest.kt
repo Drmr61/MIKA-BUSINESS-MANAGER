@@ -39,6 +39,7 @@ class InvoiceTaxCalculatorTest {
     @Test
     fun returnTaxIsAllocatedProportionallyWithStableRounding() {
         assertEquals(25L, prorateInvoiceTaxAmount(100L, 250L, 1000L))
-        assertEquals(13L, prorateInvoiceTaxAmount(100L, 125L, 800L))
+        // 100 * 125 / 800 = 15.625, rounded half-up to 16.
+        assertEquals(16L, prorateInvoiceTaxAmount(100L, 125L, 800L))
     }
 }
