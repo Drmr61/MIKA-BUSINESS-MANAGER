@@ -389,7 +389,11 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+                prorateInvoiceTaxAmount(
+                    sourceTaxAmount = sourceInvoice.taxAmount,
+                    returnedTaxableBase = returnAfterDiscount,
+                    sourceTaxableBase = sourceNetBeforeTax
+                )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
                 normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
@@ -494,7 +498,11 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                (returnAfterDiscount.toDouble() * sourceInvoice.taxAmount / sourceNetBeforeTax).toLong()
+                prorateInvoiceTaxAmount(
+                    sourceTaxAmount = sourceInvoice.taxAmount,
+                    returnedTaxableBase = returnAfterDiscount,
+                    sourceTaxableBase = sourceNetBeforeTax
+                )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
                 normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
