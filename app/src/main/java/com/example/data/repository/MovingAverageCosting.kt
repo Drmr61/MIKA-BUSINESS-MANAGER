@@ -1,5 +1,8 @@
 package com.example.data.repository
 
+import java.math.BigDecimal
+import java.math.RoundingMode
+
 /**
  * Pure moving-average inventory valuation.
  *
@@ -140,8 +143,11 @@ internal object MovingAverageCosting {
         fun consumeKnown() {
             if (remaining <= EPS || knownQty <= EPS) return
             val take = minOf(remaining, knownQty)
+            // Allocate the remaining carrying value proportionally to the exact
+            // remaining known quantity. Using the truncated integer average here
+            // can push an excessive residual into the final sale line.
             val cost = if (take >= knownQty - EPS) knownValue
-                else safeMoney(take * state.averageUnitCost.toDouble())
+                else proportionalCost(knownValue, take, knownQty)
             recognized = safeAdd(recognized, cost)
             knownQty = (knownQty - take).coerceAtLeast(0.0)
             knownValue = (knownValue - cost).coerceAtLeast(0L)
@@ -278,6 +284,18 @@ internal object MovingAverageCosting {
             state.shortageQuantity >= -EPS && state.knownInventoryValue >= 0L &&
             state.shortageProvisionalValue >= 0L && state.averageUnitCost >= 0L &&
             state.lastKnownUnitCost >= 0L) { "اطلاعات بهای موجودی معتبر نیست." }
+    }
+
+    private fun proportionalCost(remainingValue: Long, quantity: Double, remainingQuantity: Double): Long {
+        require(remainingValue >= 0L && quantity.isFinite() && remainingQuantity.isFinite() &&
+            quantity >= 0.0 && remainingQuantity > 0.0 && quantity <= remainingQuantity + EPS
+        ) { "مبنای تخصیص بهای موجودی معتبر نیست." }
+        if (quantity >= remainingQuantity - EPS) return remainingValue
+        return BigDecimal.valueOf(remainingValue)
+            .multiply(BigDecimal.valueOf(quantity))
+            .divide(BigDecimal.valueOf(remainingQuantity), 0, RoundingMode.HALF_UP)
+            .longValueExact()
+            .coerceIn(0L, remainingValue)
     }
 
     private fun safeAdd(left: Long, right: Long): Long = Math.addExact(left, right)

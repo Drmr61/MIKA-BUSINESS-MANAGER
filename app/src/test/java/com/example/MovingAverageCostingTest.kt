@@ -23,6 +23,25 @@ class MovingAverageCostingTest {
     }
 
     @Test
+    fun partialIssuesAllocateRemainingValueProportionally() {
+        // The known layer carries 11 monetary units across 3 physical units.
+        // The integer average is truncated to 3, but each partial issue must be
+        // allocated from the remaining carrying value, not that truncated average.
+        val opening = MovingAverageCosting.opening(quantity = 1.0, unitCost = 11L)
+        val state = MovingAverageCosting.receive(opening, quantity = 2.0, unitCost = 0L).state
+
+        val first = MovingAverageCosting.issue(state, quantity = 1.0)
+        val second = MovingAverageCosting.issue(first.state, quantity = 1.0)
+        val third = MovingAverageCosting.issue(second.state, quantity = 1.0)
+
+        assertEquals(4L, first.recognizedCost)
+        assertEquals(4L, second.recognizedCost)
+        assertEquals(3L, third.recognizedCost)
+        assertEquals(11L, first.recognizedCost + second.recognizedCost + third.recognizedCost)
+        assertEquals(0L, third.state.inventoryValue)
+    }
+
+    @Test
     fun issuingAllUnitsConsumesExactRemainingInventoryValueAfterRounding() {
         val first = MovingAverageCosting.opening(quantity = 1.0, unitCost = 100L)
         val mixed = MovingAverageCosting.receive(first, quantity = 1.0, unitCost = 101L)
