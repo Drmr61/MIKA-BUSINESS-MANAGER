@@ -1,6 +1,7 @@
 package com.example.data.repository
 
 import java.math.BigDecimal
+import java.math.BigInteger
 import java.math.RoundingMode
 
 /**
@@ -78,4 +79,117 @@ internal fun allocateCumulativeReturnCost(
         roundedAllocation(currentCumulative)
     }
     return Math.subtractExact(after, before)
+}
+
+
+/**
+ * Deterministic allocation of invoice-level discount and non-recoverable purchase
+ * tax to invoice lines. Monetary values use integer minor currency units.
+ */
+internal data class PurchaseInvoiceCostAllocation(
+    val invoiceDiscountByLine: List<Long>,
+    val nonRecoverableTaxByLine: List<Long>,
+    val lineCosts: List<Long>
+) {
+    val totalCost: Long
+        get() = lineCosts.fold(0L) { total, lineCost -> Math.addExact(total, lineCost) }
+}
+
+/**
+ * Allocates invoice-level discount first, proportionally to each line's amount
+ * after its own line discount. Non-recoverable tax is then allocated over the
+ * remaining taxable bases. Recoverable tax is deliberately excluded from stock
+ * cost. Largest-remainder allocation guarantees each allocation sums exactly
+ * to its source amount, with stable line-order tie breaking.
+ */
+internal fun allocatePurchaseInvoiceCosts(
+    lineAmountsAfterLineDiscount: List<Long>,
+    invoiceDiscountAmount: Long,
+    taxAmount: Long,
+    purchaseTaxRecoverable: Boolean?
+): PurchaseInvoiceCostAllocation {
+    require(lineAmountsAfterLineDiscount.isNotEmpty()) {
+        "برای تخصیص بهای خرید حداقل یک ردیف لازم است."
+    }
+    require(lineAmountsAfterLineDiscount.all { it >= 0L }) {
+        "مبلغ خالص هر ردیف خرید نمی‌تواند منفی باشد."
+    }
+    require(invoiceDiscountAmount >= 0L && taxAmount >= 0L) {
+        "تخفیف و مالیات فاکتور خرید نمی‌توانند منفی باشند."
+    }
+    if (taxAmount > 0L) {
+        require(purchaseTaxRecoverable != null) {
+            "وضعیت قابل استرداد بودن مالیات خرید باید مشخص شود."
+        }
+    }
+
+    val subtotal = lineAmountsAfterLineDiscount.fold(0L) { total, lineAmount ->
+        Math.addExact(total, lineAmount)
+    }
+    require(invoiceDiscountAmount <= subtotal) {
+        "تخفیف کل فاکتور خرید از جمع خالص اقلام بیشتر است."
+    }
+
+    val discountAllocation = allocateLargestRemainder(
+        amount = invoiceDiscountAmount,
+        weights = lineAmountsAfterLineDiscount
+    )
+    val afterDiscount = lineAmountsAfterLineDiscount.mapIndexed { index, amount ->
+        Math.subtractExact(amount, discountAllocation[index])
+    }
+    val nonRecoverableTax = if (purchaseTaxRecoverable == false && taxAmount > 0L) {
+        allocateLargestRemainder(taxAmount, afterDiscount)
+    } else {
+        List(lineAmountsAfterLineDiscount.size) { 0L }
+    }
+    val lineCosts = afterDiscount.mapIndexed { index, amount ->
+        Math.addExact(amount, nonRecoverableTax[index])
+    }
+
+    return PurchaseInvoiceCostAllocation(
+        invoiceDiscountByLine = discountAllocation,
+        nonRecoverableTaxByLine = nonRecoverableTax,
+        lineCosts = lineCosts
+    )
+}
+
+/** Exact integer apportionment; no floating-point arithmetic is used. */
+private fun allocateLargestRemainder(amount: Long, weights: List<Long>): List<Long> {
+    require(amount >= 0L && weights.all { it >= 0L })
+    if (amount == 0L) return List(weights.size) { 0L }
+
+    val totalWeight = weights.fold(BigInteger.ZERO) { sum, weight ->
+        sum.add(BigInteger.valueOf(weight))
+    }
+    require(totalWeight.signum() > 0) {
+        "برای تخصیص مبلغ، حداقل یک ردیف با مبلغ مثبت لازم است."
+    }
+
+    val amountBig = BigInteger.valueOf(amount)
+    val shares = LongArray(weights.size)
+    val remainders = ArrayList<BigInteger>(weights.size)
+    var allocated = 0L
+
+    weights.forEachIndexed { index, weight ->
+        val numerator = amountBig.multiply(BigInteger.valueOf(weight))
+        val division = numerator.divideAndRemainder(totalWeight)
+        val floorShare = division[0].longValueExact()
+        shares[index] = floorShare
+        allocated = Math.addExact(allocated, floorShare)
+        remainders += division[1]
+    }
+
+    val remainderUnits = Math.subtractExact(amount, allocated)
+    require(remainderUnits <= weights.size.toLong()) {
+        "باقی‌مانده تخصیص مبلغ از حد معتبر خارج است."
+    }
+    val priority = weights.indices.sortedWith { left, right ->
+        val byRemainder = remainders[right].compareTo(remainders[left])
+        if (byRemainder != 0) byRemainder else left.compareTo(right)
+    }
+    repeat(remainderUnits.toInt()) { offset ->
+        val index = priority[offset]
+        shares[index] = Math.addExact(shares[index], 1L)
+    }
+    return shares.toList()
 }

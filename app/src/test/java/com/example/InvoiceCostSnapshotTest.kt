@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.repository.allocateCumulativeReturnCost
+import com.example.data.repository.allocatePurchaseInvoiceCosts
 import com.example.data.repository.resolvePurchaseUnitCostSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -84,4 +85,67 @@ class InvoiceCostSnapshotTest {
             allocateCumulativeReturnCost(100L, 2.0, Double.NaN, 1.0)
         }
     }
+
+    @Test
+    fun purchaseCostAllocationDistributesInvoiceDiscountAndNonRecoverableTaxExactly() {
+        val result = allocatePurchaseInvoiceCosts(
+            lineAmountsAfterLineDiscount = listOf(100L, 200L, 300L),
+            invoiceDiscountAmount = 100L,
+            taxAmount = 50L,
+            purchaseTaxRecoverable = false
+        )
+        assertEquals(listOf(17L, 33L, 50L), result.invoiceDiscountByLine)
+        assertEquals(listOf(8L, 17L, 25L), result.nonRecoverableTaxByLine)
+        assertEquals(listOf(91L, 184L, 275L), result.lineCosts)
+        assertEquals(550L, result.totalCost)
+    }
+
+    @Test
+    fun recoverablePurchaseTaxIsExcludedFromInventoryCost() {
+        val result = allocatePurchaseInvoiceCosts(
+            lineAmountsAfterLineDiscount = listOf(100L, 200L),
+            invoiceDiscountAmount = 30L,
+            taxAmount = 27L,
+            purchaseTaxRecoverable = true
+        )
+        assertEquals(listOf(10L, 20L), result.invoiceDiscountByLine)
+        assertEquals(listOf(0L, 0L), result.nonRecoverableTaxByLine)
+        assertEquals(listOf(90L, 180L), result.lineCosts)
+        assertEquals(270L, result.totalCost)
+    }
+
+    @Test
+    fun largestRemainderUsesStableLineOrderForEqualFractions() {
+        val result = allocatePurchaseInvoiceCosts(
+            lineAmountsAfterLineDiscount = listOf(1L, 1L, 1L),
+            invoiceDiscountAmount = 2L,
+            taxAmount = 0L,
+            purchaseTaxRecoverable = null
+        )
+        assertEquals(listOf(1L, 1L, 0L), result.invoiceDiscountByLine)
+        assertEquals(listOf(0L, 0L, 0L), result.lineCosts)
+    }
+
+    @Test
+    fun purchaseCostAllocationPreservesPrecisionForAmountsAboveDoubleIntegerRange() {
+        val result = allocatePurchaseInvoiceCosts(
+            lineAmountsAfterLineDiscount = listOf(9_007_199_254_740_993L, 7L),
+            invoiceDiscountAmount = 1L,
+            taxAmount = 0L,
+            purchaseTaxRecoverable = null
+        )
+        assertEquals(listOf(1L, 0L), result.invoiceDiscountByLine)
+        assertEquals(9_007_199_254_740_999L, result.totalCost)
+    }
+
+    @Test
+    fun purchaseCostAllocationRejectsUnknownTaxPolicyAndExcessDiscount() {
+        assertThrows(IllegalArgumentException::class.java) {
+            allocatePurchaseInvoiceCosts(listOf(100L), 0L, 10L, null)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            allocatePurchaseInvoiceCosts(listOf(100L), 101L, 0L, null)
+        }
+    }
+
 }
