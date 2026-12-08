@@ -65,4 +65,36 @@ class InventoryCostMapperTest {
         val movement = InventoryCostMapper.toMovement(1L, applied, sourceId = 1L)
         InventoryCostMapper.toCostingEvent(movement.copy(quantityDelta = 2.0))
     }
+
+    @Test
+    fun replayIsDeterministicForEventsWithSameTimestampAndSequence() {
+        val opening = MovingAverageCosting.Event(
+            "00-opening", 1L, 0L, MovingAverageCosting.EventKind.OPENING, 10.0, 100L
+        )
+        val receipt = MovingAverageCosting.Event(
+            "a-receipt", 2L, 5L, MovingAverageCosting.EventKind.RECEIPT, 2.0, 200L
+        )
+        val issue = MovingAverageCosting.Event(
+            "z-issue", 2L, 5L, MovingAverageCosting.EventKind.ISSUE, 3.0
+        )
+
+        val forward = MovingAverageCosting.replay(listOf(opening, receipt, issue))
+        val reversed = MovingAverageCosting.replay(listOf(issue, opening, receipt))
+
+        assertEquals(forward, reversed)
+        assertEquals(listOf("00-opening", "a-receipt", "z-issue"), forward.map { it.event.sourceKey })
+        assertEquals(9.0, forward.last().state.quantity, 0.000001)
+        assertEquals(1_100L, forward.last().state.inventoryValue)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun replayRejectsDuplicateSourceKeyBeforeApplyingAnyEvent() {
+        val first = MovingAverageCosting.Event(
+            "invoice:12:line:3", 1L, 0L,
+            MovingAverageCosting.EventKind.OPENING, 4.0, 50L
+        )
+        val duplicate = first.copy(occurredAt = 2L, kind = MovingAverageCosting.EventKind.RECEIPT)
+        MovingAverageCosting.replay(listOf(first, duplicate))
+    }
+
 }
