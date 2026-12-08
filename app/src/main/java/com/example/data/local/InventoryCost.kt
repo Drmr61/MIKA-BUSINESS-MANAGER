@@ -78,5 +78,7 @@ data class InventoryCostMovement(
     @ColumnInfo(defaultValue = "0")
     val resultingKnownInventoryValue: Long = 0L,
     @ColumnInfo(defaultValue = "0")
-    val resultingShortageProvisionalValue: Long = 0L
+    val resultingShortageProvisionalValue: Long = 0L,
+    @ColumnInfo(defaultValue = "0")
+    val resultingHasKnownUnitCost: Boolean = false
 )

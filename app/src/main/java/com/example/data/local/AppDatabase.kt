@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         InventoryCostBalance::class,
         InventoryCostMovement::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -618,6 +618,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * A zero last-known unit cost can be a valid known cost. Persist the
+         * availability flag on every movement so state can be restored exactly.
+         * Historical rows default to false: their old schema cannot prove this fact.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingHasKnownUnitCost` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -738,7 +752,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_13_14,
                         MIGRATION_14_15,
                         MIGRATION_15_16,
-                        MIGRATION_16_17
+                        MIGRATION_16_17,
+                        MIGRATION_17_18
                     )
                     .addCallback(DatabaseCallback())
                     .build()

@@ -66,6 +66,7 @@ class InventoryCostMigrationTest {
         )
 
         AppDatabase.MIGRATION_16_17.migrate(db)
+        AppDatabase.MIGRATION_17_18.migrate(db)
 
         db.query(
             """
@@ -93,7 +94,7 @@ class InventoryCostMigrationTest {
                    resultingKnownQuantity, resultingUnknownQuantity,
                    resultingShortageQuantity, resultingKnownInventoryValue,
                    resultingShortageProvisionalValue, unitCostKnown,
-                   recognizedCostKnown, costVarianceKnown
+                   recognizedCostKnown, costVarianceKnown, resultingHasKnownUnitCost
             FROM inventory_cost_movements WHERE id = 9
             """.trimIndent()
         ).use { cursor ->
@@ -109,6 +110,8 @@ class InventoryCostMigrationTest {
             assertEquals(0, cursor.getInt(8))
             assertEquals(0, cursor.getInt(9))
             assertEquals(0, cursor.getInt(10))
+            // Legacy movements cannot prove whether the last known unit cost was available.
+            assertEquals(0, cursor.getInt(11))
         }
     }
 
