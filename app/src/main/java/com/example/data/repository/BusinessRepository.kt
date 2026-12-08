@@ -19,6 +19,7 @@ class BusinessRepository(private val database: AppDatabase) {
     private val noteDao = database.noteDao()
     private val loanDao = database.loanDao()
     private val auditLogDao = database.auditLogDao()
+    private val inventoryCostDao = database.inventoryCostDao()
 
     // --- Flows for UI ---
     val allCustomers: Flow<List<Customer>> = customerDao.getAllCustomers()
@@ -2931,6 +2932,91 @@ class BusinessRepository(private val database: AppDatabase) {
     suspend fun insertLoanInstallmentsDirect(items: List<LoanInstallment>) { loanDao.insertInstallments(items) }
     suspend fun insertAuditLogsDirect(items: List<AuditLog>) { auditLogDao.insertAll(items) }
 
+
+    /**
+     * Restores a complete costing ledger only when its event history is internally
+     * consistent and the target product has no conflicting local costing history.
+     * Existing complete ledgers are treated as idempotent duplicates; partial merges
+     * are refused because they could produce a misleading moving-average balance.
+     */
+    suspend fun restoreInventoryCostLedger(
+        expectedBalances: List<InventoryCostBalance>,
+        incomingMovements: List<InventoryCostMovement>
+    ) = database.withTransaction {
+        if (expectedBalances.isEmpty() && incomingMovements.isEmpty()) return@withTransaction
+        require(incomingMovements.isNotEmpty()) {
+            "بازیابی دفتر بهای تمام‌شده بدون رویدادهای مبنا مجاز نیست."
+        }
+        val balanceByProduct = expectedBalances.associateBy { it.productId }
+        require(balanceByProduct.size == expectedBalances.size) {
+            "در فایل پشتیبان، مانده بهای یک کالا تکراری است."
+        }
+        val movementsByProduct = incomingMovements.groupBy { it.productId }
+        require(balanceByProduct.keys == movementsByProduct.keys) {
+            "فهرست مانده‌ها با رویدادهای دفتر بهای تمام‌شده تطبیق ندارد."
+        }
+
+        for ((productId, productMovements) in movementsByProduct) {
+            require(productDao.getProductByIdDirect(productId) != null) {
+                "کالای مرجع دفتر بهای تمام‌شده در دستگاه مقصد وجود ندارد."
+            }
+            require(productMovements.all { it.productId == productId && it.id == 0L }) {
+                "شناسه یا ارتباط رویداد دفتر بهای تمام‌شده معتبر نیست."
+            }
+
+            val replayed = MovingAverageCosting.replay(
+                productMovements.map(InventoryCostMapper::toCostingEvent)
+            )
+            val movementByKey = productMovements.associateBy { it.sourceKey }
+            require(movementByKey.size == productMovements.size) {
+                "شناسه منبع تکراری در دفتر بهای تمام‌شده وجود دارد."
+            }
+            val rebuiltMovements = replayed.map { applied ->
+                val source = movementByKey.getValue(applied.event.sourceKey)
+                InventoryCostMapper.toMovement(
+                    productId = productId,
+                    applied = applied,
+                    sourceId = source.sourceId,
+                    sourceLineId = source.sourceLineId
+                )
+            }
+            require(rebuiltMovements.size == productMovements.size &&
+                rebuiltMovements.all { rebuilt ->
+                    val original = movementByKey.getValue(rebuilt.sourceKey)
+                    rebuilt.copy(id = 0L) == original.copy(id = 0L)
+                }) {
+                "اطلاعات محاسباتی رویدادهای دفتر بهای تمام‌شده با بازپخش آن‌ها سازگار نیست."
+            }
+
+            val expectedBalance = balanceByProduct.getValue(productId)
+            val rebuiltBalance = InventoryCostMapper.toBalance(
+                productId, replayed.last().state, expectedBalance.updatedAt
+            )
+            require(rebuiltBalance == expectedBalance) {
+                "مانده نهایی کالا با بازپخش دفتر بهای تمام‌شده سازگار نیست."
+            }
+
+            val localMovements = inventoryCostDao.getMovementsForProduct(productId)
+            val localBalance = inventoryCostDao.getBalance(productId)
+            if (localMovements.isNotEmpty() || localBalance != null) {
+                val sameMovements = localMovements.size == productMovements.size &&
+                    localMovements.all { local ->
+                        movementByKey[local.sourceKey]?.let { incoming ->
+                            local.copy(id = 0L) == incoming.copy(id = 0L)
+                        } == true
+                    }
+                require(sameMovements && localBalance?.copy(updatedAt = 0L) ==
+                    expectedBalance.copy(updatedAt = 0L)) {
+                    "برای این کالا دفتر بهای تمام‌شده دیگری در دستگاه مقصد وجود دارد؛ ادغام ناقص یا جایگزینی سابقه مجاز نیست."
+                }
+                continue
+            }
+
+            inventoryCostDao.insertMovements(rebuiltMovements)
+            inventoryCostDao.upsertBalance(rebuiltBalance)
+        }
+    }
+
     suspend fun getAllDataForBackup(): Map<String, Any> {
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
         // Strip sensitive credentials so password, salt, and raw PIN never leave the device
@@ -2953,7 +3039,9 @@ class BusinessRepository(private val database: AppDatabase) {
             "notes" to noteDao.getAllNotesDirect(),
             "loans" to loanDao.getAllLoansDirect(),
             "loan_installments" to loanDao.getAllInstallmentsDirect(),
-            "audit_logs" to auditLogDao.getAllDirect()
+            "audit_logs" to auditLogDao.getAllDirect(),
+            "inventory_cost_balances" to inventoryCostDao.getAllBalances(),
+            "inventory_cost_movements" to inventoryCostDao.getAllMovements()
         )
     }
 

@@ -15,8 +15,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 4)
-        root.put("schemaVersion", 4)
+        root.put("version", 5)
+        root.put("schemaVersion", 5)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
@@ -331,6 +331,63 @@ object BackupHelper {
             })
         }
         root.put("audit_logs", logsArray)
+
+
+        // 14. Auditable inventory-cost ledger. The balance is exported as a
+        // checkpoint, but restore verifies it by replaying the complete events.
+        @Suppress("UNCHECKED_CAST")
+        val costBalances = data["inventory_cost_balances"] as? List<InventoryCostBalance> ?: emptyList()
+        val costBalancesArray = JSONArray()
+        costBalances.forEach { balance ->
+            costBalancesArray.put(JSONObject().apply {
+                put("productId", balance.productId)
+                put("quantity", balance.quantity)
+                put("inventoryValue", balance.inventoryValue)
+                put("averageUnitCost", balance.averageUnitCost)
+                put("lastKnownUnitCost", balance.lastKnownUnitCost)
+                put("hasKnownUnitCost", balance.hasKnownUnitCost)
+                put("updatedAt", balance.updatedAt)
+                put("knownQuantity", balance.knownQuantity)
+                put("unknownQuantity", balance.unknownQuantity)
+                put("shortageQuantity", balance.shortageQuantity)
+                put("knownInventoryValue", balance.knownInventoryValue)
+                put("shortageProvisionalValue", balance.shortageProvisionalValue)
+            })
+        }
+        root.put("inventory_cost_balances", costBalancesArray)
+
+        @Suppress("UNCHECKED_CAST")
+        val costMovements = data["inventory_cost_movements"] as? List<InventoryCostMovement> ?: emptyList()
+        val costMovementsArray = JSONArray()
+        costMovements.forEach { movement ->
+            costMovementsArray.put(JSONObject().apply {
+                put("productId", movement.productId)
+                put("sourceKey", movement.sourceKey)
+                put("sourceType", movement.sourceType)
+                put("sourceId", movement.sourceId)
+                put("sourceLineId", movement.sourceLineId)
+                put("occurredAt", movement.occurredAt)
+                put("sequence", movement.sequence)
+                put("quantityDelta", movement.quantityDelta)
+                put("unitCost", movement.unitCost)
+                put("recognizedCost", movement.recognizedCost)
+                put("costVariance", movement.costVariance)
+                put("unitCostKnown", movement.unitCostKnown)
+                put("recognizedCostKnown", movement.recognizedCostKnown)
+                put("costVarianceKnown", movement.costVarianceKnown)
+                put("resultingQuantity", movement.resultingQuantity)
+                put("resultingInventoryValue", movement.resultingInventoryValue)
+                put("averageUnitCost", movement.averageUnitCost)
+                put("lastKnownUnitCost", movement.lastKnownUnitCost)
+                put("resultingKnownQuantity", movement.resultingKnownQuantity)
+                put("resultingUnknownQuantity", movement.resultingUnknownQuantity)
+                put("resultingShortageQuantity", movement.resultingShortageQuantity)
+                put("resultingKnownInventoryValue", movement.resultingKnownInventoryValue)
+                put("resultingShortageProvisionalValue", movement.resultingShortageProvisionalValue)
+                put("resultingHasKnownUnitCost", movement.resultingHasKnownUnitCost)
+            })
+        }
+        root.put("inventory_cost_movements", costMovementsArray)
 
         return root.toString(2)
     }
@@ -1201,6 +1258,69 @@ object BackupHelper {
                     }
                     if (list.isNotEmpty()) repository.insertAuditLogsDirect(onlyNewRecords(list, currentData["audit_logs"] as? List<AuditLog> ?: emptyList()) { it.id })
                 }
+
+                // Step 14: Restore the costing ledger only after products are present.
+                // Replaying the events validates every persisted calculation; an existing
+                // local ledger is never overwritten or partially merged.
+                if (root.has("inventory_cost_balances") || root.has("inventory_cost_movements")) {
+                    val balanceArray = root.optJSONArray("inventory_cost_balances")
+                        ?: throw IllegalArgumentException("بخش مانده‌های بهای موجودی در فایل پشتیبان معتبر نیست.")
+                    val movementArray = root.optJSONArray("inventory_cost_movements")
+                        ?: throw IllegalArgumentException("بخش رویدادهای بهای موجودی در فایل پشتیبان معتبر نیست.")
+                    val balances = buildList {
+                        for (index in 0 until balanceArray.length()) {
+                            val obj = balanceArray.getJSONObject(index)
+                            add(InventoryCostBalance(
+                                productId = obj.getLong("productId"),
+                                quantity = obj.getDouble("quantity"),
+                                inventoryValue = obj.getLong("inventoryValue"),
+                                averageUnitCost = obj.getLong("averageUnitCost"),
+                                lastKnownUnitCost = obj.getLong("lastKnownUnitCost"),
+                                hasKnownUnitCost = obj.getBoolean("hasKnownUnitCost"),
+                                updatedAt = obj.getLong("updatedAt"),
+                                knownQuantity = obj.getDouble("knownQuantity"),
+                                unknownQuantity = obj.getDouble("unknownQuantity"),
+                                shortageQuantity = obj.getDouble("shortageQuantity"),
+                                knownInventoryValue = obj.getLong("knownInventoryValue"),
+                                shortageProvisionalValue = obj.getLong("shortageProvisionalValue")
+                            ))
+                        }
+                    }
+                    val movements = buildList {
+                        for (index in 0 until movementArray.length()) {
+                            val obj = movementArray.getJSONObject(index)
+                            add(InventoryCostMovement(
+                                id = 0L,
+                                productId = obj.getLong("productId"),
+                                sourceKey = obj.getString("sourceKey"),
+                                sourceType = obj.getString("sourceType"),
+                                sourceId = obj.getLong("sourceId"),
+                                sourceLineId = obj.getLong("sourceLineId"),
+                                occurredAt = obj.getLong("occurredAt"),
+                                sequence = obj.getLong("sequence"),
+                                quantityDelta = obj.getDouble("quantityDelta"),
+                                unitCost = obj.getLong("unitCost"),
+                                recognizedCost = obj.getLong("recognizedCost"),
+                                costVariance = obj.getLong("costVariance"),
+                                unitCostKnown = obj.getBoolean("unitCostKnown"),
+                                recognizedCostKnown = obj.getBoolean("recognizedCostKnown"),
+                                costVarianceKnown = obj.getBoolean("costVarianceKnown"),
+                                resultingQuantity = obj.getDouble("resultingQuantity"),
+                                resultingInventoryValue = obj.getLong("resultingInventoryValue"),
+                                averageUnitCost = obj.getLong("averageUnitCost"),
+                                lastKnownUnitCost = obj.getLong("lastKnownUnitCost"),
+                                resultingKnownQuantity = obj.getDouble("resultingKnownQuantity"),
+                                resultingUnknownQuantity = obj.getDouble("resultingUnknownQuantity"),
+                                resultingShortageQuantity = obj.getDouble("resultingShortageQuantity"),
+                                resultingKnownInventoryValue = obj.getLong("resultingKnownInventoryValue"),
+                                resultingShortageProvisionalValue = obj.getLong("resultingShortageProvisionalValue"),
+                                resultingHasKnownUnitCost = obj.getBoolean("resultingHasKnownUnitCost")
+                            ))
+                        }
+                    }
+                    repository.restoreInventoryCostLedger(balances, movements)
+                }
+
             }
 
             true
