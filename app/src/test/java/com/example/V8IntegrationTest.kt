@@ -7320,6 +7320,122 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_migration_18_19_adds_unknown_cost_snapshot_to_legacy_invoice_items() {
+        val dbName = "migration_18_19_invoice_cost_snapshot_test"
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(object : SupportSQLiteOpenHelper.Callback(18) {
+                    override fun onCreate(db: SupportSQLiteDatabase) {
+                        db.execSQL("""
+                            CREATE TABLE invoice_items (
+                                id INTEGER PRIMARY KEY NOT NULL,
+                                invoiceId INTEGER NOT NULL,
+                                productId INTEGER NOT NULL,
+                                productName TEXT NOT NULL,
+                                unit TEXT NOT NULL,
+                                quantity REAL NOT NULL,
+                                unitPrice INTEGER NOT NULL,
+                                discount INTEGER NOT NULL,
+                                totalPrice INTEGER NOT NULL,
+                                purchaseUnitCost INTEGER,
+                                sourceInvoiceItemId INTEGER
+                            )
+                        """.trimIndent())
+                        db.execSQL("""
+                            INSERT INTO invoice_items (
+                                id, invoiceId, productId, productName, unit, quantity,
+                                unitPrice, discount, totalPrice, purchaseUnitCost, sourceInvoiceItemId
+                            ) VALUES (1, 2, 3, 'کالای قدیمی', 'عدد', 2.0, 500, 0, 1000, 300, NULL)
+                        """.trimIndent())
+                    }
+                    override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                })
+                .build()
+        )
+        try {
+            val sqliteDb = helper.writableDatabase
+            AppDatabase.MIGRATION_18_19.migrate(sqliteDb)
+            sqliteDb.query(
+                "SELECT recognizedCost, recognizedCostKnown FROM invoice_items WHERE id = 1"
+            ).use { cursor ->
+                assertTrue(cursor.moveToFirst())
+                assertTrue(cursor.isNull(0))
+                assertEquals(0, cursor.getInt(1))
+            }
+            val columns = mutableMapOf<String, Pair<Int, String?>>()
+            sqliteDb.query("PRAGMA table_info(invoice_items)").use { cursor ->
+                val nameIndex = cursor.getColumnIndex("name")
+                val notNullIndex = cursor.getColumnIndex("notnull")
+                val defaultIndex = cursor.getColumnIndex("dflt_value")
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIndex)
+                    if (name == "recognizedCost" || name == "recognizedCostKnown") {
+                        columns[name] = cursor.getInt(notNullIndex) to cursor.getString(defaultIndex)
+                    }
+                }
+            }
+            assertEquals(2, columns.size)
+            assertEquals(0, columns["recognizedCost"]!!.first)
+            assertEquals(1, columns["recognizedCostKnown"]!!.first)
+            assertEquals("0", columns["recognizedCostKnown"]!!.second)
+        } finally {
+            helper.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun test_invoice_item_recognized_cost_snapshot_survives_backup_restore() = runBlocking {
+        val productId = repository.saveProduct(Product(name = "کالای آزمون بهای فروش", currentStock = 0.0))
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-SNAPSHOT-BACKUP-1",
+                type = "فروش",
+                status = "پیش‌نویس",
+                subtotal = 1500L,
+                finalTotal = 1500L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای فروش",
+                    quantity = 2.0,
+                    unitPrice = 500L,
+                    totalPrice = 1000L,
+                    recognizedCost = 640L,
+                    recognizedCostKnown = true
+                ),
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای فروش",
+                    quantity = 1.0,
+                    unitPrice = 500L,
+                    totalPrice = 500L,
+                    recognizedCost = null,
+                    recognizedCostKnown = false
+                )
+            )
+        )
+        val backupJson = BackupHelper.createBackupJson(repository)
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, targetRepository))
+            val restored = targetDb.invoiceDao().getItemsForInvoiceDirect(invoiceId)
+            assertEquals(2, restored.size)
+            assertEquals(640L, restored[0].recognizedCost)
+            assertTrue(restored[0].recognizedCostKnown)
+            assertNull(restored[1].recognizedCost)
+            assertFalse(restored[1].recognizedCostKnown)
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
     fun test_backup_round_trip_restores_inventory_cost_ledger_and_is_idempotent() = runBlocking {
         val backupJson = createInventoryCostBackupForTest()
         val sourceMovements = db.inventoryCostDao().getAllMovements()

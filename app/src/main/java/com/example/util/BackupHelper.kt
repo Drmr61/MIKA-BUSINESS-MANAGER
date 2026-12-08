@@ -147,6 +147,8 @@ object BackupHelper {
             obj.put("unitPrice", item.unitPrice)
             if (item.purchaseUnitCost != null) obj.put("purchaseUnitCost", item.purchaseUnitCost)
             if (item.sourceInvoiceItemId != null) obj.put("sourceInvoiceItemId", item.sourceInvoiceItemId)
+            if (item.recognizedCost != null) obj.put("recognizedCost", item.recognizedCost)
+            obj.put("recognizedCostKnown", item.recognizedCostKnown)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -647,6 +649,15 @@ object BackupHelper {
             } else {
                 incoming.optLong("purchaseUnitCost", 0L)
             }
+            val incomingRecognizedCost = if (!incoming.has("recognizedCost")) {
+                old.recognizedCost
+            } else if (incoming.isNull("recognizedCost")) {
+                null
+            } else {
+                incoming.optLong("recognizedCost", 0L)
+            }
+            val incomingRecognizedCostKnown =
+                incoming.optBoolean("recognizedCostKnown", old.recognizedCostKnown)
             (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
                 old.productId != incoming.optLong("productId", old.productId) ||
                 old.productName != incoming.optString("productName", old.productName) ||
@@ -654,6 +665,8 @@ object BackupHelper {
                 old.quantity != incoming.optDouble("quantity", old.quantity) ||
                 old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
                 old.purchaseUnitCost != incomingPurchaseCost ||
+                old.recognizedCost != incomingRecognizedCost ||
+                old.recognizedCostKnown != incomingRecognizedCostKnown ||
                 old.discount != incoming.optLong("discount", old.discount) ||
                 old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
         }
@@ -954,6 +967,11 @@ object BackupHelper {
                                 (!sourceItem.has("purchaseUnitCost") ||
                                     local.purchaseUnitCost == if (sourceItem.isNull("purchaseUnitCost")) null
                                     else sourceItem.optLong("purchaseUnitCost", 0L)) &&
+                                (!sourceItem.has("recognizedCost") ||
+                                    local.recognizedCost == if (sourceItem.isNull("recognizedCost")) null
+                                    else sourceItem.optLong("recognizedCost", 0L)) &&
+                                (!sourceItem.has("recognizedCostKnown") ||
+                                    local.recognizedCostKnown == sourceItem.optBoolean("recognizedCostKnown")) &&
                                 local.discount == sourceItem.optLong("discount", local.discount) &&
                                 local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
                         }
@@ -988,6 +1006,10 @@ object BackupHelper {
                                     obj.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
                                         ?.let { sourceInvoiceItemIdMap[it] ?: it }
                                 } else null,
+                                recognizedCost = if (obj.has("recognizedCost") && !obj.isNull("recognizedCost")) {
+                                    obj.optLong("recognizedCost", 0L)
+                                } else null,
+                                recognizedCostKnown = obj.optBoolean("recognizedCostKnown", false),
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
                             )

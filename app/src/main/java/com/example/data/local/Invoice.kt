@@ -63,5 +63,8 @@ data class InvoiceItem(
     val discount: Long = 0L,
     val totalPrice: Long = 0L, // quantity * unitPrice - discount
     val purchaseUnitCost: Long? = null, // بهای خرید هر واحد در زمان ثبت ردیف فاکتور
-    val sourceInvoiceItemId: Long? = null // ردیف فاکتور فروش اصلی برای برگشت فروش
+    val sourceInvoiceItemId: Long? = null, // ردیف فاکتور فروش اصلی برای برگشت فروش
+    val recognizedCost: Long? = null, // کل بهای تمام‌شده شناسایی‌شده ردیف در زمان قطعی‌شدن فروش
+    @ColumnInfo(defaultValue = "0")
+    val recognizedCostKnown: Boolean = false // عدد صفر بدون این پرچم به معنی بهای قطعی نیست
 )

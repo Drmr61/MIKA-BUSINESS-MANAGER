@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         InventoryCostBalance::class,
         InventoryCostMovement::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -632,6 +632,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Store the recognized total cost snapshot on each invoice line.
+         * Historical lines remain explicitly unknown; never infer their cost
+         * from the current product purchase price during migration.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `recognizedCost` INTEGER")
+                db.execSQL(
+                    "ALTER TABLE `invoice_items` ADD COLUMN `recognizedCostKnown` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -753,7 +767,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_14_15,
                         MIGRATION_15_16,
                         MIGRATION_16_17,
-                        MIGRATION_17_18
+                        MIGRATION_17_18,
+                        MIGRATION_18_19
                     )
                     .addCallback(DatabaseCallback())
                     .build()
