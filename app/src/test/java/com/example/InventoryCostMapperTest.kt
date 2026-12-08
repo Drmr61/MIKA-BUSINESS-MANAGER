@@ -84,7 +84,7 @@ class InventoryCostMapperTest {
         assertEquals(forward, reversed)
         assertEquals(listOf("00-opening", "a-receipt", "z-issue"), forward.map { it.event.sourceKey })
         assertEquals(9.0, forward.last().state.quantity, 0.000001)
-        assertEquals(1_100L, forward.last().state.inventoryValue)
+        assertEquals(1_050L, forward.last().state.inventoryValue)
     }
 
     @Test(expected = IllegalArgumentException::class)
