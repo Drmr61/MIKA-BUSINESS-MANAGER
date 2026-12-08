@@ -145,4 +145,17 @@ class InventoryCostMapperTest {
         assertEquals(applied.map { it.state.hasKnownUnitCost }, persisted.map { it.resultingHasKnownUnitCost })
     }
 
+    @Test
+    fun exactTotalCostSurvivesMovementRoundTrip() {
+        val event = MovingAverageCosting.Event(
+            "fractional-receipt", 1L, 0L,
+            MovingAverageCosting.EventKind.RECEIPT, 0.3, 333L,
+            unitCostKnown = true, totalCost = 100L
+        )
+        val applied = MovingAverageCosting.replay(listOf(event)).single()
+        val movement = InventoryCostMapper.toMovement(7L, applied, sourceId = 8L)
+        assertEquals(100L, movement.totalCost)
+        assertEquals(event, InventoryCostMapper.toCostingEvent(movement))
+    }
+
 }

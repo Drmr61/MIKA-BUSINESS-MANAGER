@@ -373,6 +373,7 @@ object BackupHelper {
                 put("sequence", movement.sequence)
                 put("quantityDelta", movement.quantityDelta)
                 put("unitCost", movement.unitCost)
+                movement.totalCost?.let { put("totalCost", it) }
                 put("recognizedCost", movement.recognizedCost)
                 put("costVariance", movement.costVariance)
                 put("unitCostKnown", movement.unitCostKnown)
@@ -1328,6 +1329,7 @@ object BackupHelper {
                                 sequence = obj.getLong("sequence"),
                                 quantityDelta = obj.getDouble("quantityDelta"),
                                 unitCost = obj.getLong("unitCost"),
+                                totalCost = if (obj.has("totalCost") && !obj.isNull("totalCost")) obj.getLong("totalCost") else null,
                                 recognizedCost = obj.getLong("recognizedCost"),
                                 costVariance = obj.getLong("costVariance"),
                                 unitCostKnown = obj.getBoolean("unitCostKnown"),

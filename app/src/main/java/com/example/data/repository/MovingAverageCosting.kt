@@ -37,12 +37,13 @@ internal object MovingAverageCosting {
         val costVarianceKnown: Boolean = true
     )
 
-    fun opening(quantity: Double, unitCost: Long, costIsKnown: Boolean = true): State {
+    fun opening(quantity: Double, unitCost: Long, costIsKnown: Boolean = true, totalCost: Long? = null): State {
         require(quantity.isFinite()) { "مقدار موجودی افتتاحیه معتبر نیست." }
         require(unitCost >= 0L) { "بهای واحد نمی‌تواند منفی باشد." }
+        require(totalCost == null || (totalCost >= 0L && costIsKnown && quantity > EPS)) { "بهای کل افتتاحیه فقط برای موجودی مثبت با بهای معلوم مجاز است." }
         return when {
             quantity > EPS && costIsKnown ->
-                build(knownQty = quantity, knownValue = safeMoney(quantity * unitCost.toDouble()),
+                build(knownQty = quantity, knownValue = totalCost ?: safeMoney(quantity * unitCost.toDouble()),
                     unknownQty = 0.0, shortageQty = 0.0, shortageValue = 0L,
                     lastCost = unitCost, hasLastCost = true)
             quantity > EPS ->
@@ -58,18 +59,21 @@ internal object MovingAverageCosting {
         }
     }
 
-    fun receive(state: State, quantity: Double, unitCost: Long, unitCostKnown: Boolean = true): Result {
+    fun receive(state: State, quantity: Double, unitCost: Long, unitCostKnown: Boolean = true, totalCost: Long? = null): Result {
         requireValid(state)
         require(quantity.isFinite() && quantity > 0.0) { "مقدار ورود باید مثبت و معتبر باشد." }
         require(unitCost >= 0L) { "بهای خرید واحد نمی‌تواند منفی باشد." }
+        require(totalCost == null || (totalCost >= 0L && unitCostKnown)) { "بهای کل ورود فقط برای بهای معلوم و غیرمنفی مجاز است." }
+        val receiptValue = totalCost ?: if (unitCostKnown) safeMoney(quantity * unitCost.toDouble()) else 0L
 
         val covered = minOf(quantity, state.shortageQuantity)
         val remainingShortage = (state.shortageQuantity - covered).coerceAtLeast(0.0)
         val actualCoveredKnown = unitCostKnown
         val varianceKnown = covered <= EPS || (state.hasKnownUnitCost && actualCoveredKnown)
+        val coveredValue = if (covered > EPS && unitCostKnown) proportionalCost(receiptValue, covered, quantity) else 0L
+        val remainingValue = Math.subtractExact(receiptValue, coveredValue)
         val variance = if (covered > EPS && varianceKnown) {
-            safeMoney(covered * unitCost.toDouble()) -
-                safeMoney(covered * state.lastKnownUnitCost.toDouble())
+            Math.subtractExact(coveredValue, safeMoney(covered * state.lastKnownUnitCost.toDouble()))
         } else 0L
         val remainingReceipt = (quantity - covered).coerceAtLeast(0.0)
         val shortageValue = if (remainingShortage > EPS && state.hasKnownUnitCost) {
@@ -81,7 +85,7 @@ internal object MovingAverageCosting {
         val unknownQty = state.unknownQuantity
         val nextKnownQty = if (unitCostKnown) knownQty + remainingReceipt else knownQty
         val nextKnownValue = if (unitCostKnown) {
-            safeAdd(knownValue, safeMoney(remainingReceipt * unitCost.toDouble()))
+            safeAdd(knownValue, remainingValue)
         } else knownValue
         val nextUnknownQty = if (unitCostKnown) unknownQty else unknownQty + remainingReceipt
         // Do not let a partial receipt assign its cost to the still-unresolved
@@ -110,14 +114,16 @@ internal object MovingAverageCosting {
         state: State,
         quantity: Double,
         originalSaleUnitCost: Long,
-        originalSaleCostKnown: Boolean = true
+        originalSaleCostKnown: Boolean = true,
+        totalCost: Long? = null
     ): Result {
         require(originalSaleUnitCost >= 0L) { "بهای تاریخی فروش معتبر نیست." }
-        val received = receive(state, quantity, originalSaleUnitCost, originalSaleCostKnown)
+        require(totalCost == null || (totalCost >= 0L && originalSaleCostKnown)) { "بهای کل برگشت فروش فقط برای بهای تاریخی معلوم مجاز است." }
+        val received = receive(state, quantity, originalSaleUnitCost, originalSaleCostKnown, totalCost)
         // A sales return reverses the original sale's cost. Keep this amount separate
         // from shortage variance, and never mark an unknown historical cost as known.
         val returnedCost = if (originalSaleCostKnown) {
-            safeMoney(quantity * originalSaleUnitCost.toDouble())
+            totalCost ?: safeMoney(quantity * originalSaleUnitCost.toDouble())
         } else 0L
         return received.copy(
             recognizedCost = returnedCost,
@@ -195,7 +201,8 @@ internal object MovingAverageCosting {
         val kind: EventKind,
         val quantity: Double,
         val unitCost: Long = 0L,
-        val unitCostKnown: Boolean = true
+        val unitCostKnown: Boolean = true,
+        val totalCost: Long? = null
     )
 
     data class AppliedEvent(
@@ -219,6 +226,8 @@ internal object MovingAverageCosting {
             "مقدار رویداد بهای موجودی معتبر نیست؛ فقط موجودی افتتاحیه می‌تواند منفی باشد."
         }
 
+        require(events.all { event -> event.totalCost == null || (event.totalCost >= 0L && event.unitCostKnown && event.kind in setOf(EventKind.OPENING, EventKind.RECEIPT, EventKind.SALES_RETURN) && (event.kind != EventKind.OPENING || event.quantity > EPS)) }) { "بهای کل رویداد با نوع یا وضعیت بهای آن سازگار نیست." }
+
         val ordered = events.sortedWith(compareBy<Event> { it.occurredAt }
             .thenBy { it.sequence }.thenBy { it.sourceKey })
         var state = opening(0.0, 0L, costIsKnown = false)
@@ -232,12 +241,12 @@ internal object MovingAverageCosting {
                         "موجودی افتتاحیه باید اولین رویداد دفتر بهای کالا باشد."
                     }
                     openingSeen = true
-                    Result(opening(event.quantity, event.unitCost, event.unitCostKnown))
+                    Result(opening(event.quantity, event.unitCost, event.unitCostKnown, event.totalCost))
                 }
-                EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost, event.unitCostKnown)
+                EventKind.RECEIPT -> receive(state, event.quantity, event.unitCost, event.unitCostKnown, event.totalCost)
                 EventKind.ISSUE -> issue(state, event.quantity)
                 EventKind.SALES_RETURN -> returnFromSale(
-                    state, event.quantity, event.unitCost, event.unitCostKnown
+                    state, event.quantity, event.unitCost, event.unitCostKnown, event.totalCost
                 )
                 EventKind.PURCHASE_RETURN -> returnToSupplier(state, event.quantity)
             }

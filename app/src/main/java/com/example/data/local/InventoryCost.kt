@@ -80,5 +80,7 @@ data class InventoryCostMovement(
     @ColumnInfo(defaultValue = "0")
     val resultingShortageProvisionalValue: Long = 0L,
     @ColumnInfo(defaultValue = "0")
-    val resultingHasKnownUnitCost: Boolean = false
+    val resultingHasKnownUnitCost: Boolean = false,
+    /** Exact source total for incoming events; null for legacy/unit-only movements. */
+    val totalCost: Long? = null
 )

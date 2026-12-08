@@ -206,4 +206,30 @@ class InventoryCostMigrationTest {
         }
     }
 
+    @Test
+    fun migration20To21AddsNullableExactTotalAndLeavesLegacyMovementUnknown() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(20) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        val db = helper!!.writableDatabase
+        db.execSQL("""
+            CREATE TABLE inventory_cost_movements (
+                id INTEGER PRIMARY KEY NOT NULL,
+                productId INTEGER NOT NULL,
+                sourceKey TEXT NOT NULL
+            )
+        """.trimIndent())
+        db.execSQL("INSERT INTO inventory_cost_movements (id, productId, sourceKey) VALUES (1, 5, 'legacy')")
+        AppDatabase.MIGRATION_20_21.migrate(db)
+        db.query("SELECT totalCost FROM inventory_cost_movements WHERE id = 1").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+        }
+    }
+
 }

@@ -81,7 +81,8 @@ internal object InventoryCostMapper {
             resultingShortageQuantity = state.shortageQuantity,
             resultingKnownInventoryValue = state.knownInventoryValue,
             resultingShortageProvisionalValue = state.shortageProvisionalValue,
-            resultingHasKnownUnitCost = state.hasKnownUnitCost
+            resultingHasKnownUnitCost = state.hasKnownUnitCost,
+            totalCost = event.totalCost
         )
     }
 
@@ -110,7 +111,8 @@ internal object InventoryCostMapper {
             kind = kind,
             quantity = if (kind == MovingAverageCosting.EventKind.OPENING) delta else kotlin.math.abs(delta),
             unitCost = movement.unitCost,
-            unitCostKnown = movement.unitCostKnown
+            unitCostKnown = movement.unitCostKnown,
+            totalCost = movement.totalCost
         )
     }
 }

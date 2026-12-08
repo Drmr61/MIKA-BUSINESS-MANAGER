@@ -393,4 +393,22 @@ class MovingAverageCostingTest {
         MovingAverageCosting.opening(quantity = 1.0, unitCost = Long.MAX_VALUE)
     }
 
+    @Test
+    fun exactReceiptTotalCostIsPreservedAcrossFractionalIssues() {
+        val received = MovingAverageCosting.receive(
+            MovingAverageCosting.opening(0.0, 0L, costIsKnown = false),
+            quantity = 0.3,
+            unitCost = 333L,
+            totalCost = 100L
+        )
+        val first = MovingAverageCosting.issue(received.state, 0.1)
+        val second = MovingAverageCosting.issue(first.state, 0.2)
+
+        assertEquals(33L, first.recognizedCost)
+        assertEquals(67L, second.recognizedCost)
+        assertEquals(100L, first.recognizedCost + second.recognizedCost)
+        assertEquals(0L, second.state.inventoryValue)
+        assertEquals(0.0, second.state.quantity, 0.000001)
+    }
+
 }
