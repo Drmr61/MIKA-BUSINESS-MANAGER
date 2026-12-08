@@ -80,10 +80,14 @@ secrets {
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
-// Robolectric downloads Android framework jars at test runtime. Use Maven Central's
-// canonical endpoint instead of repo1.maven.org, which can return HTTP 429 in CI.
+// Robolectric fetches Android framework jars at test runtime. Use Google's Maven Central
+// mirror here as well; the canonical Maven Central endpoint is currently returning HTTP 429
+// for Robolectric artifacts in GitHub Actions.
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
-  systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
+  systemProperty(
+    "robolectric.dependency.repo.url",
+    "https://maven-central.storage-download.googleapis.com/maven2"
+  )
 }
 
 // Some unused dependencies are commented out below instead of being removed.
