@@ -7988,7 +7988,7 @@ class V8IntegrationTest {
             rejected = expected.message?.contains("بدون هیچ رویداد") == true
         }
 
-        assertTrue(rejected, "ثبت قطعی باید هنگام وجود مانده بدون گردش متوقف شود.")
+        assertTrue("ثبت قطعی باید هنگام وجود مانده بدون گردش متوقف شود.", rejected)
         assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
         assertNull(db.invoiceDao().getInvoiceByNumberDirect("ORPHAN-COST-GUARD-01"))
         assertEquals(orphanBalance, db.inventoryCostDao().getBalance(productId))
