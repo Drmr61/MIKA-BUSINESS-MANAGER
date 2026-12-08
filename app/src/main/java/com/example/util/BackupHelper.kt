@@ -755,12 +755,16 @@ object BackupHelper {
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
-            val currentData = repository.getAllDataForBackup()
-            rejectIdentityConflicts(root, currentData)
 
-            // Restore is append-only for existing records: an older backup must never
-            // replace current balances, stock, cheque status, invoice settlements or history.
+            // Keep the preflight snapshot, identity-conflict checks, and every restore
+            // write in one transaction so concurrent changes cannot invalidate the
+            // assumptions used to decide which records are safe to append.
             repository.runInTransaction {
+                val currentData = repository.getAllDataForBackup()
+                rejectIdentityConflicts(root, currentData)
+
+                // Restore is append-only for existing records: an older backup must never
+                // replace current balances, stock, cheque status, invoice settlements or history.
                 fun <T> onlyNewRecords(items: List<T>, existing: List<T>, idOf: (T) -> Long): List<T> {
                     val existingIds = existing.mapTo(HashSet(), idOf)
                     return items.filter { idOf(it) <= 0L || idOf(it) !in existingIds }
