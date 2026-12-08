@@ -3017,14 +3017,17 @@ class BusinessRepository(private val database: AppDatabase) {
         }
     }
 
-    suspend fun getAllDataForBackup(): Map<String, Any> {
+    suspend fun getAllDataForBackup(): Map<String, Any> = database.withTransaction {
+        // Read every table from one consistent database snapshot. In particular, the
+        // costing balances and their replayable movements must never come from
+        // different points in time if an inventory operation runs during export.
         val settings = accountAndSettingsDao.getSettingsDirect() ?: BusinessSettings()
         // Strip sensitive credentials so password, salt, and raw PIN never leave the device
         val sanitizedSettings = settings.copy(
             pinCode = "",
             passwordHash = ""
         )
-        return mapOf(
+        mapOf(
             "customers" to customerDao.getAllCustomersDirect(),
             "products" to productDao.getAllProductsDirect(),
             "invoices" to invoiceDao.getAllInvoicesDirect(),
