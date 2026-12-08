@@ -183,4 +183,27 @@ class InventoryCostMigrationTest {
             assertEquals(0, cursor.getInt(2))
         }
     }
+
+    @Test
+    fun migration19To20_preservesInvoicesAndLeavesLegacyTaxTreatmentUnknown() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(19) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+            }).build()
+        helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        val db = helper!!.writableDatabase
+        db.execSQL("CREATE TABLE invoices (id INTEGER PRIMARY KEY NOT NULL, invoiceNumber TEXT NOT NULL, taxAmount INTEGER NOT NULL)")
+        db.execSQL("INSERT INTO invoices (id, invoiceNumber, taxAmount) VALUES (7, 'OLD-PURCHASE', 1250)")
+        AppDatabase.MIGRATION_19_20.migrate(db)
+        db.query("SELECT invoiceNumber, taxAmount, purchaseTaxRecoverable FROM invoices WHERE id = 7").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("OLD-PURCHASE", cursor.getString(0))
+            assertEquals(1250L, cursor.getLong(1))
+            assertTrue(cursor.isNull(2))
+        }
+    }
+
 }

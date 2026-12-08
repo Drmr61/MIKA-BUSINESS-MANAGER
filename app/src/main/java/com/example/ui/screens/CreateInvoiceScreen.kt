@@ -153,6 +153,12 @@ fun CreateInvoiceScreen(
     var discountInput by remember(editKey) { mutableStateOf(CurrencyFormatter.formatInput((editingInvoice?.invoice?.discountAmount ?: 0L).toString())) }
     var isTaxEnabled by remember(editKey) { mutableStateOf((editingInvoice?.invoice?.taxAmount ?: 0L) > 0L || (editingInvoice?.invoice?.taxPercent ?: 0.0) > 0.0) }
     var taxPercentInput by remember(editKey) { mutableStateOf(initialTaxPct) }
+    var purchaseTaxRecoverable by remember(editKey) {
+        mutableStateOf(editingInvoice?.invoice?.purchaseTaxRecoverable)
+    }
+    val effectivePurchaseTaxRecoverable = if (isPurchaseReturn) {
+        selectedSourceInvoice?.purchaseTaxRecoverable
+    } else purchaseTaxRecoverable
 
     // Multi-Payment List (Simultaneous Payments: Cash, POS, Transfer, Cheque)
     val paymentDrafts = remember(editKey) { mutableStateListOf<InvoicePaymentDraft>() }
@@ -307,6 +313,9 @@ fun CreateInvoiceScreen(
                         isTaxEnabled -> parsedTaxPercent
                         else -> 0.0
                     },
+                    purchaseTaxRecoverable = if (invoiceType in listOf("خرید", "برگشت_خرید")) {
+                        effectivePurchaseTaxRecoverable
+                    } else null,
                     finalTotal = finalTotal,
                     paidAmount = effectiveTotalPaid,
                     remainingBalance = (finalTotal - effectiveTotalPaid).coerceAtLeast(0L),
@@ -416,6 +425,11 @@ fun CreateInvoiceScreen(
                             }
                             if (isReturnInvoice && selectedSourceInvoice == null) {
                                 errorMessage = if (isSalesReturn) "ابتدا فاکتور فروش اصلی را انتخاب کنید." else "ابتدا فاکتور خرید اصلی را انتخاب کنید."
+                                return@TextButton
+                            }
+
+                            if (invoiceType == "خرید" && taxAmount > 0L && purchaseTaxRecoverable == null) {
+                                errorMessage = "مشخص کنید مالیات این فاکتور خرید قابل استرداد است یا باید در بهای تمام‌شده کالا منظور شود."
                                 return@TextButton
                             }
 
@@ -811,6 +825,28 @@ fun CreateInvoiceScreen(
                                     )
                                 }
                             }
+                        }
+
+                        if (invoiceType == "خرید" && taxAmount > 0L) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("وضعیت مالیات خرید برای محاسبه بهای تمام‌شده", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = purchaseTaxRecoverable == true, onClick = { purchaseTaxRecoverable = true })
+                                Text("قابل استرداد است؛ خارج از بهای موجودی")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(selected = purchaseTaxRecoverable == false, onClick = { purchaseTaxRecoverable = false })
+                                Text("قابل استرداد نیست؛ به بهای موجودی اضافه شود")
+                            }
+                        } else if (isPurchaseReturn && (selectedSourceInvoice?.taxAmount ?: 0L) > 0L) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = if (effectivePurchaseTaxRecoverable == true) "مالیات فاکتور اصلی قابل استرداد بوده و در برگشت نیز از بهای موجودی جدا می‌ماند."
+                                else if (effectivePurchaseTaxRecoverable == false) "مالیات فاکتور اصلی قابل استرداد نبوده و نحوه برخورد آن در برگشت از فاکتور اصلی پیروی می‌کند."
+                                else "وضعیت مالیاتی فاکتور اصلی قدیمی مشخص نیست؛ برای حفظ سوابق، مقدار تاریخی تغییر نمی‌کند.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
 
                         Divider(modifier = Modifier.padding(vertical = 12.dp))

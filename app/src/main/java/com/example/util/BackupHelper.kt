@@ -118,6 +118,7 @@ object BackupHelper {
             obj.put("discountAmount", inv.discountAmount)
             obj.put("taxAmount", inv.taxAmount)
             obj.put("taxPercent", inv.taxPercent)
+            if (inv.purchaseTaxRecoverable != null) obj.put("purchaseTaxRecoverable", inv.purchaseTaxRecoverable)
             obj.put("finalTotal", inv.finalTotal)
             obj.put("paidAmount", inv.paidAmount)
             obj.put("remainingBalance", inv.remainingBalance)
@@ -910,6 +911,7 @@ object BackupHelper {
                                 discountAmount = obj.optLong("discountAmount", 0L),
                                 taxAmount = obj.optLong("taxAmount", 0L),
                                 taxPercent = obj.optDouble("taxPercent", 0.0),
+                                purchaseTaxRecoverable = if (obj.has("purchaseTaxRecoverable") && !obj.isNull("purchaseTaxRecoverable")) obj.optBoolean("purchaseTaxRecoverable") else null,
                                 finalTotal = obj.optLong("finalTotal", 0L),
                                 paidAmount = obj.optLong("paidAmount", 0L),
                                 remainingBalance = obj.optLong("remainingBalance", 0L),

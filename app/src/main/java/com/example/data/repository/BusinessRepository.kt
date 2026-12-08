@@ -290,6 +290,18 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        require(
+            normalizedInvoice.type == "خرید" || normalizedInvoice.type == "برگشت_خرید" ||
+                normalizedInvoice.purchaseTaxRecoverable == null
+        ) {
+            "نحوه برخورد مالیات قابل استرداد فقط برای فاکتور خرید یا برگشت خرید قابل ثبت است."
+        }
+        if (normalizedInvoice.type == "خرید" && normalizedInvoice.taxAmount > 0L) {
+            require(normalizedInvoice.purchaseTaxRecoverable != null) {
+                "برای محاسبه بهای تمام‌شده، وضعیت قابل استرداد بودن مالیات فاکتور خرید را مشخص کنید."
+            }
+        }
+
         // A sales return must point to one finalized original sale and to its exact
         // source lines. Validate cumulative returned quantities before any stock,
         // customer-balance, cheque, or ledger effects are changed.
@@ -412,6 +424,9 @@ class BusinessRepository(private val database: AppDatabase) {
             }
             require(normalizedInvoice.customerId == sourceInvoice.customerId) {
                 "تأمین‌کننده برگشت باید با تأمین‌کننده فاکتور اصلی یکسان باشد."
+            }
+            require(normalizedInvoice.purchaseTaxRecoverable == sourceInvoice.purchaseTaxRecoverable) {
+                "نحوه برخورد مالیات در برگشت خرید باید دقیقاً مطابق فاکتور خرید اصلی باشد."
             }
             if (normalizedInvoice.id > 0L) {
                 val existingReturn = invoiceDao.getInvoiceByIdDirect(normalizedInvoice.id)

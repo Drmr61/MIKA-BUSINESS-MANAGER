@@ -29,6 +29,7 @@ data class Invoice(
     val taxAmount: Long = 0L, // مبلغ مالیات همین فاکتور
     @ColumnInfo(defaultValue = "0.0")
     val taxPercent: Double = 0.0, // نرخ مالیات ثبت‌شده برای همین فاکتور؛ مستقل از تنظیمات پیش‌فرض
+    val purchaseTaxRecoverable: Boolean? = null, // null یعنی وضعیت مالیاتی خرید هنوز مشخص نشده است
     val finalTotal: Long = 0L, // مبلغ نهایی قابل پرداخت
     val paidAmount: Long = 0L, // مبلغ پرداخت شده
     val remainingBalance: Long = 0L, // مانده بدهی / بستانکاری فاکتور

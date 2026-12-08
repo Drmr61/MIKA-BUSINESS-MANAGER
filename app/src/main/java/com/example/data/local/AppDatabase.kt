@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         InventoryCostBalance::class,
         InventoryCostMovement::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -646,6 +646,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Legacy purchase invoices have no reliable recoverability classification.
+        // Keep this nullable rather than inventing a historical tax treatment.
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `invoices` ADD COLUMN `purchaseTaxRecoverable` INTEGER")
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -768,7 +776,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_15_16,
                         MIGRATION_16_17,
                         MIGRATION_17_18,
-                        MIGRATION_18_19
+                        MIGRATION_18_19,
+                        MIGRATION_19_20
                     )
                     .addCallback(DatabaseCallback())
                     .build()
