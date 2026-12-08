@@ -97,4 +97,52 @@ class InventoryCostMapperTest {
         MovingAverageCosting.replay(listOf(first, duplicate))
     }
 
+
+    @Test
+    fun movementPersistenceRoundTripPreservesCostRecognitionAndVarianceMetadata() {
+        val events = listOf(
+            MovingAverageCosting.Event(
+                "opening", 1L, 0L, MovingAverageCosting.EventKind.OPENING, 2.0, 100L
+            ),
+            MovingAverageCosting.Event(
+                "issue", 2L, 0L, MovingAverageCosting.EventKind.ISSUE, 4.0
+            ),
+            MovingAverageCosting.Event(
+                "receipt", 3L, 0L, MovingAverageCosting.EventKind.RECEIPT, 3.0, 120L
+            ),
+            MovingAverageCosting.Event(
+                "sales-return", 4L, 0L, MovingAverageCosting.EventKind.SALES_RETURN, 1.0, 90L
+            ),
+            MovingAverageCosting.Event(
+                "purchase-return", 5L, 0L, MovingAverageCosting.EventKind.PURCHASE_RETURN, 1.0
+            )
+        )
+        val applied = MovingAverageCosting.replay(events)
+        val persisted = applied.mapIndexed { index, item ->
+            InventoryCostMapper.toMovement(
+                productId = 77L,
+                applied = item,
+                sourceId = 1_000L + index,
+                sourceLineId = 2_000L + index
+            )
+        }
+
+        assertEquals(events, persisted.map(InventoryCostMapper::toCostingEvent))
+        assertEquals(applied, MovingAverageCosting.replay(persisted.map(InventoryCostMapper::toCostingEvent)))
+        assertEquals(listOf(0L, 400L, 0L, 90L, 105L), persisted.map { it.recognizedCost })
+        assertEquals(listOf(true, true, true, true, true), persisted.map { it.recognizedCostKnown })
+        assertEquals(listOf(0L, 0L, 40L, 0L, 0L), persisted.map { it.costVariance })
+        assertEquals(listOf(true, true, true, true, true), persisted.map { it.costVarianceKnown })
+        assertEquals(listOf(1_000L, 1_001L, 1_002L, 1_003L, 1_004L), persisted.map { it.sourceId })
+        assertEquals(listOf(2_000L, 2_001L, 2_002L, 2_003L, 2_004L), persisted.map { it.sourceLineId })
+        assertEquals(applied.map { it.state.quantity }, persisted.map { it.resultingQuantity })
+        assertEquals(applied.map { it.state.inventoryValue }, persisted.map { it.resultingInventoryValue })
+        assertEquals(applied.map { it.state.knownQuantity }, persisted.map { it.resultingKnownQuantity })
+        assertEquals(applied.map { it.state.unknownQuantity }, persisted.map { it.resultingUnknownQuantity })
+        assertEquals(applied.map { it.state.shortageQuantity }, persisted.map { it.resultingShortageQuantity })
+        assertEquals(applied.map { it.state.knownInventoryValue }, persisted.map { it.resultingKnownInventoryValue })
+        assertEquals(applied.map { it.state.shortageProvisionalValue }, persisted.map { it.resultingShortageProvisionalValue })
+        assertEquals(applied.map { it.state.hasKnownUnitCost }, persisted.map { it.resultingHasKnownUnitCost })
+    }
+
 }
