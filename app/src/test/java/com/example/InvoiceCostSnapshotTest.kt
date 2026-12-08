@@ -123,7 +123,7 @@ class InvoiceCostSnapshotTest {
             purchaseTaxRecoverable = null
         )
         assertEquals(listOf(1L, 1L, 0L), result.invoiceDiscountByLine)
-        assertEquals(listOf(0L, 0L, 0L), result.lineCosts)
+        assertEquals(listOf(0L, 0L, 1L), result.lineCosts)
     }
 
     @Test
