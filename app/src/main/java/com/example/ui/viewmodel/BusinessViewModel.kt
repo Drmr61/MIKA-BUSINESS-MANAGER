@@ -123,11 +123,24 @@ internal fun calculateGrossProfit(
             var knownCost = 0L
             var invoiceHasUnknownCost = false
             items.forEach { item ->
-                val unitCost = item.purchaseUnitCost
-                val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
+                // Prefer the exact total COGS snapshot captured when this line was
+                // finalized. Older invoices fall back only to their explicitly
+                // stored historical unit-cost snapshot; never consult current product cost.
+                val recognizedCost = item.recognizedCost
+                val hasRecognizedCost = item.recognizedCostKnown && recognizedCost != null
+                val legacyUnitCost = item.purchaseUnitCost
+                val extendedCost = if (hasRecognizedCost) {
+                    recognizedCost!!.toDouble()
+                } else {
+                    item.quantity * (legacyUnitCost ?: 0L).toDouble()
+                }
+                val costIsValid = if (item.recognizedCostKnown) {
+                    recognizedCost != null && recognizedCost >= 0L
+                } else {
+                    legacyUnitCost != null && legacyUnitCost >= 0L
+                }
                 if (
-                    unitCost == null ||
-                    unitCost < 0L ||
+                    !costIsValid ||
                     !item.quantity.isFinite() ||
                     item.quantity <= 0.0 ||
                     !extendedCost.isFinite() ||

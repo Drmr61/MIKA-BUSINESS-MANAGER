@@ -4424,6 +4424,29 @@ class V8IntegrationTest {
             InvoiceItem(invoiceId = 5L, productId = 2L, quantity = 1.0, unitPrice = 100L, purchaseUnitCost = 50L, totalPrice = 100L)
         )
 
+        // Exact recognized COGS snapshots take precedence over a unit-cost estimate.
+        val snapshotProfit = calculateGrossProfit(
+            listOf(
+                Invoice(id = 6L, invoiceNumber = "PROFIT-SNAPSHOT", type = "فروش", finalTotal = 100L, status = "قطعی"),
+                Invoice(id = 7L, invoiceNumber = "PROFIT-SNAPSHOT-RETURN", type = "برگشت_فروش", finalTotal = 20L, status = "قطعی")
+            ),
+            listOf(
+                InvoiceItem(
+                    invoiceId = 6L, productId = 1L, quantity = 2.0, unitPrice = 50L,
+                    purchaseUnitCost = 30L, recognizedCost = 47L, recognizedCostKnown = true,
+                    totalPrice = 100L
+                ),
+                InvoiceItem(
+                    invoiceId = 7L, productId = 1L, quantity = 1.0, unitPrice = 20L,
+                    purchaseUnitCost = 30L, recognizedCost = 23L, recognizedCostKnown = true,
+                    totalPrice = 20L
+                )
+            )
+        )
+        assertEquals(56L, snapshotProfit.knownAmount)
+        assertTrue(snapshotProfit.isComplete)
+        assertEquals(0, snapshotProfit.unknownCostLineCount)
+
         // Known historical costs contribute 10 + 50 - 10 + 40 = 90.
         // The legacy line has no historical cost, so the result must be explicitly incomplete.
         val profit = calculateGrossProfit(invoices, items)
