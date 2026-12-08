@@ -284,6 +284,41 @@ internal object MovingAverageCosting {
             state.shortageQuantity >= -EPS && state.knownInventoryValue >= 0L &&
             state.shortageProvisionalValue >= 0L && state.averageUnitCost >= 0L &&
             state.lastKnownUnitCost >= 0L) { "اطلاعات بهای موجودی معتبر نیست." }
+
+        // Validate the persisted layers against their derived net state before
+        // applying another event. This prevents a stale/corrupt balance from
+        // silently contaminating every subsequent costing calculation.
+        val expectedQuantity = state.knownQuantity + state.unknownQuantity - state.shortageQuantity
+        require(expectedQuantity.isFinite() &&
+            kotlin.math.abs(state.quantity - expectedQuantity) <=
+            EPS * maxOf(1.0, kotlin.math.abs(expectedQuantity))) {
+            "مقدار خالص موجودی با لایه‌های معلوم، نامعلوم و کسری سازگار نیست."
+        }
+
+        val expectedInventoryValue = Math.subtractExact(
+            state.knownInventoryValue, state.shortageProvisionalValue
+        )
+        require(state.inventoryValue == expectedInventoryValue) {
+            "ارزش خالص موجودی با ارزش لایه‌ها و کسری سازگار نیست."
+        }
+
+        val expectedAverage = if (state.knownQuantity > EPS) {
+            val average = state.knownInventoryValue.toDouble() / state.knownQuantity
+            require(average.isFinite() && average < Long.MAX_VALUE.toDouble()) {
+                "میانگین بهای موجودی از محدوده عددی معتبر خارج است."
+            }
+            average.toLong()
+        } else 0L
+        require(state.averageUnitCost == expectedAverage) {
+            "میانگین بهای واحد با ارزش و مقدار موجودی دارای بهای معلوم سازگار نیست."
+        }
+
+        val expectedShortageValue = if (state.hasKnownUnitCost && state.shortageQuantity > EPS) {
+            safeMoney(state.shortageQuantity * state.lastKnownUnitCost.toDouble())
+        } else 0L
+        require(state.shortageProvisionalValue == expectedShortageValue) {
+            "ارزش موقت کسری با آخرین بهای معتبر کالا سازگار نیست."
+        }
     }
 
     private fun proportionalCost(remainingValue: Long, quantity: Double, remainingQuantity: Double): Long {
