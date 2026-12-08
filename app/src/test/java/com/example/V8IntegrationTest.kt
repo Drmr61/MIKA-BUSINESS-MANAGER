@@ -7577,4 +7577,366 @@ class V8IntegrationTest {
         assertTrue(db.inventoryCostDao().getAllBalances().isEmpty())
     }
 
+
+    @Test
+    fun test_exact_purchase_line_total_drives_fractional_sale_cost_snapshots() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون بهای کل اعشاری", currentStock = 0.0)
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-EXACT-PURCHASE-01",
+                type = "خرید",
+                subtotal = 100L,
+                finalTotal = 100L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای کل اعشاری",
+                    quantity = 0.3,
+                    unitPrice = 334L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val purchaseMovement = db.inventoryCostDao().getMovementsForProduct(productId)
+            .single { it.sourceType == MovingAverageCosting.EventKind.RECEIPT.name }
+        assertEquals(100L, purchaseMovement.totalCost)
+
+        val firstSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-EXACT-SALE-01",
+                type = "فروش",
+                subtotal = 100L,
+                finalTotal = 100L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای کل اعشاری",
+                    quantity = 0.1,
+                    unitPrice = 1_000L,
+                    totalPrice = 100L
+                )
+            )
+        )
+        val secondSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-EXACT-SALE-02",
+                type = "فروش",
+                subtotal = 200L,
+                finalTotal = 200L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای کل اعشاری",
+                    quantity = 0.2,
+                    unitPrice = 1_000L,
+                    totalPrice = 200L
+                )
+            )
+        )
+
+        val firstCost = db.invoiceDao().getItemsForInvoiceDirect(firstSaleId).single()
+        val secondCost = db.invoiceDao().getItemsForInvoiceDirect(secondSaleId).single()
+        assertEquals(33L, firstCost.recognizedCost)
+        assertTrue(firstCost.recognizedCostKnown)
+        assertEquals(67L, secondCost.recognizedCost)
+        assertTrue(secondCost.recognizedCostKnown)
+        assertEquals(100L, firstCost.recognizedCost!! + secondCost.recognizedCost!!)
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+        assertEquals(0L, db.inventoryCostDao().getBalance(productId)!!.inventoryValue)
+    }
+
+    @Test
+    fun test_editing_earlier_purchase_replays_later_sale_cost_snapshot() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون بازپخش بهای خرید", currentStock = 0.0)
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-REPLAY-PURCHASE-01",
+                type = "خرید",
+                subtotal = 200L,
+                finalTotal = 200L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بازپخش بهای خرید",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-REPLAY-SALE-01",
+                type = "فروش",
+                subtotal = 200L,
+                finalTotal = 200L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بازپخش بهای خرید",
+                    quantity = 1.0,
+                    unitPrice = 200L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        assertEquals(100L, db.invoiceDao().getItemsForInvoiceDirect(saleId).single().recognizedCost)
+
+        val originalPurchase = db.invoiceDao().getInvoiceByIdDirect(purchaseId)!!
+        val originalLine = db.invoiceDao().getItemsForInvoiceDirect(purchaseId).single()
+        repository.saveInvoiceWithItems(
+            originalPurchase.copy(subtotal = 300L, finalTotal = 300L),
+            listOf(originalLine.copy(unitPrice = 150L, totalPrice = 300L))
+        )
+
+        val revisedSaleLine = db.invoiceDao().getItemsForInvoiceDirect(saleId).single()
+        assertEquals(150L, revisedSaleLine.recognizedCost)
+        assertTrue(revisedSaleLine.recognizedCostKnown)
+        val balance = db.inventoryCostDao().getBalance(productId)!!
+        assertEquals(1.0, balance.quantity, 0.000001)
+        assertEquals(150L, balance.inventoryValue)
+    }
+
+    @Test
+    fun test_partial_sales_returns_reverse_exact_original_recognized_cost() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون برگشت بهای دقیق", currentStock = 0.0)
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-RETURN-PURCHASE-01",
+                type = "خرید",
+                subtotal = 101L,
+                finalTotal = 101L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت بهای دقیق",
+                    quantity = 1.0,
+                    unitPrice = 101L,
+                    totalPrice = 101L
+                )
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-RETURN-SALE-01",
+                type = "فروش",
+                subtotal = 1_000L,
+                finalTotal = 1_000L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون برگشت بهای دقیق",
+                    quantity = 1.0,
+                    unitPrice = 1_000L,
+                    totalPrice = 1_000L
+                )
+            )
+        )
+        val sourceLine = db.invoiceDao().getItemsForInvoiceDirect(saleId).single()
+        assertEquals(101L, sourceLine.recognizedCost)
+
+        val firstReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-RETURN-01",
+                type = "برگشت_فروش",
+                subtotal = 300L,
+                finalTotal = 300L,
+                sourceInvoiceId = saleId
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourceLine.productName,
+                    quantity = 0.3,
+                    unitPrice = 1_000L,
+                    totalPrice = 300L,
+                    sourceInvoiceItemId = sourceLine.id
+                )
+            )
+        )
+        val secondReturnId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-RETURN-02",
+                type = "برگشت_فروش",
+                subtotal = 700L,
+                finalTotal = 700L,
+                sourceInvoiceId = saleId
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = sourceLine.productName,
+                    quantity = 0.7,
+                    unitPrice = 1_000L,
+                    totalPrice = 700L,
+                    sourceInvoiceItemId = sourceLine.id
+                )
+            )
+        )
+
+        val firstReturnCost = db.invoiceDao().getItemsForInvoiceDirect(firstReturnId).single()
+        val secondReturnCost = db.invoiceDao().getItemsForInvoiceDirect(secondReturnId).single()
+        assertEquals(30L, firstReturnCost.recognizedCost)
+        assertEquals(71L, secondReturnCost.recognizedCost)
+        assertTrue(firstReturnCost.recognizedCostKnown)
+        assertTrue(secondReturnCost.recognizedCostKnown)
+        assertEquals(101L, firstReturnCost.recognizedCost!! + secondReturnCost.recognizedCost!!)
+        assertEquals(1.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+        assertEquals(101L, db.inventoryCostDao().getBalance(productId)!!.inventoryValue)
+    }
+
+
+
+    @Test
+    fun test_manual_stock_adjustments_enter_cost_ledger_as_unknown_cost_events() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون اصلاح دستی موجودی", currentStock = 2.0)
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = 1.0,
+            type = "ورود_دستی",
+            reason = "ورود بدون سند خرید"
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = -1.0,
+            type = "خروج_دستی",
+            reason = "اصلاح مقدار موجودی"
+        )
+
+        val balance = db.inventoryCostDao().getBalance(productId)!!
+        assertEquals(2.0, balance.quantity, 0.000001)
+        assertEquals(2.0, balance.unknownQuantity, 0.000001)
+        assertEquals(0.0, balance.knownQuantity, 0.000001)
+        assertEquals(3, db.inventoryCostDao().getMovementsForProduct(productId).size)
+    }
+
+
+
+    @Test
+    fun test_cost_ledger_keeps_legacy_opening_stock_unknown_even_with_unit_snapshot() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای آزمون بهای افتتاحیه نامعلوم",
+                purchasePrice = 999L,
+                currentStock = 1.0
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-UNKNOWN-OPENING-SALE",
+                type = "فروش",
+                subtotal = 1_500L,
+                finalTotal = 1_500L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون بهای افتتاحیه نامعلوم",
+                    quantity = 1.0,
+                    unitPrice = 1_500L,
+                    totalPrice = 1_500L,
+                    purchaseUnitCost = 999L
+                )
+            )
+        )
+
+        val saleLine = db.invoiceDao().getItemsForInvoiceDirect(saleId).single()
+        assertFalse(saleLine.recognizedCostKnown)
+        assertEquals(999L, saleLine.purchaseUnitCost)
+        assertEquals(0.0, db.inventoryCostDao().getBalance(productId)!!.quantity, 0.000001)
+    }
+
+
+
+    @Test
+    fun test_purchase_discount_and_tax_recoverability_are_reflected_in_inventory_costs() = runBlocking {
+        val nonRecoverableFirst = repository.saveProduct(
+            Product(name = "کالای مالیات غیرقابل استرداد اول", currentStock = 0.0)
+        )
+        val nonRecoverableSecond = repository.saveProduct(
+            Product(name = "کالای مالیات غیرقابل استرداد دوم", currentStock = 0.0)
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-TAX-NONRECOVERABLE-01",
+                type = "خرید",
+                subtotal = 400L,
+                discountAmount = 40L,
+                taxAmount = 36L,
+                finalTotal = 396L,
+                purchaseTaxRecoverable = false
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = nonRecoverableFirst,
+                    productName = "کالای مالیات غیرقابل استرداد اول",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                ),
+                InvoiceItem(
+                    productId = nonRecoverableSecond,
+                    productName = "کالای مالیات غیرقابل استرداد دوم",
+                    quantity = 1.0,
+                    unitPrice = 300L,
+                    totalPrice = 300L
+                )
+            )
+        )
+        assertEquals(99L, db.inventoryCostDao().getBalance(nonRecoverableFirst)!!.inventoryValue)
+        assertEquals(297L, db.inventoryCostDao().getBalance(nonRecoverableSecond)!!.inventoryValue)
+
+        val recoverableFirst = repository.saveProduct(
+            Product(name = "کالای مالیات قابل استرداد اول", currentStock = 0.0)
+        )
+        val recoverableSecond = repository.saveProduct(
+            Product(name = "کالای مالیات قابل استرداد دوم", currentStock = 0.0)
+        )
+        repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-TAX-RECOVERABLE-01",
+                type = "خرید",
+                subtotal = 400L,
+                discountAmount = 40L,
+                taxAmount = 36L,
+                finalTotal = 396L,
+                purchaseTaxRecoverable = true
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = recoverableFirst,
+                    productName = "کالای مالیات قابل استرداد اول",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L
+                ),
+                InvoiceItem(
+                    productId = recoverableSecond,
+                    productName = "کالای مالیات قابل استرداد دوم",
+                    quantity = 1.0,
+                    unitPrice = 300L,
+                    totalPrice = 300L
+                )
+            )
+        )
+        assertEquals(90L, db.inventoryCostDao().getBalance(recoverableFirst)!!.inventoryValue)
+        assertEquals(270L, db.inventoryCostDao().getBalance(recoverableSecond)!!.inventoryValue)
+    }
+
+
 }

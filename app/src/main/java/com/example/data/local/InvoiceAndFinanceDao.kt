@@ -70,7 +70,10 @@ interface InvoiceDao {
     suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertInvoiceItems(items: List<InvoiceItem>)
+    suspend fun insertInvoiceItems(items: List<InvoiceItem>): List<Long>
+
+    @Update
+    suspend fun updateInvoiceItems(items: List<InvoiceItem>)
 
     @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
     suspend fun deleteItemsForInvoice(invoiceId: Long)

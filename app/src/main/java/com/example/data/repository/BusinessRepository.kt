@@ -646,7 +646,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
             )
         }
-        invoiceDao.insertInvoiceItems(mappedItems)
+        val insertedItemIds = invoiceDao.insertInvoiceItems(mappedItems)
+        require(insertedItemIds.size == mappedItems.size) {
+            "شناسه ردیف‌های فاکتور پس از ذخیره‌سازی کامل دریافت نشد."
+        }
+        val persistedItems = mappedItems.mapIndexed { index, item -> item.copy(id = insertedItemIds[index]) }
 
         val mappedPayments = payments.map { it.copy(invoiceId = invoiceId, invoiceNumber = effectiveInvoiceNumber) }
         val persistedPayments: List<InvoicePayment> = if (mappedPayments.isNotEmpty()) {
@@ -658,7 +662,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (finalInvoice.status == "قطعی") {
             applyFinalizedInvoiceEffects(
                 invoice = finalInvoice,
-                items = mappedItems,
+                items = persistedItems,
                 payments = persistedPayments,
                 preservedClearedChequeIds = preservedClearedChequeIds
             )
@@ -671,6 +675,256 @@ class BusinessRepository(private val database: AppDatabase) {
             description = "${finalInvoice.type} شماره ${finalInvoice.invoiceNumber} ثبت شد"
         )
         invoiceId
+    }
+
+    /**
+     * Replays the product's complete cost history after adding/removing source events.
+     * Earlier edits can change the valuation of every later issue, so snapshots are rebuilt.
+     */
+    private suspend fun rebuildInventoryCostLedger(
+        productId: Long,
+        openingQuantityIfEmpty: Double,
+        removeInvoiceId: Long? = null,
+        newEvents: List<Triple<MovingAverageCosting.Event, Long, Long>> = emptyList()
+    ): Map<String, MovingAverageCosting.AppliedEvent> {
+        require(openingQuantityIfEmpty.isFinite()) { "موجودی افتتاحیه دفتر بهای کالا معتبر نیست." }
+        val existing = inventoryCostDao.getMovementsForProduct(productId)
+        val retained = existing.filterNot { movement ->
+            removeInvoiceId != null && movement.sourceKey.startsWith("invoice:$removeInvoiceId:")
+        }
+        val events = ArrayList<MovingAverageCosting.Event>(retained.size + newEvents.size + 1)
+        val sources = HashMap<String, Pair<Long, Long>>(retained.size + newEvents.size + 1)
+        retained.forEach { movement ->
+            val event = InventoryCostMapper.toCostingEvent(movement)
+            require(sources.put(event.sourceKey, movement.sourceId to movement.sourceLineId) == null) {
+                "شناسه منبع تکراری در دفتر بهای کالا وجود دارد."
+            }
+            events += event
+        }
+        if (events.isEmpty()) {
+            val opening = MovingAverageCosting.Event(
+                sourceKey = "opening:$productId:cutover",
+                occurredAt = Long.MIN_VALUE,
+                sequence = Long.MIN_VALUE,
+                kind = MovingAverageCosting.EventKind.OPENING,
+                quantity = openingQuantityIfEmpty,
+                unitCost = 0L,
+                unitCostKnown = false
+            )
+            events += opening
+            sources[opening.sourceKey] = 0L to 0L
+        }
+        newEvents.forEach { (event, sourceId, sourceLineId) ->
+            require(sources.put(event.sourceKey, sourceId to sourceLineId) == null) {
+                "این رویداد قبلاً در دفتر بهای موجودی ثبت شده است: ${event.sourceKey}"
+            }
+            events += event
+        }
+
+        val applied = MovingAverageCosting.replay(events)
+        val product = productDao.getProductByIdDirect(productId)
+            ?: throw IllegalArgumentException("کالای دفتر بهای موجودی یافت نشد.")
+        val calculatedQuantity = applied.lastOrNull()?.state?.quantity ?: 0.0
+        val tolerance = 1e-8 * maxOf(1.0, kotlin.math.abs(product.currentStock))
+        require(kotlin.math.abs(calculatedQuantity - product.currentStock) <= tolerance) {
+            "موجودی فیزیکی کالا با دفتر بهای آن تطابق ندارد؛ برای جلوگیری از ثبت بهای نادرست، عملیات متوقف شد."
+        }
+
+        val movements = applied.map { row ->
+            val source = sources[row.event.sourceKey]
+                ?: throw IllegalStateException("شناسه منبع رویداد بهای کالا پیدا نشد.")
+            InventoryCostMapper.toMovement(
+                productId = productId,
+                applied = row,
+                sourceId = source.first,
+                sourceLineId = source.second
+            )
+        }
+        inventoryCostDao.deleteMovementsForProduct(productId)
+        inventoryCostDao.insertMovements(movements)
+        inventoryCostDao.upsertBalance(InventoryCostMapper.toBalance(productId, applied.last().state))
+
+        // Cost snapshots on invoice lines are part of the accounting record.
+        // Replaying an earlier invoice can change later sales' recognized costs.
+        val storedItemsById = invoiceDao.getAllInvoiceItemsDirect().associateBy { it.id }
+        val refreshedSnapshots = applied.mapNotNull { row ->
+            if (row.event.kind !in setOf(
+                    MovingAverageCosting.EventKind.ISSUE,
+                    MovingAverageCosting.EventKind.SALES_RETURN
+                )
+            ) return@mapNotNull null
+            val source = sources[row.event.sourceKey] ?: return@mapNotNull null
+            val lineId = source.second
+            if (lineId <= 0L) return@mapNotNull null
+            val stored = storedItemsById[lineId] ?: return@mapNotNull null
+            if (stored.invoiceId != source.first) return@mapNotNull null
+            stored.copy(
+                recognizedCost = row.recognizedCost.takeIf { row.recognizedCostKnown },
+                recognizedCostKnown = row.recognizedCostKnown
+            )
+        }
+        if (refreshedSnapshots.isNotEmpty()) {
+            invoiceDao.updateInvoiceItems(refreshedSnapshots)
+        }
+        return applied.associateBy { it.event.sourceKey }
+    }
+
+    private fun unitCostFromExactTotal(totalCost: Long, quantity: Double): Long {
+        require(totalCost >= 0L && quantity.isFinite() && quantity > 0.0) {
+            "مبلغ کل یا مقدار برای محاسبه بهای واحد معتبر نیست."
+        }
+        return java.math.BigDecimal.valueOf(totalCost)
+            .divide(java.math.BigDecimal.valueOf(quantity), 0, java.math.RoundingMode.HALF_UP)
+            .longValueExact()
+    }
+
+    private fun totalCostFromUnitSnapshot(unitCost: Long, quantity: Double): Long {
+        require(unitCost >= 0L && quantity.isFinite() && quantity > 0.0) {
+            "بهای واحد یا مقدار تاریخی برای محاسبه بهای کل معتبر نیست."
+        }
+        return java.math.BigDecimal.valueOf(unitCost)
+            .multiply(java.math.BigDecimal.valueOf(quantity))
+            .setScale(0, java.math.RoundingMode.DOWN)
+            .longValueExact()
+    }
+
+    /** Build the invoice's stock-cost events using exact line totals. */
+    private suspend fun applyInventoryCosting(invoice: Invoice, items: List<InvoiceItem>) {
+        val purchaseAllocation = if (invoice.type == "خرید" && items.isNotEmpty()) {
+            allocatePurchaseInvoiceCosts(
+                lineAmountsAfterLineDiscount = items.map { it.totalPrice },
+                invoiceDiscountAmount = invoice.discountAmount,
+                taxAmount = invoice.taxAmount,
+                purchaseTaxRecoverable = invoice.purchaseTaxRecoverable
+            )
+        } else null
+
+        val allInvoices = if (invoice.type == "برگشت_فروش") invoiceDao.getAllInvoicesDirect() else emptyList()
+        val allItems = if (invoice.type == "برگشت_فروش") invoiceDao.getAllInvoiceItemsDirect() else emptyList()
+        val sourceSaleItems = if (invoice.type == "برگشت_فروش") {
+            val sourceId = invoice.sourceInvoiceId
+                ?: throw IllegalArgumentException("فاکتور اصلی برگشت فروش مشخص نیست.")
+            invoiceDao.getItemsForInvoiceDirect(sourceId).associateBy { it.id }
+        } else emptyMap()
+        val priorReturnIds = if (invoice.type == "برگشت_فروش") {
+            allInvoices.asSequence()
+                .filter {
+                    it.type == "برگشت_فروش" && it.sourceInvoiceId == invoice.sourceInvoiceId &&
+                        it.id != invoice.id && it.status == "قطعی"
+                }
+                .map { it.id }
+                .toSet()
+        } else emptySet()
+        val previouslyReturned = if (invoice.type == "برگشت_فروش") {
+            allItems.asSequence()
+                .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
+                .groupBy { it.sourceInvoiceItemId!! }
+                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        } else emptyMap()
+
+        val groupedEvents = LinkedHashMap<Long, MutableList<Triple<MovingAverageCosting.Event, Long, Long>>>()
+        items.forEachIndexed { index, item ->
+            val product = productDao.getProductByIdDirect(item.productId)
+            if (product == null || product.isService) return@forEachIndexed
+            val sourceKey = "invoice:${invoice.id}:line:${item.id}"
+            val event = when (invoice.type) {
+                "خرید" -> {
+                    val totalCost = purchaseAllocation!!.lineCosts[index]
+                    MovingAverageCosting.Event(
+                        sourceKey = sourceKey,
+                        occurredAt = invoice.timestamp,
+                        sequence = item.id,
+                        kind = MovingAverageCosting.EventKind.RECEIPT,
+                        quantity = item.quantity,
+                        unitCost = unitCostFromExactTotal(totalCost, item.quantity),
+                        unitCostKnown = true,
+                        totalCost = totalCost
+                    )
+                }
+                "فروش" -> MovingAverageCosting.Event(
+                    sourceKey = sourceKey,
+                    occurredAt = invoice.timestamp,
+                    sequence = item.id,
+                    kind = MovingAverageCosting.EventKind.ISSUE,
+                    quantity = item.quantity,
+                    unitCost = 0L,
+                    unitCostKnown = false
+                )
+                "برگشت_فروش" -> {
+                    val sourceLineId = item.sourceInvoiceItemId
+                        ?: throw IllegalArgumentException("ردیف برگشت فروش به ردیف اصلی متصل نیست.")
+                    val sourceLine = sourceSaleItems[sourceLineId]
+                        ?: throw IllegalArgumentException("ردیف اصلی برگشت فروش پیدا نشد.")
+                    val originalTotalCost = when {
+                        sourceLine.recognizedCostKnown -> sourceLine.recognizedCost
+                            ?: throw IllegalStateException("پرچم بهای تاریخی معلوم است اما مبلغ بهای آن خالی است.")
+                        sourceLine.purchaseUnitCost != null ->
+                            totalCostFromUnitSnapshot(sourceLine.purchaseUnitCost, sourceLine.quantity)
+                        else -> null
+                    }
+                    val totalCost = originalTotalCost?.let {
+                        allocateCumulativeReturnCost(
+                            originalTotalCost = it,
+                            originalQuantity = sourceLine.quantity,
+                            previouslyReturnedQuantity = previouslyReturned[sourceLineId] ?: 0.0,
+                            thisReturnQuantity = item.quantity
+                        )
+                    }
+                    MovingAverageCosting.Event(
+                        sourceKey = sourceKey,
+                        occurredAt = invoice.timestamp,
+                        sequence = item.id,
+                        kind = MovingAverageCosting.EventKind.SALES_RETURN,
+                        quantity = item.quantity,
+                        unitCost = totalCost?.let { unitCostFromExactTotal(it, item.quantity) } ?: 0L,
+                        unitCostKnown = totalCost != null,
+                        totalCost = totalCost
+                    )
+                }
+                "برگشت_خرید" -> MovingAverageCosting.Event(
+                    sourceKey = sourceKey,
+                    occurredAt = invoice.timestamp,
+                    sequence = item.id,
+                    kind = MovingAverageCosting.EventKind.PURCHASE_RETURN,
+                    quantity = item.quantity,
+                    unitCost = 0L,
+                    unitCostKnown = false
+                )
+                else -> return@forEachIndexed
+            }
+            groupedEvents.getOrPut(item.productId) { mutableListOf() }
+                .add(Triple(event, invoice.id, item.id))
+        }
+
+        groupedEvents.forEach { (productId, events) ->
+            val product = productDao.getProductByIdDirect(productId)
+                ?: throw IllegalArgumentException("کالای فاکتور در زمان ثبت بهای موجودی یافت نشد.")
+            val netDelta = events.sumOf { (event, _, _) ->
+                when (event.kind) {
+                    MovingAverageCosting.EventKind.OPENING -> event.quantity
+                    MovingAverageCosting.EventKind.RECEIPT,
+                    MovingAverageCosting.EventKind.SALES_RETURN -> event.quantity
+                    MovingAverageCosting.EventKind.ISSUE,
+                    MovingAverageCosting.EventKind.PURCHASE_RETURN -> -event.quantity
+                }
+            }
+            val applied = rebuildInventoryCostLedger(
+                productId = productId,
+                openingQuantityIfEmpty = product.currentStock - netDelta,
+                newEvents = events
+            )
+            if (invoice.type == "فروش" || invoice.type == "برگشت_فروش") {
+                val updatedItems = items.filter { it.productId == productId }.map { item ->
+                    val result = applied["invoice:${invoice.id}:line:${item.id}"]
+                        ?: throw IllegalStateException("نتیجه محاسبه بهای ردیف فاکتور پیدا نشد.")
+                    item.copy(
+                        recognizedCost = result.recognizedCost.takeIf { result.recognizedCostKnown },
+                        recognizedCostKnown = result.recognizedCostKnown
+                    )
+                }
+                invoiceDao.updateInvoiceItems(updatedItems)
+            }
+        }
     }
 
     private suspend fun applyFinalizedInvoiceEffects(
@@ -749,6 +1003,9 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             }
         }
+
+        // Costing is persisted in the same Room transaction as physical stock.
+        applyInventoryCosting(invoice, items)
 
         // 2. Update Customer / Supplier Account Balance
         if (invoice.customerId > 0) {
@@ -1101,6 +1358,20 @@ class BusinessRepository(private val database: AppDatabase) {
                         timestamp = System.currentTimeMillis(),
                         dateShamsi = PersianDateHelper.getTodayPersianString()
                     )
+                )
+            }
+        }
+
+        // Remove the old invoice valuation events and replay all later events.
+        // This is required for edits/cancellations because weighted-average issues
+        // after the changed invoice may have different recognized costs.
+        items.map { it.productId }.distinct().forEach { productId ->
+            val product = productDao.getProductByIdDirect(productId)
+            if (product != null && !product.isService) {
+                rebuildInventoryCostLedger(
+                    productId = productId,
+                    openingQuantityIfEmpty = product.currentStock,
+                    removeInvoiceId = invoice.id
                 )
             }
         }
@@ -1921,7 +2192,9 @@ class BusinessRepository(private val database: AppDatabase) {
         require(newStock.isFinite()) { "موجودی جدید کالا از محدوده عددی معتبر خارج است." }
         productDao.updateStock(productId, newStock)
 
-        stockDao.insertMovement(
+        val movementTimestamp = System.currentTimeMillis()
+        val movementDate = PersianDateHelper.getTodayPersianString()
+        val stockMovementId = stockDao.insertMovement(
             StockMovement(
                 productId = productId,
                 productName = product.name,
@@ -1931,9 +2204,24 @@ class BusinessRepository(private val database: AppDatabase) {
                 newStock = newStock,
                 unitPrice = product.purchasePrice,
                 reason = reason,
-                timestamp = System.currentTimeMillis(),
-                dateShamsi = PersianDateHelper.getTodayPersianString()
+                timestamp = movementTimestamp,
+                dateShamsi = movementDate
             )
+        )
+        val manualEvent = MovingAverageCosting.Event(
+            sourceKey = "manual-stock:$stockMovementId",
+            occurredAt = movementTimestamp,
+            sequence = stockMovementId,
+            kind = if (quantityDelta > 0.0) MovingAverageCosting.EventKind.RECEIPT
+                else MovingAverageCosting.EventKind.ISSUE,
+            quantity = kotlin.math.abs(quantityDelta),
+            unitCost = 0L,
+            unitCostKnown = false
+        )
+        rebuildInventoryCostLedger(
+            productId = productId,
+            openingQuantityIfEmpty = product.currentStock,
+            newEvents = listOf(Triple(manualEvent, stockMovementId, 0L))
         )
         insertAuditInCurrentTransaction(
             action = "اصلاح موجودی",
