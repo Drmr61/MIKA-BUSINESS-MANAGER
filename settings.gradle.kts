@@ -7,6 +7,15 @@ pluginManagement {
         includeGroupByRegex("androidx.*")
       }
     }
+    // Kotlin Gradle plugin marker artifacts are published to Maven Central.
+    // Use Google's Maven Central mirror before the public endpoints to reduce
+    // transient plugin-resolution failures in GitHub Actions.
+    maven("https://maven-central.storage-download.googleapis.com/maven2/") {
+      name = "MavenCentralGoogleMirrorForKotlin"
+      content {
+        includeGroupByRegex("org\\.jetbrains\\.kotlin.*")
+      }
+    }
     mavenCentral()
     gradlePluginPortal()
   }
