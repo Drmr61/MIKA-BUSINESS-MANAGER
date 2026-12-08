@@ -30,7 +30,7 @@ import kotlinx.coroutines.launch
         InventoryCostBalance::class,
         InventoryCostMovement::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -572,6 +572,52 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Persist every costing layer needed to reconstruct the pure engine state.
+         * Legacy balances/events do not contain verified layer data, so migrate their
+         * physical quantity as unknown stock (or unknown shortage) and clear legacy
+         * valuation placeholders instead of promoting them to known cost.
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `knownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `unknownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `shortageQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `knownInventoryValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `shortageProvisionalValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `inventory_cost_balances`
+                    SET `knownQuantity` = 0.0,
+                        `unknownQuantity` = MAX(`quantity`, 0.0),
+                        `shortageQuantity` = MAX(-`quantity`, 0.0),
+                        `knownInventoryValue` = 0,
+                        `shortageProvisionalValue` = 0,
+                        `inventoryValue` = 0,
+                        `averageUnitCost` = 0,
+                        `hasKnownUnitCost` = 0
+                """.trimIndent())
+
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingKnownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingUnknownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingShortageQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingKnownInventoryValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingShortageProvisionalValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `inventory_cost_movements`
+                    SET `resultingKnownQuantity` = 0.0,
+                        `resultingUnknownQuantity` = MAX(`resultingQuantity`, 0.0),
+                        `resultingShortageQuantity` = MAX(-`resultingQuantity`, 0.0),
+                        `resultingKnownInventoryValue` = 0,
+                        `resultingShortageProvisionalValue` = 0,
+                        `resultingInventoryValue` = 0,
+                        `averageUnitCost` = 0,
+                        `unitCostKnown` = 0,
+                        `recognizedCostKnown` = 0,
+                        `costVarianceKnown` = 0
+                """.trimIndent())
+            }
+        }
+
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -691,7 +737,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_12_13,
                         MIGRATION_13_14,
                         MIGRATION_14_15,
-                        MIGRATION_15_16
+                        MIGRATION_15_16,
+                        MIGRATION_16_17
                     )
                     .addCallback(DatabaseCallback())
                     .build()

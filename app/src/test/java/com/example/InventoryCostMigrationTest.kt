@@ -25,6 +25,93 @@ class InventoryCostMigrationTest {
         helper?.close()
     }
 
+
+    @Test
+    fun migration16To17PersistsLayersAndDoesNotPromoteLegacyCostPlaceholders() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(null)
+            .callback(object : SupportSQLiteOpenHelper.Callback(13) {
+                override fun onCreate(db: SupportSQLiteDatabase) = Unit
+                override fun onUpgrade(
+                    db: SupportSQLiteDatabase,
+                    oldVersion: Int,
+                    newVersion: Int
+                ) = Unit
+            })
+            .build()
+        helper = FrameworkSQLiteOpenHelperFactory().create(configuration)
+        val db = helper!!.writableDatabase
+
+        AppDatabase.MIGRATION_13_14.migrate(db)
+        AppDatabase.MIGRATION_14_15.migrate(db)
+        db.execSQL(
+            """
+            INSERT INTO inventory_cost_balances
+                (productId, quantity, inventoryValue, averageUnitCost, lastKnownUnitCost,
+                 hasKnownUnitCost, updatedAt)
+            VALUES (41, 7.5, 900, 120, 125, 0, 123456)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO inventory_cost_movements
+                (id, productId, sourceKey, sourceType, sourceId, sourceLineId,
+                 occurredAt, sequence, quantityDelta, unitCost, recognizedCost,
+                 costVariance, unitCostKnown, recognizedCostKnown, costVarianceKnown,
+                 resultingQuantity, resultingInventoryValue, averageUnitCost, lastKnownUnitCost)
+            VALUES (9, 41, 'legacy-source', 'legacy', 8, 3,
+                    123400, 2, 7.5, 120, 900, 0, 0, 0, 0, 7.5, 900, 120, 125)
+            """.trimIndent()
+        )
+
+        AppDatabase.MIGRATION_16_17.migrate(db)
+
+        db.query(
+            """
+            SELECT quantity, inventoryValue, averageUnitCost, hasKnownUnitCost,
+                   knownQuantity, unknownQuantity, shortageQuantity,
+                   knownInventoryValue, shortageProvisionalValue
+            FROM inventory_cost_balances WHERE productId = 41
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(7.5, cursor.getDouble(0), 0.000001)
+            assertEquals(0L, cursor.getLong(1))
+            assertEquals(0L, cursor.getLong(2))
+            assertEquals(0, cursor.getInt(3))
+            assertEquals(0.0, cursor.getDouble(4), 0.000001)
+            assertEquals(7.5, cursor.getDouble(5), 0.000001)
+            assertEquals(0.0, cursor.getDouble(6), 0.000001)
+            assertEquals(0L, cursor.getLong(7))
+            assertEquals(0L, cursor.getLong(8))
+        }
+
+        db.query(
+            """
+            SELECT resultingQuantity, resultingInventoryValue, averageUnitCost,
+                   resultingKnownQuantity, resultingUnknownQuantity,
+                   resultingShortageQuantity, resultingKnownInventoryValue,
+                   resultingShortageProvisionalValue, unitCostKnown,
+                   recognizedCostKnown, costVarianceKnown
+            FROM inventory_cost_movements WHERE id = 9
+            """.trimIndent()
+        ).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(7.5, cursor.getDouble(0), 0.000001)
+            assertEquals(0L, cursor.getLong(1))
+            assertEquals(0L, cursor.getLong(2))
+            assertEquals(0.0, cursor.getDouble(3), 0.000001)
+            assertEquals(7.5, cursor.getDouble(4), 0.000001)
+            assertEquals(0.0, cursor.getDouble(5), 0.000001)
+            assertEquals(0L, cursor.getLong(6))
+            assertEquals(0L, cursor.getLong(7))
+            assertEquals(0, cursor.getInt(8))
+            assertEquals(0, cursor.getInt(9))
+            assertEquals(0, cursor.getInt(10))
+        }
+    }
+
     @Test
     fun migration13To15PreservesLegacyRowsAndMarksTheirCostStatusUnknown() {
         val context = ApplicationProvider.getApplicationContext<Context>()

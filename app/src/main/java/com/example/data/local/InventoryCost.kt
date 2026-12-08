@@ -19,7 +19,19 @@ data class InventoryCostBalance(
     val lastKnownUnitCost: Long,
     @ColumnInfo(defaultValue = "0")
     val hasKnownUnitCost: Boolean = false,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long = System.currentTimeMillis(),
+    // Persist the engine's separate layers; net quantity/value alone cannot
+    // reconstruct unknown stock and provisional negative-stock valuation.
+    @ColumnInfo(defaultValue = "0.0")
+    val knownQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0")
+    val unknownQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0")
+    val shortageQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0")
+    val knownInventoryValue: Long = 0L,
+    @ColumnInfo(defaultValue = "0")
+    val shortageProvisionalValue: Long = 0L
 )
 
 /**
@@ -56,5 +68,15 @@ data class InventoryCostMovement(
     val resultingQuantity: Double,
     val resultingInventoryValue: Long,
     val averageUnitCost: Long,
-    val lastKnownUnitCost: Long
+    val lastKnownUnitCost: Long,
+    @ColumnInfo(defaultValue = "0.0")
+    val resultingKnownQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0")
+    val resultingUnknownQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0.0")
+    val resultingShortageQuantity: Double = 0.0,
+    @ColumnInfo(defaultValue = "0")
+    val resultingKnownInventoryValue: Long = 0L,
+    @ColumnInfo(defaultValue = "0")
+    val resultingShortageProvisionalValue: Long = 0L
 )
