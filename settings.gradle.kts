@@ -14,6 +14,9 @@ pluginManagement {
       name = "MavenCentralGoogleMirrorForKotlin"
       content {
         includeGroupByRegex("org\\.jetbrains\\.kotlin.*")
+        // KSP plugin marker and implementation artifacts are published to Maven Central.
+        // Include this group so the mirror can resolve KSP in CI.
+        includeGroupByRegex("com\\.google\\.devtools\\.ksp.*")
       }
     }
     mavenCentral()
