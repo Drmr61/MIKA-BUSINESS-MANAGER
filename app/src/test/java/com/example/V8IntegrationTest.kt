@@ -4447,6 +4447,34 @@ class V8IntegrationTest {
         assertTrue(snapshotProfit.isComplete)
         assertEquals(0, snapshotProfit.unknownCostLineCount)
 
+        // Exact Long snapshots above 2^53 must not lose units through Double conversion.
+        val largeSnapshotProfit = calculateGrossProfit(
+            listOf(
+                Invoice(
+                    id = 8L,
+                    invoiceNumber = "PROFIT-LARGE-EXACT-SNAPSHOT",
+                    type = "فروش",
+                    finalTotal = 0L,
+                    status = "قطعی"
+                )
+            ),
+            listOf(
+                InvoiceItem(
+                    invoiceId = 8L, productId = 1L, quantity = 1.0, unitPrice = 0L,
+                    recognizedCost = 9_007_199_254_740_993L, recognizedCostKnown = true,
+                    totalPrice = 0L
+                ),
+                InvoiceItem(
+                    invoiceId = 8L, productId = 1L, quantity = 1.0, unitPrice = 0L,
+                    recognizedCost = 7L, recognizedCostKnown = true,
+                    totalPrice = 0L
+                )
+            )
+        )
+        assertEquals(-9_007_199_254_741_000L, largeSnapshotProfit.knownAmount)
+        assertTrue(largeSnapshotProfit.isComplete)
+        assertEquals(0, largeSnapshotProfit.unknownCostLineCount)
+
         // Known historical costs contribute 10 + 50 - 10 + 40 = 90.
         // The legacy line has no historical cost, so the result must be explicitly incomplete.
         val profit = calculateGrossProfit(invoices, items)

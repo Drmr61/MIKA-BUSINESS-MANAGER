@@ -126,30 +126,34 @@ internal fun calculateGrossProfit(
                 // Prefer the exact total COGS snapshot captured when this line was
                 // finalized. Older invoices fall back only to their explicitly
                 // stored historical unit-cost snapshot; never consult current product cost.
-                val recognizedCost = item.recognizedCost
-                val hasRecognizedCost = item.recognizedCostKnown && recognizedCost != null
-                val legacyUnitCost = item.purchaseUnitCost
-                val extendedCost = if (hasRecognizedCost) {
-                    recognizedCost!!.toDouble()
-                } else {
-                    item.quantity * (legacyUnitCost ?: 0L).toDouble()
-                }
-                val costIsValid = if (item.recognizedCostKnown) {
-                    recognizedCost != null && recognizedCost >= 0L
-                } else {
-                    legacyUnitCost != null && legacyUnitCost >= 0L
-                }
-                if (
-                    !costIsValid ||
-                    !item.quantity.isFinite() ||
-                    item.quantity <= 0.0 ||
-                    !extendedCost.isFinite() ||
-                    extendedCost > Long.MAX_VALUE.toDouble()
-                ) {
+                if (!item.quantity.isFinite() || item.quantity <= 0.0) {
                     unknownCostLineCount++
                     invoiceHasUnknownCost = true
+                } else if (item.recognizedCostKnown) {
+                    // This is already an exact total in the database. Keep it as Long:
+                    // converting values above 2^53 to Double silently loses toman units.
+                    val recognizedCost = item.recognizedCost
+                    if (recognizedCost == null || recognizedCost < 0L) {
+                        unknownCostLineCount++
+                        invoiceHasUnknownCost = true
+                    } else {
+                        knownCost = Math.addExact(knownCost, recognizedCost)
+                    }
                 } else {
-                    knownCost = Math.addExact(knownCost, extendedCost.toLong())
+                    // Legacy rows store a unit cost, so quantity multiplication may be
+                    // fractional. Validate the floating result before converting to Long.
+                    val unitCost = item.purchaseUnitCost
+                    val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
+                    if (
+                        unitCost == null || unitCost < 0L ||
+                        !extendedCost.isFinite() ||
+                        extendedCost >= Long.MAX_VALUE.toDouble()
+                    ) {
+                        unknownCostLineCount++
+                        invoiceHasUnknownCost = true
+                    } else {
+                        knownCost = Math.addExact(knownCost, extendedCost.toLong())
+                    }
                 }
             }
             // Do not publish even a partial invoice margin: its revenue cannot be
