@@ -689,8 +689,13 @@ class BusinessRepository(private val database: AppDatabase) {
     ): Map<String, MovingAverageCosting.AppliedEvent> {
         require(openingQuantityIfEmpty.isFinite()) { "موجودی افتتاحیه دفتر بهای کالا معتبر نیست." }
         val existing = inventoryCostDao.getMovementsForProduct(productId)
+        require(existing.isNotEmpty() || inventoryCostDao.getBalance(productId) == null) {
+            "برای این کالا مانده دفتر بهای موجودی بدون هیچ رویداد ثبت‌شده وجود دارد؛ برای جلوگیری از حذف خاموش سابقه مالی، عملیات متوقف شد."
+        }
         val retained = existing.filterNot { movement ->
-            removeInvoiceId != null && movement.sourceKey.startsWith("invoice:$removeInvoiceId:")
+            removeInvoiceId != null &&
+                movement.sourceKey.startsWith("invoice:") &&
+                movement.sourceId == removeInvoiceId
         }
         val events = ArrayList<MovingAverageCosting.Event>(retained.size + newEvents.size + 1)
         val sources = HashMap<String, Pair<Long, Long>>(retained.size + newEvents.size + 1)

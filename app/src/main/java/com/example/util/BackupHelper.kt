@@ -956,7 +956,7 @@ object BackupHelper {
                     for (index in 0 until incomingItems.length()) {
                         val sourceItem = incomingItems.optJSONObject(index) ?: continue
                         val sourceItemId = sourceItem.optLong("id", 0L)
-                        if (sourceItemId <= 0L || sourceItemId !in referencedSourceItemIds) continue
+                        if (sourceItemId <= 0L) continue
                         val rawInvoiceId = sourceItem.optLong("invoiceId", 0L)
                         val mappedInvoiceId = invoiceIdMap[rawInvoiceId] ?: rawInvoiceId
                         if (mappedInvoiceId !in existingInvoiceIds) continue
@@ -978,10 +978,13 @@ object BackupHelper {
                                 local.discount == sourceItem.optLong("discount", local.discount) &&
                                 local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
                         }
-                        require(candidates.size == 1) {
-                            "بازیابی متوقف شد: ردیف فاکتور فروش اصلی برای اتصال برگشت به‌صورت یکتا پیدا نشد."
+                        if (candidates.size == 1) {
+                            sourceInvoiceItemIdMap[sourceItemId] = candidates.single().id
+                        } else if (sourceItemId in referencedSourceItemIds) {
+                            throw IllegalArgumentException(
+                                "بازیابی متوقف شد: ردیف فاکتور اصلی برای اتصال برگشت به‌صورت یکتا پیدا نشد."
+                            )
                         }
-                        sourceInvoiceItemIdMap[sourceItemId] = candidates.single().id
                     }
                 }
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
@@ -1019,11 +1022,14 @@ object BackupHelper {
                         )
                     }
                     if (itemsList.isNotEmpty()) {
+                        val itemsForNewInvoices = itemsList.filter { it.invoiceId !in existingInvoiceIds }
+                        val localItemIds = (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList())
+                            .mapTo(HashSet()) { it.id }
+                        require(itemsForNewInvoices.none { it.id > 0L && it.id in localItemIds }) {
+                            "بازیابی متوقف شد: شناسه یکی از ردیف‌های فاکتور با ردیف دیگری در دستگاه مقصد تداخل دارد."
+                        }
                         repository.insertInvoiceItemsDirect(
-                            onlyNewRecords(
-                                itemsList.filter { it.invoiceId !in existingInvoiceIds },
-                                currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()
-                            ) { it.id }
+                            onlyNewRecords(itemsForNewInvoices, currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()) { it.id }
                         )
                     }
                 }
@@ -1318,13 +1324,44 @@ object BackupHelper {
                     val movements = buildList {
                         for (index in 0 until movementArray.length()) {
                             val obj = movementArray.getJSONObject(index)
+                            val rawSourceKey = obj.getString("sourceKey")
+                            val rawSourceId = obj.getLong("sourceId")
+                            val rawSourceLineId = obj.getLong("sourceLineId")
+                            val invoiceSource = Regex("^invoice:(\\d+):line:(\\d+)$").matchEntire(rawSourceKey)
+                            val mappedSourceId: Long
+                            val mappedSourceLineId: Long
+                            val mappedSourceKey: String
+                            if (rawSourceKey.startsWith("invoice:")) {
+                                require(invoiceSource != null) {
+                                    "شناسه منبع یکی از رویدادهای فاکتور در دفتر بهای موجودی معتبر نیست."
+                                }
+                                val keyInvoiceId = invoiceSource.groupValues[1].toLong()
+                                val keyLineId = invoiceSource.groupValues[2].toLong()
+                                require(keyInvoiceId == rawSourceId && keyLineId == rawSourceLineId) {
+                                    "ارتباط شناسه فاکتور و ردیف در رویداد بهای موجودی ناسازگار است."
+                                }
+                                mappedSourceId = invoiceIdMap[rawSourceId] ?: rawSourceId
+                                mappedSourceLineId = sourceInvoiceItemIdMap[rawSourceLineId] ?: rawSourceLineId
+                                if (mappedSourceId in existingInvoiceIds && rawSourceLineId > 0L) {
+                                    require(sourceInvoiceItemIdMap.containsKey(rawSourceLineId)) {
+                                        "ردیف فاکتور مقصد برای اتصال رویداد بهای موجودی به‌صورت یکتا پیدا نشد."
+                                    }
+                                }
+                                mappedSourceKey = "invoice:$mappedSourceId:line:$mappedSourceLineId"
+                            } else {
+                                // Manual stock events use StockMovement IDs; opening events use zero.
+                                // Their source IDs must never be interpreted as invoice IDs.
+                                mappedSourceId = rawSourceId
+                                mappedSourceLineId = rawSourceLineId
+                                mappedSourceKey = rawSourceKey
+                            }
                             add(InventoryCostMovement(
                                 id = 0L,
                                 productId = obj.getLong("productId"),
-                                sourceKey = obj.getString("sourceKey"),
+                                sourceKey = mappedSourceKey,
                                 sourceType = obj.getString("sourceType"),
-                                sourceId = obj.getLong("sourceId"),
-                                sourceLineId = obj.getLong("sourceLineId"),
+                                sourceId = mappedSourceId,
+                                sourceLineId = mappedSourceLineId,
                                 occurredAt = obj.getLong("occurredAt"),
                                 sequence = obj.getLong("sequence"),
                                 quantityDelta = obj.getDouble("quantityDelta"),

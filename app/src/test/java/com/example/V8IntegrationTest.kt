@@ -7939,4 +7939,60 @@ class V8IntegrationTest {
     }
 
 
+
+
+    @Test
+    fun test_inventory_cost_rebuild_refuses_orphan_balance_without_event_history() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای دارای مانده دفتر یتیم", currentStock = 0.0)
+        )
+        val orphanBalance = InventoryCostBalance(
+            productId = productId,
+            quantity = 0.0,
+            inventoryValue = 0L,
+            averageUnitCost = 0L,
+            lastKnownUnitCost = 0L,
+            hasKnownUnitCost = false,
+            updatedAt = 123L,
+            knownQuantity = 0.0,
+            unknownQuantity = 0.0,
+            shortageQuantity = 0.0,
+            knownInventoryValue = 0L,
+            shortageProvisionalValue = 0L
+        )
+        db.inventoryCostDao().upsertBalance(orphanBalance)
+
+        var rejected = false
+        try {
+            repository.saveInvoiceWithItems(
+                Invoice(
+                    invoiceNumber = "ORPHAN-COST-GUARD-01",
+                    type = "خرید",
+                    dateShamsi = "1405/10/18",
+                    subtotal = 100L,
+                    finalTotal = 100L,
+                    remainingBalance = 100L,
+                    status = "قطعی"
+                ),
+                listOf(
+                    InvoiceItem(
+                        productId = productId,
+                        productName = "کالای دارای مانده دفتر یتیم",
+                        quantity = 1.0,
+                        unitPrice = 100L,
+                        totalPrice = 100L
+                    )
+                )
+            )
+        } catch (expected: IllegalArgumentException) {
+            rejected = expected.message?.contains("بدون هیچ رویداد") == true
+        }
+
+        assertTrue(rejected, "ثبت قطعی باید هنگام وجود مانده بدون گردش متوقف شود.")
+        assertEquals(0.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("ORPHAN-COST-GUARD-01"))
+        assertEquals(orphanBalance, db.inventoryCostDao().getBalance(productId))
+        assertTrue(db.inventoryCostDao().getMovementsForProduct(productId).isEmpty())
+    }
+
 }
