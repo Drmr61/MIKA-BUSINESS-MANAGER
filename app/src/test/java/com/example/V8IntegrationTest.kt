@@ -8,6 +8,8 @@ import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.*
 import com.example.data.repository.BusinessRepository
+import com.example.data.repository.InventoryCostMapper
+import com.example.data.repository.MovingAverageCosting
 import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -7283,6 +7285,129 @@ class V8IntegrationTest {
         )
         assertFalse(profit.isComplete)
         assertEquals(1, profit.unknownCostLineCount)
+    }
+
+
+    private suspend fun createInventoryCostBackupForTest(): String {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمایشی دفتر بهای پشتیبان", currentStock = 0.0)
+        )
+        val applied = MovingAverageCosting.replay(
+            listOf(
+                MovingAverageCosting.Event(
+                    "backup-opening", 100L, 0L,
+                    MovingAverageCosting.EventKind.OPENING, 4.0, 125L
+                ),
+                MovingAverageCosting.Event(
+                    "backup-receipt", 200L, 0L,
+                    MovingAverageCosting.EventKind.RECEIPT, 2.0, 175L
+                )
+            )
+        )
+        val movements = applied.mapIndexed { index, item ->
+            InventoryCostMapper.toMovement(
+                productId = productId,
+                applied = item,
+                sourceId = 700L + index,
+                sourceLineId = 900L + index
+            )
+        }
+        db.inventoryCostDao().insertMovements(movements)
+        db.inventoryCostDao().upsertBalance(
+            InventoryCostMapper.toBalance(productId, applied.last().state, updatedAt = 300L)
+        )
+        return BackupHelper.createBackupJson(repository)
+    }
+
+    @Test
+    fun test_backup_round_trip_restores_inventory_cost_ledger_and_is_idempotent() = runBlocking {
+        val backupJson = createInventoryCostBackupForTest()
+        val sourceMovements = db.inventoryCostDao().getAllMovements()
+        val sourceBalances = db.inventoryCostDao().getAllBalances()
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, targetRepository))
+
+            val restoredMovements = targetDb.inventoryCostDao().getAllMovements()
+            val restoredBalances = targetDb.inventoryCostDao().getAllBalances()
+            assertEquals(
+                sourceMovements.map { it.copy(id = 0L) },
+                restoredMovements.map { it.copy(id = 0L) }
+            )
+            assertEquals(sourceBalances, restoredBalances)
+
+            // Restoring the same complete backup again must not duplicate ledger events.
+            assertTrue(BackupHelper.restoreBackupFromJson(backupJson, targetRepository))
+            assertEquals(
+                sourceMovements.size,
+                targetDb.inventoryCostDao().getAllMovements().size
+            )
+            assertEquals(sourceBalances, targetDb.inventoryCostDao().getAllBalances())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
+    fun test_backup_restore_rejects_corrupted_cost_balance_atomically() = runBlocking {
+        val root = JSONObject(createInventoryCostBackupForTest())
+        root.getJSONArray("inventory_cost_balances")
+            .getJSONObject(0)
+            .put("quantity", 999.0)
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            // The product is restored before the ledger is checked; the outer transaction
+            // must roll it back when the ledger checkpoint fails replay validation.
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
+    fun test_backup_restore_rejects_mismatched_cost_balance_and_movement_products_atomically() = runBlocking {
+        val root = JSONObject(createInventoryCostBackupForTest())
+        val movements = root.getJSONArray("inventory_cost_movements")
+        movements.getJSONObject(0).put(
+            "productId",
+            movements.getJSONObject(0).getLong("productId") + 10_000L
+        )
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
+    fun test_legacy_v4_backup_without_costing_ledger_remains_restorable() = runBlocking {
+        val legacyBackup = JSONObject()
+            .put("version", 4)
+            .put("schemaVersion", 4)
+            .toString()
+
+        assertTrue(BackupHelper.restoreBackupFromJson(legacyBackup, repository))
+        assertTrue(db.inventoryCostDao().getAllMovements().isEmpty())
+        assertTrue(db.inventoryCostDao().getAllBalances().isEmpty())
     }
 
 }
