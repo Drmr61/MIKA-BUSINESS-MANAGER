@@ -4633,6 +4633,8 @@ class V8IntegrationTest {
         assertEquals(targetSaleId, restoredReturn.sourceInvoiceId)
         assertEquals(targetSaleItemId, restoredReturnItem.sourceInvoiceItemId)
     }
+
+    @Test
     fun test_backup_restore_preserves_historical_invoice_item_purchase_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
