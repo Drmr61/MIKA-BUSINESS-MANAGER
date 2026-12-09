@@ -27,12 +27,14 @@ import com.example.ui.theme.AmberWarning
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
+import com.example.ui.viewmodel.calculateInventoryValuation
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
 @Composable
 fun ProductsScreen(viewModel: BusinessViewModel) {
     val products by viewModel.products.collectAsStateWithLifecycle()
+    val inventoryCostBalances by viewModel.inventoryCostBalances.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
 
@@ -62,8 +64,8 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
         }
     }
 
-    val totalPurchaseValue = remember(products) {
-        products.filter { !it.isService }.sumOf { (it.currentStock * it.purchasePrice).toLong() }
+    val inventoryValuation = remember(products, inventoryCostBalances) {
+        calculateInventoryValuation(products, inventoryCostBalances)
     }
     val totalSaleValue = remember(products) {
         products.filter { !it.isService }.sumOf { (it.currentStock * it.salePrice).toLong() }
@@ -103,19 +105,19 @@ fun ProductsScreen(viewModel: BusinessViewModel) {
                 ) {
                     Column {
                         Text(
-                            text = "ارزش موجودی کل انبار (قیمت خرید)",
+                            text = "ارزش دفتری موجودی انبار",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Text(
-                            text = CurrencyFormatter.formatAmount(totalPurchaseValue, currency),
+                            text = CurrencyFormatter.formatAmount(inventoryValuation.netBookValue, currency),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "ارزش فروش: ${CurrencyFormatter.formatAmount(totalSaleValue, currency)}",
+                            text = if (inventoryValuation.unknownCostProductCount > 0) "بهای تمام‌شده ${inventoryValuation.unknownCostProductCount} کالا نامشخص است" else "ارزش فروش بالقوه: ${CurrencyFormatter.formatAmount(totalSaleValue, currency)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                         )

@@ -335,6 +335,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Database Flows
     val customers = repository.allCustomers.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val products = repository.allProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val inventoryCostBalances = repository.allInventoryCostBalances.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val lowStockProducts = repository.lowStockProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoices = repository.allInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
