@@ -571,6 +571,38 @@ object BackupHelper {
                 old.code != incoming.optString("code") ||
                 old.barcode != incoming.optString("barcode")
         }
+
+        // A product with a different primary key but an already-used business identifier
+        // is not safe to import as a second product. Product-ID remapping is deliberately
+        // not attempted here because invoice lines, stock movements and costing events
+        // all carry product IDs and must be remapped as one atomic operation.
+        @Suppress("UNCHECKED_CAST")
+        val existingProducts = currentData["products"] as? List<Product> ?: emptyList()
+        fun normalizedProductIdentity(value: String): String = value.trim().uppercase()
+        val existingProductCodes = existingProducts
+            .mapNotNull { product ->
+                normalizedProductIdentity(product.code).takeIf { it.isNotEmpty() }?.let { it to product.id }
+            }
+            .groupBy({ it.first }, { it.second })
+        val existingProductBarcodes = existingProducts
+            .mapNotNull { product ->
+                normalizedProductIdentity(product.barcode).takeIf { it.isNotEmpty() }?.let { it to product.id }
+            }
+            .groupBy({ it.first }, { it.second })
+        root.optJSONArray("products")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                if (incomingId <= 0L) continue
+                val code = normalizedProductIdentity(incoming.optString("code"))
+                val barcode = normalizedProductIdentity(incoming.optString("barcode"))
+                val conflictingCodeIds = existingProductCodes[code].orEmpty().filter { it != incomingId }
+                val conflictingBarcodeIds = existingProductBarcodes[barcode].orEmpty().filter { it != incomingId }
+                require(conflictingCodeIds.isEmpty() && conflictingBarcodeIds.isEmpty()) {
+                    "بازیابی متوقف شد: کد یا بارکد یکی از کالاها در دستگاه مقصد با شناسهٔ دیگری ثبت شده است. برای جلوگیری از ایجاد کالای تکراری، بازیابی انجام نشد."
+                }
+            }
+        }
         @Suppress("UNCHECKED_CAST")
         check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
