@@ -534,6 +534,9 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         val preservedClearedChequeIds = mutableSetOf<Long>()
+        // Editing must not move a historical invoice to the current time: inventory-cost
+        // replay is ordered by this timestamp, so retain the persisted chronology.
+        var effectiveTimestamp = normalizedInvoice.timestamp
         val effectiveInvoiceNumber: String
         var originalItemsById: Map<Long, InvoiceItem> = emptyMap()
         val invoiceId = if (invoice.id == 0L) {
@@ -548,6 +551,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val existingInvoice = invoiceDao.getInvoiceByIdDirect(invoice.id)
                 ?: throw IllegalArgumentException("فاکتور موردنظر برای ویرایش یافت نشد.")
             require(existingInvoice.status != "باطل شده") { "فاکتور باطل‌شده قابل ویرایش مجدد نیست." }
+            effectiveTimestamp = existingInvoice.timestamp
             if (existingInvoice.type == "فروش" && items.isEmpty()) {
                 val existingItems = invoiceDao.getItemsForInvoiceDirect(existingInvoice.id)
                 require(existingItems.isEmpty()) {
@@ -619,11 +623,21 @@ class BusinessRepository(private val database: AppDatabase) {
             // and the inventory adjustment below records the resulting negative balance.
 
             // Keep original ID and invoiceNumber intact
-            invoiceDao.updateInvoice(normalizedInvoice.copy(id = existingInvoice.id, invoiceNumber = effectiveInvoiceNumber))
+            invoiceDao.updateInvoice(
+                normalizedInvoice.copy(
+                    id = existingInvoice.id,
+                    invoiceNumber = effectiveInvoiceNumber,
+                    timestamp = effectiveTimestamp
+                )
+            )
             existingInvoice.id
         }
 
-        val finalInvoice = normalizedInvoice.copy(id = invoiceId, invoiceNumber = effectiveInvoiceNumber)
+        val finalInvoice = normalizedInvoice.copy(
+            id = invoiceId,
+            invoiceNumber = effectiveInvoiceNumber,
+            timestamp = effectiveTimestamp
+        )
         val mappedItems = items.map { item ->
             val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
             val sourceItem = if (normalizedInvoice.type in listOf("برگشت_فروش", "برگشت_خرید")) {

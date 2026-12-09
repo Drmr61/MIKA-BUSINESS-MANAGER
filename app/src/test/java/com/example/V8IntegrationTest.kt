@@ -8324,6 +8324,70 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_editing_earlier_purchase_keeps_original_timestamp_and_later_sale_cost_order() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون حفظ ترتیب زمانی", currentStock = 0.0)
+        )
+        val purchaseId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-TIMESTAMP-PURCHASE",
+                type = "خرید",
+                timestamp = 1_000L,
+                subtotal = 200L,
+                finalTotal = 200L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون حفظ ترتیب زمانی",
+                    quantity = 2.0,
+                    unitPrice = 100L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        val saleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "COST-TIMESTAMP-SALE",
+                type = "فروش",
+                timestamp = 2_000L,
+                subtotal = 200L,
+                finalTotal = 200L
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون حفظ ترتیب زمانی",
+                    quantity = 1.0,
+                    unitPrice = 200L,
+                    totalPrice = 200L
+                )
+            )
+        )
+        assertEquals(100L, db.invoiceDao().getItemsForInvoiceDirect(saleId).single().recognizedCost)
+
+        val originalPurchase = db.invoiceDao().getInvoiceByIdDirect(purchaseId)!!
+        val originalLine = db.invoiceDao().getItemsForInvoiceDirect(purchaseId).single()
+        repository.saveInvoiceWithItems(
+            originalPurchase.copy(
+                timestamp = 3_000L,
+                subtotal = 300L,
+                finalTotal = 300L
+            ),
+            listOf(originalLine.copy(unitPrice = 150L, totalPrice = 300L))
+        )
+
+        val savedPurchase = db.invoiceDao().getInvoiceByIdDirect(purchaseId)!!
+        val revisedSaleLine = db.invoiceDao().getItemsForInvoiceDirect(saleId).single()
+        assertEquals(1_000L, savedPurchase.timestamp)
+        assertEquals(150L, revisedSaleLine.recognizedCost)
+        assertTrue(revisedSaleLine.recognizedCostKnown)
+        val balance = db.inventoryCostDao().getBalance(productId)!!
+        assertEquals(1.0, balance.quantity, 0.000001)
+        assertEquals(150L, balance.inventoryValue)
+    }
+
+    @Test
     fun test_manual_stock_adjustments_enter_cost_ledger_as_unknown_cost_events() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون اصلاح دستی موجودی", currentStock = 2.0)
