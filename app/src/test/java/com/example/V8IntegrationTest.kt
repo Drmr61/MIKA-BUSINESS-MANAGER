@@ -2375,6 +2375,43 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_product_id_collision_without_attaching_backup_costing_to_another_product() = runBlocking {
+        val existingProductId = repository.saveProduct(
+            Product(
+                name = "کالای موجود در دستگاه مقصد",
+                code = "LOCAL-PRODUCT-IDENTITY-01",
+                barcode = "LOCAL-BARCODE-01",
+                currentStock = 7.0
+            )
+        )
+        val conflictingBackup = JSONObject()
+            .put(
+                "products",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", existingProductId)
+                        .put("name", "کالای متفاوت در فایل پشتیبان")
+                        .put("code", "BACKUP-PRODUCT-IDENTITY-99")
+                        .put("barcode", "BACKUP-BARCODE-99")
+                        .put("currentStock", 3.0)
+                )
+            )
+            .put("inventory_cost_balances", JSONArray())
+            .put("inventory_cost_movements", JSONArray())
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+
+        val products = db.productDao().getAllProductsDirect()
+        assertEquals(1, products.size)
+        assertEquals(existingProductId, products.single().id)
+        assertEquals("کالای موجود در دستگاه مقصد", products.single().name)
+        assertEquals("LOCAL-PRODUCT-IDENTITY-01", products.single().code)
+        assertEquals(7.0, products.single().currentStock, 0.0)
+        assertTrue(db.inventoryCostDao().getAllMovements().isEmpty())
+        assertTrue(db.inventoryCostDao().getAllBalances().isEmpty())
+    }
+
+    @Test
     fun test_restore_rejects_duplicate_invoice_number_with_different_id() = runBlocking {
         val existingId = repository.saveInvoiceWithItems(
             Invoice(
