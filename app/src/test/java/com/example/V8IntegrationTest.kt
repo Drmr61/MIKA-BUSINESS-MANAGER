@@ -2709,6 +2709,58 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_cheque_identity_collision_with_different_owner_or_account() = runBlocking {
+        val ownerId = repository.saveCustomer(Customer(name = "صاحب اصلی چک", type = "مشتری"))
+        val otherOwnerId = repository.saveCustomer(Customer(name = "صاحب متفاوت چک", type = "مشتری"))
+        val bankId = repository.saveAccount(BankAccount(title = "حساب اصلی چک", type = "بانک"))
+        val otherBankId = repository.saveAccount(BankAccount(title = "حساب متفاوت چک", type = "بانک"))
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RESTORE-CHEQUE-IDENTITY-01",
+                amount = 75_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/25",
+                customerId = ownerId,
+                customerName = "صاحب اصلی چک",
+                depositedBankAccountId = bankId
+            )
+        )
+        val existing = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        fun conflictingBackup(customerId: Long, accountId: Long) = JSONObject().put(
+            "cheques",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existing.id)
+                    .put("chequeNumber", existing.chequeNumber)
+                    .put("amount", existing.amount)
+                    .put("bankName", existing.bankName)
+                    .put("type", existing.type)
+                    .put("customerId", customerId)
+                    .put("customerName", existing.customerName)
+                    .put("depositedBankAccountId", accountId)
+                    .put("invoiceNumber", existing.invoiceNumber)
+            )
+        )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(otherOwnerId, bankId).toString(),
+                repository
+            )
+        )
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(ownerId, otherBankId).toString(),
+                repository
+            )
+        )
+        val preserved = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ownerId, preserved.customerId)
+        assertEquals(bankId, preserved.depositedBankAccountId)
+        assertEquals(ChequeStatus.PENDING, preserved.status)
+    }
+
+    @Test
     fun test_restore_rejects_cheque_book_identity_collision_when_range_changes() = runBlocking {
         val accountId = repository.saveAccount(
             BankAccount(title = "حساب دسته‌چک بازیابی", type = "بانک")

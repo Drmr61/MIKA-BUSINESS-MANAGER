@@ -641,9 +641,26 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.chequeNumber != incoming.optString("chequeNumber") ||
-                old.amount != incoming.optLong("amount", 0L) ||
-                old.type != incoming.optString("type", ChequeType.RECEIVABLE)
+            fun incomingNullableId(key: String, current: Long?): Long? {
+                if (!incoming.has(key)) return current
+                if (incoming.isNull(key)) return null
+                return incoming.optLong(key, 0L).takeIf { it > 0L }
+            }
+            val incomingCustomerId = incomingNullableId("customerId", old.customerId)
+            val incomingDepositedAccountId =
+                incomingNullableId("depositedBankAccountId", old.depositedBankAccountId)
+            val incomingChequeBookId = incomingNullableId("chequeBookId", old.chequeBookId)
+            val incomingInvoiceNumber = incoming.optString("invoiceNumber", old.invoiceNumber)
+            val incomingInvoiceId = incomingNullableId("invoiceId", old.invoiceId)
+            old.chequeNumber != incoming.optString("chequeNumber", old.chequeNumber) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.customerId != incomingCustomerId ||
+                old.depositedBankAccountId != incomingDepositedAccountId ||
+                old.chequeBookId != incomingChequeBookId ||
+                old.invoiceNumber != incomingInvoiceNumber ||
+                (old.invoiceId != incomingInvoiceId &&
+                    !(old.invoiceNumber.isNotBlank() && old.invoiceNumber == incomingInvoiceNumber))
         }
         @Suppress("UNCHECKED_CAST")
         check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
