@@ -8644,4 +8644,52 @@ class V8IntegrationTest {
         assertTrue(db.inventoryCostDao().getMovementsForProduct(productId).isEmpty())
     }
 
+
+    @Test
+    fun test_editing_one_invoice_tax_does_not_change_another_invoice_tax() = runBlocking {
+        val firstId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "TAX-EDIT-INDEPENDENT-01",
+                type = "فروش",
+                subtotal = 1_000L,
+                taxAmount = 100L,
+                taxPercent = 10.0,
+                finalTotal = 1_100L,
+                status = "پیش‌نویس"
+            ),
+            emptyList()
+        )
+        val secondId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "TAX-EDIT-INDEPENDENT-02",
+                type = "فروش",
+                subtotal = 2_000L,
+                taxAmount = 300L,
+                taxPercent = 15.0,
+                finalTotal = 2_300L,
+                status = "پیش‌نویس"
+            ),
+            emptyList()
+        )
+
+        val first = repository.getInvoiceWithItemsDirect(firstId)!!.invoice
+        repository.saveInvoiceWithItems(
+            first.copy(
+                taxAmount = 250L,
+                taxPercent = 25.0,
+                finalTotal = 1_250L
+            ),
+            emptyList()
+        )
+
+        val editedFirst = repository.getInvoiceWithItemsDirect(firstId)!!.invoice
+        val untouchedSecond = repository.getInvoiceWithItemsDirect(secondId)!!.invoice
+        assertEquals(25.0, editedFirst.taxPercent, 0.000001)
+        assertEquals(250L, editedFirst.taxAmount)
+        assertEquals(1_250L, editedFirst.finalTotal)
+        assertEquals(15.0, untouchedSecond.taxPercent, 0.000001)
+        assertEquals(300L, untouchedSecond.taxAmount)
+        assertEquals(2_300L, untouchedSecond.finalTotal)
+    }
+
 }
