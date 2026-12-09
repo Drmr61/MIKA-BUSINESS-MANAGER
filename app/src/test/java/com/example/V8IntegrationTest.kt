@@ -1784,6 +1784,21 @@ class V8IntegrationTest {
                 )
             }
         }
+
+        // Once spent, the cheque is terminal: deletion or another status change
+        // must not erase the expense or make the same cheque spendable again.
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteCheque(spent) }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.voidCheque(chequeId, "تلاش برای ابطال چک خرج‌شده") }
+        }
+        assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        val preservedExpenses = db.transactionDao().getAllTransactionsDirect()
+        assertEquals(1, preservedExpenses.size)
+        assertEquals(275_000L, preservedExpenses.single().amount)
+        assertEquals("هزینه", preservedExpenses.single().type)
     }
     @Test
     fun test_incremental_payment_is_rejected_for_unfinalized_invoice_32(): Unit = runBlocking {
