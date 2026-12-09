@@ -4635,6 +4635,109 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_cross_device_restore_rejects_ambiguous_source_invoice_item_mapping() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون ردیف‌های مشابه", purchasePrice = 40L, salePrice = 100L)
+        )
+        val targetSaleId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CROSS-DEVICE-AMBIGUOUS-SOURCE-01",
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                subtotal = 200L,
+                finalTotal = 200L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ردیف‌های مشابه",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 40L
+                ),
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون ردیف‌های مشابه",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 40L
+                )
+            )
+        )
+        val originalItems = db.invoiceDao().getItemsForInvoiceDirect(targetSaleId)
+        assertEquals(2, originalItems.size)
+
+        val ambiguousBackup = JSONObject()
+            .put(
+                "invoices",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 100L)
+                            .put("invoiceNumber", "CROSS-DEVICE-AMBIGUOUS-SOURCE-01")
+                            .put("type", "فروش")
+                            .put("dateShamsi", "1405/09/08")
+                            .put("subtotal", 200L)
+                            .put("finalTotal", 200L)
+                            .put("status", "قطعی")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 101L)
+                            .put("invoiceNumber", "CROSS-DEVICE-AMBIGUOUS-RETURN-01")
+                            .put("type", "برگشت_فروش")
+                            .put("dateShamsi", "1405/09/09")
+                            .put("subtotal", 25L)
+                            .put("finalTotal", 25L)
+                            .put("status", "قطعی")
+                            .put("sourceInvoiceId", 100L)
+                    )
+            )
+            .put(
+                "invoice_items",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 110L)
+                            .put("invoiceId", 100L)
+                            .put("productId", productId)
+                            .put("productName", "کالای آزمون ردیف‌های مشابه")
+                            .put("unit", "عدد")
+                            .put("quantity", 1.0)
+                            .put("unitPrice", 100L)
+                            .put("purchaseUnitCost", 40L)
+                            .put("discount", 0L)
+                            .put("totalPrice", 100L)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 111L)
+                            .put("invoiceId", 101L)
+                            .put("productId", productId)
+                            .put("productName", "کالای آزمون ردیف‌های مشابه")
+                            .put("unit", "عدد")
+                            .put("quantity", 0.25)
+                            .put("unitPrice", 100L)
+                            .put("purchaseUnitCost", 40L)
+                            .put("sourceInvoiceItemId", 110L)
+                            .put("discount", 0L)
+                            .put("totalPrice", 25L)
+                    )
+            )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(ambiguousBackup.toString(), repository))
+        assertEquals(
+            targetSaleId,
+            db.invoiceDao().getInvoiceByNumberDirect("CROSS-DEVICE-AMBIGUOUS-SOURCE-01")!!.id
+        )
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("CROSS-DEVICE-AMBIGUOUS-RETURN-01"))
+        assertEquals(originalItems, db.invoiceDao().getItemsForInvoiceDirect(targetSaleId))
+    }
+
+    @Test
     fun test_backup_restore_preserves_historical_invoice_item_purchase_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
