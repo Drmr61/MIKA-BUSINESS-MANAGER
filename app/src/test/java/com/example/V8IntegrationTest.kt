@@ -5502,6 +5502,57 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_rejects_transaction_id_collision_with_different_timestamp_or_date() = runBlocking {
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "درآمد_متفرقه",
+                amount = 12_500L,
+                category = "درآمد آزمایشی",
+                description = "تراکنش برای آزمون هویت پشتیبان",
+                timestamp = 1_700_000_000_000L,
+                dateShamsi = "1405/10/20"
+            )
+        )
+        val existing = db.transactionDao().getAllTransactionsDirect().single()
+        fun conflictingBackup(timestamp: Long, dateShamsi: String) = JSONObject().put(
+            "transactions",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existing.id)
+                    .put("type", existing.type)
+                    .put("amount", existing.amount)
+                    .put("customerName", existing.customerName)
+                    .put("bankAccountName", existing.bankAccountName)
+                    .put("category", existing.category)
+                    .put("paymentMethod", existing.paymentMethod)
+                    .put("referenceInvoiceNumber", existing.referenceInvoiceNumber)
+                    .put("trackingNumber", existing.trackingNumber)
+                    .put("description", existing.description)
+                    .put("timestamp", timestamp)
+                    .put("dateShamsi", dateShamsi)
+            )
+        )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(existing.timestamp + 60_000L, existing.dateShamsi).toString(),
+                repository
+            )
+        )
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(existing.timestamp, "1405/10/21").toString(),
+                repository
+            )
+        )
+        val preserved = db.transactionDao().getAllTransactionsDirect().single()
+        assertEquals(existing.id, preserved.id)
+        assertEquals(existing.timestamp, preserved.timestamp)
+        assertEquals(existing.dateShamsi, preserved.dateShamsi)
+        assertEquals(existing.amount, preserved.amount)
+    }
+
+    @Test
     fun test_restore_skips_duplicate_invoice_payment_ledger_but_keeps_cheque_lifecycle_event() = runBlocking {
         val invoiceNumber = "CROSS-DEVICE-RESTORE-LEDGER-9701"
         val currentInvoiceId = repository.saveInvoiceWithItems(
