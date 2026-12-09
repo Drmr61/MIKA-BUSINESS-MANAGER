@@ -848,8 +848,21 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.productId != incoming.optLong("productId", 0L) ||
-                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")
+            // Stock-movement IDs are also referenced by manual-stock costing events.
+            // Treat a reused ID with different movement details as a hard conflict;
+            // otherwise append-only restore could skip the movement but still import
+            // its costing event, leaving the audit trail detached.
+            old.productId != incoming.optLong("productId", old.productId) ||
+                (incoming.has("productName") && old.productName != incoming.optString("productName", old.productName)) ||
+                (incoming.has("type") && old.type != incoming.optString("type", old.type)) ||
+                (incoming.has("quantity") && old.quantity != incoming.optDouble("quantity", old.quantity)) ||
+                (incoming.has("previousStock") && old.previousStock != incoming.optDouble("previousStock", old.previousStock)) ||
+                (incoming.has("newStock") && old.newStock != incoming.optDouble("newStock", old.newStock)) ||
+                (incoming.has("unitPrice") && old.unitPrice != incoming.optLong("unitPrice", old.unitPrice)) ||
+                (incoming.has("referenceInvoiceNumber") && old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber)) ||
+                (incoming.has("reason") && old.reason != incoming.optString("reason", old.reason)) ||
+                (incoming.has("timestamp") && old.timestamp != incoming.optLong("timestamp", old.timestamp)) ||
+                (incoming.has("dateShamsi") && old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi))
         }
         @Suppress("UNCHECKED_CAST")
         check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),

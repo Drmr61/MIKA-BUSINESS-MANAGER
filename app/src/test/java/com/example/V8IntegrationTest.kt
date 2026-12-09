@@ -2358,6 +2358,45 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_rejects_stock_movement_id_collision_with_different_manual_movement() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای دارای گردش انبار محلی", currentStock = 2.0)
+        )
+        val localMovement = db.stockDao().getAllMovementsDirect()
+            .single { it.productId == productId }
+
+        // Same primary key, product and invoice reference, but a different physical
+        // movement. The previous preflight compared only productId/reference number
+        // and silently treated this unrelated movement as an identical duplicate.
+        val conflictingBackup = JSONObject().put(
+            "stock_movements",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", localMovement.id)
+                    .put("productId", productId)
+                    .put("productName", localMovement.productName)
+                    .put("type", localMovement.type)
+                    .put("quantity", 3.0)
+                    .put("previousStock", 0.0)
+                    .put("newStock", 3.0)
+                    .put("unitPrice", localMovement.unitPrice)
+                    .put("referenceInvoiceNumber", localMovement.referenceInvoiceNumber)
+                    .put("reason", "گردش متفاوت از دستگاه دیگر")
+                    .put("timestamp", localMovement.timestamp + 1L)
+                    .put("dateShamsi", localMovement.dateShamsi)
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = db.stockDao().getAllMovementsDirect()
+            .single { it.id == localMovement.id }
+        assertEquals(2.0, preserved.quantity, 0.000001)
+        assertEquals(2.0, preserved.newStock, 0.000001)
+        assertEquals("ثبت موجودی اولیه هنگام تعریف کالا", preserved.reason)
+        assertEquals(2.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.000001)
+    }
+
+    @Test
     fun test_restore_rejects_invoice_id_collision_without_overwriting_existing_invoice() = runBlocking {
         val existingId = repository.saveInvoiceWithItems(
             Invoice(
