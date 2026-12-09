@@ -586,9 +586,11 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.title != incoming.optString("title") ||
-                old.accountNumber != incoming.optString("accountNumber") ||
-                old.cardNumber != incoming.optString("cardNumber")
+            old.title != incoming.optString("title", old.title) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.accountNumber != incoming.optString("accountNumber", old.accountNumber) ||
+                old.cardNumber != incoming.optString("cardNumber", old.cardNumber) ||
+                old.bankName != incoming.optString("bankName", old.bankName)
         }
         @Suppress("UNCHECKED_CAST")
         check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),

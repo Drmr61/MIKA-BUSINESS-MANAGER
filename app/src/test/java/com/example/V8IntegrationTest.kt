@@ -9024,4 +9024,56 @@ class V8IntegrationTest {
         assertEquals("1010", preserved.voidedLeafNumbers)
     }
 
+
+
+    @Test
+    fun test_restore_rejects_bank_account_id_collision_with_different_bank_or_account_type() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(
+                title = "حساب اصلی",
+                type = "بانک",
+                accountNumber = "123456789",
+                cardNumber = "6037990000000000",
+                bankName = "ملت",
+                currentBalance = 250_000L
+            )
+        )
+        val original = repository.getAccountByIdDirect(accountId)!!
+
+        fun conflictingAccount(type: String, bankName: String) = JSONObject().put(
+            "accounts",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", accountId)
+                    .put("title", original.title)
+                    .put("type", type)
+                    .put("accountNumber", original.accountNumber)
+                    .put("cardNumber", original.cardNumber)
+                    .put("bankName", bankName)
+                    .put("currentBalance", 0L)
+                    .put("isActive", true)
+            )
+        )
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingAccount("صندوق", "ملت").toString(),
+                repository
+            )
+        )
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingAccount("بانک", "صادرات").toString(),
+                repository
+            )
+        )
+
+        val preserved = repository.getAccountByIdDirect(accountId)!!
+        assertEquals("بانک", preserved.type)
+        assertEquals("ملت", preserved.bankName)
+        assertEquals("123456789", preserved.accountNumber)
+        assertEquals("6037990000000000", preserved.cardNumber)
+        assertEquals(250_000L, preserved.currentBalance)
+    }
+
 }
