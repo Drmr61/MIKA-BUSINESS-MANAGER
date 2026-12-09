@@ -1947,8 +1947,11 @@ fun RecordTransactionDialog(
     var amountInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("اجاره") }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
-    val receiptCustomers = remember(customers) { customers.filter { it.type != "تأمین‌کننده" } }
-    var selectedCustomerId by remember(receiptCustomers) { mutableStateOf<Long?>(null) }
+    val partyCustomers = remember(customers, type) {
+        if (type == "پرداخت_به_تأمین_کننده") customers.filter { it.type != "مشتری" }
+        else customers.filter { it.type != "تأمین‌کننده" }
+    }
+    var selectedCustomerId by remember(partyCustomers) { mutableStateOf<Long?>(null) }
     var customerMenuExpanded by remember { mutableStateOf(false) }
     var paymentMethod by remember { mutableStateOf("نقدی") }
     var description by remember { mutableStateOf("") }
@@ -1996,22 +1999,26 @@ fun RecordTransactionDialog(
                     }
                 }
 
-                if (type == "دریافت_از_مشتری") {
-                    Text("مشتری دریافت‌کننده رسید:", style = MaterialTheme.typography.labelMedium)
-                    val selectedCustomer = receiptCustomers.firstOrNull { it.id == selectedCustomerId }
+                if (type in listOf("دریافت_از_مشتری", "پرداخت_به_تأمین_کننده")) {
+                    val isSupplierPayment = type == "پرداخت_به_تأمین_کننده"
+                    Text(
+                        if (isSupplierPayment) "تأمین‌کننده دریافت‌کننده وجه:" else "مشتری پرداخت‌کننده وجه:",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    val selectedCustomer = partyCustomers.firstOrNull { it.id == selectedCustomerId }
                     Box {
                         OutlinedButton(
                             onClick = { customerMenuExpanded = true },
                             modifier = Modifier.fillMaxWidth(),
-                            enabled = receiptCustomers.isNotEmpty()
+                            enabled = partyCustomers.isNotEmpty()
                         ) {
-                            Text(selectedCustomer?.name ?: "انتخاب مشتری")
+                            Text(selectedCustomer?.name ?: if (isSupplierPayment) "انتخاب تأمین‌کننده" else "انتخاب مشتری")
                         }
                         DropdownMenu(
                             expanded = customerMenuExpanded,
                             onDismissRequest = { customerMenuExpanded = false }
                         ) {
-                            receiptCustomers.forEach { customer ->
+                            partyCustomers.forEach { customer ->
                                 DropdownMenuItem(
                                     text = { Text(customer.name) },
                                     onClick = {
@@ -2022,8 +2029,13 @@ fun RecordTransactionDialog(
                             }
                         }
                     }
-                    if (receiptCustomers.isEmpty()) {
-                        Text("برای ثبت دریافت، ابتدا یک مشتری تعریف کنید.", color = RoseExpense, style = MaterialTheme.typography.bodySmall)
+                    if (partyCustomers.isEmpty()) {
+                        Text(
+                            if (isSupplierPayment) "برای ثبت پرداخت، ابتدا یک تأمین‌کننده تعریف کنید."
+                            else "برای ثبت دریافت، ابتدا یک مشتری تعریف کنید.",
+                            color = RoseExpense,
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                 }
 
@@ -2064,7 +2076,10 @@ fun RecordTransactionDialog(
         },
         confirmButton = {
             Button(
-                enabled = type != "دریافت_از_مشتری" || receiptCustomers.any { it.id == selectedCustomerId },
+                enabled = (
+                    type !in listOf("دریافت_از_مشتری", "پرداخت_به_تأمین_کننده") ||
+                        partyCustomers.any { it.id == selectedCustomerId }
+                    ) && (type != "پرداخت_به_تأمین_کننده" || selectedAccountId != null),
                 onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0) {

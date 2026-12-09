@@ -2253,16 +2253,25 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- Record Standalone Financial Transaction (Receipt / Payment / Expense / Income) ---
     suspend fun recordTransaction(transaction: FinancialTransaction) = database.withTransaction {
         require(transaction.amount > 0L) { "مبلغ تراکنش باید بزرگتر از صفر باشد." }
-        if (transaction.type == "دریافت_از_مشتری") {
+        if (transaction.type in listOf("دریافت_از_مشتری", "پرداخت_به_تأمین_کننده")) {
+            val isSupplierPayment = transaction.type == "پرداخت_به_تأمین_کننده"
             val customerId = transaction.customerId
-                ?: throw IllegalArgumentException("برای ثبت دریافت از مشتری، انتخاب طرف حساب الزامی است.")
-            val customer = customerDao.getCustomerByIdDirect(customerId)
-                ?: throw IllegalArgumentException("مشتری انتخاب‌شده برای ثبت دریافت یافت نشد.")
-            require(customer.type != "تأمین‌کننده") {
-                "برای ثبت دریافت از مشتری، طرف حساب باید از نوع مشتری یا هر دو باشد."
+                ?: throw IllegalArgumentException(
+                    if (isSupplierPayment) "برای ثبت پرداخت، انتخاب تأمین‌کننده الزامی است."
+                    else "برای ثبت دریافت از مشتری، انتخاب طرف حساب الزامی است."
+                )
+            val party = customerDao.getCustomerByIdDirect(customerId)
+                ?: throw IllegalArgumentException(
+                    if (isSupplierPayment) "تأمین‌کننده انتخاب‌شده یافت نشد."
+                    else "مشتری انتخاب‌شده برای ثبت دریافت یافت نشد."
+                )
+            require(if (isSupplierPayment) party.type != "مشتری" else party.type != "تأمین‌کننده") {
+                if (isSupplierPayment) "برای ثبت پرداخت، طرف حساب باید از نوع تأمین‌کننده یا هر دو باشد."
+                else "برای ثبت دریافت از مشتری، طرف حساب باید از نوع مشتری یا هر دو باشد."
             }
             require(transaction.bankAccountId != null) {
-                "برای ثبت دریافت، انتخاب صندوق یا حساب بانکی مقصد الزامی است."
+                if (isSupplierPayment) "برای ثبت پرداخت، انتخاب صندوق یا حساب بانکی مبدأ الزامی است."
+                else "برای ثبت دریافت، انتخاب صندوق یا حساب بانکی مقصد الزامی است."
             }
         }
         transaction.bankAccountId?.let { accId ->

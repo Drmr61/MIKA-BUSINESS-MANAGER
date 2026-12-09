@@ -7845,6 +7845,84 @@ class V8IntegrationTest {
         assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
+
+    @Test
+    fun test_manual_supplier_payment_requires_supplier_and_reduces_supplier_debt_and_bank_balance_atomically() = runBlocking {
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده پرداخت مستقیم", type = "تأمین‌کننده", currentBalance = -1_000L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری نامعتبر برای پرداخت", type = "مشتری", currentBalance = 500L)
+        )
+        val bankId = repository.saveAccount(
+            BankAccount(title = "صندوق پرداخت مستقیم", type = "صندوق", currentBalance = 800L)
+        )
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "پرداخت_به_تأمین_کننده",
+                amount = 300L,
+                customerId = supplierId,
+                customerName = "تأمین‌کننده پرداخت مستقیم",
+                bankAccountId = bankId,
+                bankAccountName = "صندوق پرداخت مستقیم",
+                dateShamsi = "1405/09/06"
+            )
+        )
+
+        assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForCustomer(supplierId).first().size
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        customerId = customerId,
+                        customerName = "مشتری نامعتبر برای پرداخت",
+                        bankAccountId = bankId
+                    )
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        bankAccountId = bankId
+                    )
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده پرداخت مستقیم"
+                    )
+                )
+            }
+        }
+
+        assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(500L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(
+            1,
+            db.transactionDao().getTransactionsForCustomer(supplierId).first().size
+        )
+    }
+
     @Test
     fun test_sales_return_preserves_unknown_historical_cost_instead_of_current_product_price(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
