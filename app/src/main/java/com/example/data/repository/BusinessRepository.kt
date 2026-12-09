@@ -2265,7 +2265,12 @@ class BusinessRepository(private val database: AppDatabase) {
                     if (isSupplierPayment) "تأمین‌کننده انتخاب‌شده یافت نشد."
                     else "مشتری انتخاب‌شده برای ثبت دریافت یافت نشد."
                 )
-            require(if (isSupplierPayment) party.type != "مشتری" else party.type != "تأمین‌کننده") {
+            val allowedPartyTypes = if (isSupplierPayment) {
+                setOf("تأمین‌کننده", "هر دو")
+            } else {
+                setOf("مشتری", "هر دو")
+            }
+            require(party.type in allowedPartyTypes) {
                 if (isSupplierPayment) "برای ثبت پرداخت، طرف حساب باید از نوع تأمین‌کننده یا هر دو باشد."
                 else "برای ثبت دریافت از مشتری، طرف حساب باید از نوع مشتری یا هر دو باشد."
             }

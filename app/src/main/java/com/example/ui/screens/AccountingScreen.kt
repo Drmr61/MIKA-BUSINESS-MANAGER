@@ -1948,8 +1948,11 @@ fun RecordTransactionDialog(
     var selectedCategory by remember { mutableStateOf("اجاره") }
     var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
     val partyCustomers = remember(customers, type) {
-        if (type == "پرداخت_به_تأمین_کننده") customers.filter { it.type != "مشتری" }
-        else customers.filter { it.type != "تأمین‌کننده" }
+        if (type == "پرداخت_به_تأمین_کننده") {
+            customers.filter { it.type in setOf("تأمین‌کننده", "هر دو") }
+        } else {
+            customers.filter { it.type in setOf("مشتری", "هر دو") }
+        }
     }
     var selectedCustomerId by remember(partyCustomers) { mutableStateOf<Long?>(null) }
     var customerMenuExpanded by remember { mutableStateOf(false) }

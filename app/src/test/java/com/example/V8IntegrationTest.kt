@@ -7854,6 +7854,9 @@ class V8IntegrationTest {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری نامعتبر برای پرداخت", type = "مشتری", currentBalance = 500L)
         )
+        val invalidPartyId = repository.saveCustomer(
+            Customer(name = "طرف حساب با نوع نامعتبر", type = "نامشخص", currentBalance = 250L)
+        )
         val bankId = repository.saveAccount(
             BankAccount(title = "صندوق پرداخت مستقیم", type = "صندوق", currentBalance = 800L)
         )
@@ -7922,12 +7925,42 @@ class V8IntegrationTest {
             }
         }
 
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 100L,
+                        customerId = invalidPartyId,
+                        bankAccountId = bankId
+                    )
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 100L,
+                        customerId = invalidPartyId,
+                        bankAccountId = bankId
+                    )
+                )
+            }
+        }
+
         assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(500L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+        assertEquals(250L, db.customerDao().getCustomerByIdDirect(invalidPartyId)!!.currentBalance)
         assertEquals(
             1,
             db.transactionDao().getTransactionsForCustomer(supplierId).first().size
+        )
+        assertEquals(
+            0,
+            db.transactionDao().getTransactionsForCustomer(invalidPartyId).first().size
         )
     }
 
