@@ -4590,9 +4590,10 @@ class V8IntegrationTest {
                 sourceLineId = if (index == 1) 110L else 0L
             )
         }
-        db.inventoryCostDao().insertMovements(sourceCostingMovements)
-        db.inventoryCostDao().upsertBalance(
-            InventoryCostMapper.toBalance(productId, appliedCostingEvents.last().state, updatedAt = 300L)
+        val sourceCostingBalance = InventoryCostMapper.toBalance(
+            productId,
+            appliedCostingEvents.last().state,
+            updatedAt = 300L
         )
 
         // Backup IDs belong to the source device. The return must be attached to
@@ -4654,6 +4655,60 @@ class V8IntegrationTest {
                             .put("totalPrice", 25L)
                     )
             )
+
+        // Include the source ledger in the backup itself. The target database must
+        // not be pre-seeded with source-device ledger rows; restore must remap them.
+        crossDeviceBackup.put(
+            "inventory_cost_balances",
+            JSONArray().put(JSONObject().apply {
+                put("productId", sourceCostingBalance.productId)
+                put("quantity", sourceCostingBalance.quantity)
+                put("inventoryValue", sourceCostingBalance.inventoryValue)
+                put("averageUnitCost", sourceCostingBalance.averageUnitCost)
+                put("lastKnownUnitCost", sourceCostingBalance.lastKnownUnitCost)
+                put("hasKnownUnitCost", sourceCostingBalance.hasKnownUnitCost)
+                put("updatedAt", sourceCostingBalance.updatedAt)
+                put("knownQuantity", sourceCostingBalance.knownQuantity)
+                put("unknownQuantity", sourceCostingBalance.unknownQuantity)
+                put("shortageQuantity", sourceCostingBalance.shortageQuantity)
+                put("knownInventoryValue", sourceCostingBalance.knownInventoryValue)
+                put("shortageProvisionalValue", sourceCostingBalance.shortageProvisionalValue)
+            })
+        )
+        crossDeviceBackup.put(
+            "inventory_cost_movements",
+            JSONArray().apply {
+                sourceCostingMovements.forEach { movement ->
+                    put(JSONObject().apply {
+                        put("productId", movement.productId)
+                        put("sourceKey", movement.sourceKey)
+                        put("sourceType", movement.sourceType)
+                        put("sourceId", movement.sourceId)
+                        put("sourceLineId", movement.sourceLineId)
+                        put("occurredAt", movement.occurredAt)
+                        put("sequence", movement.sequence)
+                        put("quantityDelta", movement.quantityDelta)
+                        put("unitCost", movement.unitCost)
+                        movement.totalCost?.let { put("totalCost", it) }
+                        put("recognizedCost", movement.recognizedCost)
+                        put("costVariance", movement.costVariance)
+                        put("unitCostKnown", movement.unitCostKnown)
+                        put("recognizedCostKnown", movement.recognizedCostKnown)
+                        put("costVarianceKnown", movement.costVarianceKnown)
+                        put("resultingQuantity", movement.resultingQuantity)
+                        put("resultingInventoryValue", movement.resultingInventoryValue)
+                        put("averageUnitCost", movement.averageUnitCost)
+                        put("lastKnownUnitCost", movement.lastKnownUnitCost)
+                        put("resultingKnownQuantity", movement.resultingKnownQuantity)
+                        put("resultingUnknownQuantity", movement.resultingUnknownQuantity)
+                        put("resultingShortageQuantity", movement.resultingShortageQuantity)
+                        put("resultingKnownInventoryValue", movement.resultingKnownInventoryValue)
+                        put("resultingShortageProvisionalValue", movement.resultingShortageProvisionalValue)
+                        put("resultingHasKnownUnitCost", movement.resultingHasKnownUnitCost)
+                    })
+                }
+            }
+        )
 
         assertTrue(BackupHelper.restoreBackupFromJson(crossDeviceBackup.toString(), repository))
 
