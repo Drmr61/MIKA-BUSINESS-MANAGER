@@ -4561,6 +4561,40 @@ class V8IntegrationTest {
             )
         )
 
+        // The source backup's costing event points to source invoice/item IDs.
+        // On this device those records have different local IDs, so the restored
+        // ledger must follow the same mapping as the sales-return foreign keys.
+        val sourceCostingEvents = listOf(
+            MovingAverageCosting.Event(
+                sourceKey = "opening:cross-device-costing",
+                occurredAt = 100L,
+                sequence = 0L,
+                kind = MovingAverageCosting.EventKind.OPENING,
+                quantity = 1.0,
+                unitCost = 40L
+            ),
+            MovingAverageCosting.Event(
+                sourceKey = "invoice:100:line:110",
+                occurredAt = 200L,
+                sequence = 0L,
+                kind = MovingAverageCosting.EventKind.ISSUE,
+                quantity = 1.0
+            )
+        )
+        val appliedCostingEvents = MovingAverageCosting.replay(sourceCostingEvents)
+        val sourceCostingMovements = appliedCostingEvents.mapIndexed { index, applied ->
+            InventoryCostMapper.toMovement(
+                productId = productId,
+                applied = applied,
+                sourceId = if (index == 1) 100L else 0L,
+                sourceLineId = if (index == 1) 110L else 0L
+            )
+        }
+        db.inventoryCostDao().insertMovements(sourceCostingMovements)
+        db.inventoryCostDao().upsertBalance(
+            InventoryCostMapper.toBalance(productId, appliedCostingEvents.last().state, updatedAt = 300L)
+        )
+
         // Backup IDs belong to the source device. The return must be attached to
         // the target's matched sale and matched sale line, not to source IDs.
         val crossDeviceBackup = JSONObject()
@@ -4632,6 +4666,22 @@ class V8IntegrationTest {
         assertEquals(targetSaleId, restoredSale.id)
         assertEquals(targetSaleId, restoredReturn.sourceInvoiceId)
         assertEquals(targetSaleItemId, restoredReturnItem.sourceInvoiceItemId)
+
+        val restoredCostingMovements = db.inventoryCostDao().getMovementsForProduct(productId)
+        val restoredInvoiceCostMovement = restoredCostingMovements.single {
+            it.sourceType == MovingAverageCosting.EventKind.ISSUE.name
+        }
+        assertEquals("invoice:$targetSaleId:line:$targetSaleItemId", restoredInvoiceCostMovement.sourceKey)
+        assertEquals(targetSaleId, restoredInvoiceCostMovement.sourceId)
+        assertEquals(targetSaleItemId, restoredInvoiceCostMovement.sourceLineId)
+        assertEquals(
+            sourceCostingMovements.map { it.copy(id = 0L, sourceKey = if (it.sourceType == MovingAverageCosting.EventKind.ISSUE.name) "invoice:$targetSaleId:line:$targetSaleItemId" else it.sourceKey, sourceId = if (it.sourceType == MovingAverageCosting.EventKind.ISSUE.name) targetSaleId else it.sourceId, sourceLineId = if (it.sourceType == MovingAverageCosting.EventKind.ISSUE.name) targetSaleItemId else it.sourceLineId) }.toSet(),
+            restoredCostingMovements.map { it.copy(id = 0L) }.toSet()
+        )
+        assertEquals(
+            InventoryCostMapper.toBalance(productId, appliedCostingEvents.last().state, updatedAt = 300L),
+            db.inventoryCostDao().getBalance(productId)
+        )
     }
 
     @Test
