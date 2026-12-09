@@ -3265,9 +3265,8 @@ class BusinessRepository(private val database: AppDatabase) {
         }
 
         for ((productId, productMovements) in movementsByProduct) {
-            require(productDao.getProductByIdDirect(productId) != null) {
-                "کالای مرجع دفتر بهای تمام‌شده در دستگاه مقصد وجود ندارد."
-            }
+            val product = productDao.getProductByIdDirect(productId)
+                ?: throw IllegalArgumentException("کالای مرجع دفتر بهای تمام‌شده در دستگاه مقصد وجود ندارد.")
             require(productMovements.all { it.productId == productId && it.id == 0L }) {
                 "شناسه یا ارتباط رویداد دفتر بهای تمام‌شده معتبر نیست."
             }
@@ -3302,6 +3301,13 @@ class BusinessRepository(private val database: AppDatabase) {
             )
             require(rebuiltBalance == expectedBalance) {
                 "مانده نهایی کالا با بازپخش دفتر بهای تمام‌شده سازگار نیست."
+            }
+            val physicalStockTolerance = 1e-8 * maxOf(1.0, kotlin.math.abs(product.currentStock))
+            require(
+                product.currentStock.isFinite() &&
+                    kotlin.math.abs(rebuiltBalance.quantity - product.currentStock) <= physicalStockTolerance
+            ) {
+                "موجودی فیزیکی کالا با مانده دفتر بهای تمام‌شده در فایل پشتیبان تطابق ندارد."
             }
 
             val localMovements = inventoryCostDao.getMovementsForProduct(productId)

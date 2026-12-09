@@ -7553,7 +7553,7 @@ class V8IntegrationTest {
 
     private suspend fun createInventoryCostBackupForTest(): String {
         val productId = repository.saveProduct(
-            Product(name = "کالای آزمایشی دفتر بهای پشتیبان", currentStock = 0.0)
+            Product(name = "کالای آزمایشی دفتر بهای پشتیبان", currentStock = 6.0)
         )
         val applied = MovingAverageCosting.replay(
             listOf(
@@ -7746,6 +7746,28 @@ class V8IntegrationTest {
             assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
             // The product is restored before the ledger is checked; the outer transaction
             // must roll it back when the ledger checkpoint fails replay validation.
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
+    fun test_backup_restore_rejects_cost_ledger_that_disagrees_with_physical_stock_atomically() = runBlocking {
+        val root = JSONObject(createInventoryCostBackupForTest())
+        root.getJSONArray("products")
+            .getJSONObject(0)
+            .put("currentStock", 5.0)
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            // A mismatch must abort the complete restore, including the product row.
             assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
             assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
             assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
