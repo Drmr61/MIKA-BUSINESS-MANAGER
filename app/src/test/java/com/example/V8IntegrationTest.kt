@@ -2694,6 +2694,68 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_rejects_duplicate_cheque_book_series_for_same_account_atomically() = runBlocking {
+        val accountId = repository.saveAccount(
+            BankAccount(title = "حساب سری دسته‌چک", type = "بانک")
+        )
+        val existingBookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = accountId,
+                bankTitle = "بانک آزمون",
+                seriesNumber = "SERIES-BOOK-۰۱",
+                startNumber = 9301L,
+                endNumber = 9302L,
+                totalLeaves = 2
+            )
+        )
+
+        val conflictWithExisting = JSONObject().put(
+            "cheque_books",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existingBookId + 1000L)
+                    .put("bankAccountId", accountId)
+                    .put("bankTitle", "بانک آزمون")
+                    .put("seriesNumber", "series-book-01")
+                    .put("startNumber", 9401L)
+                    .put("endNumber", 9402L)
+                    .put("totalLeaves", 2)
+            )
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictWithExisting.toString(), repository))
+        assertEquals(1, db.chequeBookDao().getAllChequeBooksDirect().size)
+        assertEquals(existingBookId, db.chequeBookDao().getAllChequeBooksDirect().single().id)
+
+        val duplicateInsideBackup = JSONObject().put(
+            "cheque_books",
+            JSONArray()
+                .put(
+                    JSONObject()
+                        .put("id", existingBookId + 2000L)
+                        .put("bankAccountId", accountId)
+                        .put("bankTitle", "بانک آزمون")
+                        .put("seriesNumber", "SERIES-BOOK-02")
+                        .put("startNumber", 9501L)
+                        .put("endNumber", 9502L)
+                        .put("totalLeaves", 2)
+                )
+                .put(
+                    JSONObject()
+                        .put("id", existingBookId + 2001L)
+                        .put("bankAccountId", accountId)
+                        .put("bankTitle", "بانک آزمون")
+                        .put("seriesNumber", "series-book-۰۲")
+                        .put("startNumber", 9601L)
+                        .put("endNumber", 9602L)
+                        .put("totalLeaves", 2)
+                )
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(duplicateInsideBackup.toString(), repository))
+        assertEquals(1, db.chequeBookDao().getAllChequeBooksDirect().size)
+    }
+
+
+    @Test
     fun test_cancelling_invoice_with_cleared_cheque_is_blocked_and_history_preserved() = runBlocking {
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب آزمون ابطال", type = "بانک", currentBalance = 1_000_000L)

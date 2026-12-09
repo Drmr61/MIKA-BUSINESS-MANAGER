@@ -663,6 +663,38 @@ object BackupHelper {
                 old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves) ||
                 old.voidedLeafNumbers != incoming.optString("voidedLeafNumbers", old.voidedLeafNumbers)
         }
+
+        // A series identifies one cheque book within a bank account. Validate the
+        // merged backup before writes because restore inserts books directly and
+        // must not bypass the same uniqueness rule as normal book creation.
+        fun normalizedChequeBookSeries(value: String): String =
+            PersianDateHelper.toEnglishDigits(value.trim()).uppercase(java.util.Locale.ROOT)
+        val existingChequeBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+        val incomingChequeBookSeries = HashSet<Pair<Long?, String>>()
+        root.optJSONArray("cheque_books")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                val incomingBankAccountId = if (
+                    incoming.has("bankAccountId") && !incoming.isNull("bankAccountId")
+                ) incoming.optLong("bankAccountId", 0L).takeIf { it > 0L } else null
+                val series = normalizedChequeBookSeries(incoming.optString("seriesNumber"))
+                require(series.isNotEmpty()) {
+                    "بازیابی متوقف شد: شناسه سری یکی از دسته‌چک‌ها خالی است. هیچ اطلاعاتی تغییر نکرد."
+                }
+                require(incomingChequeBookSeries.add(incomingBankAccountId to series)) {
+                    "بازیابی متوقف شد: یک شناسه سری دسته‌چک برای یک حساب بانکی در فایل پشتیبان تکرار شده است. هیچ اطلاعاتی تغییر نکرد."
+                }
+                val conflictsWithExisting = existingChequeBooks.any { existing ->
+                    existing.id != incomingId &&
+                        existing.bankAccountId == incomingBankAccountId &&
+                        normalizedChequeBookSeries(existing.seriesNumber) == series
+                }
+                require(!conflictsWithExisting) {
+                    "بازیابی متوقف شد: شناسه سری دسته‌چک در دستگاه مقصد برای همین حساب بانکی به دسته‌چک دیگری تعلق دارد. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
         @Suppress("UNCHECKED_CAST")
         check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
