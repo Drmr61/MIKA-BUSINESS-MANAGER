@@ -213,7 +213,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                             val isReturn = row.type == "برگشت_فروش"
                             Divider(modifier = Modifier.padding(vertical = 6.dp))
                             Text(
-                                "\${row.invoiceNumber} • \${if (isReturn) "برگشت از فروش" else "فروش"} • \${PersianDateHelper.toPersianDigits(PersianDateHelper.formatTimestampToPersian(row.timestamp))}",
+                                "${row.invoiceNumber} • ${if (isReturn) "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(PersianDateHelper.formatTimestampToPersian(row.timestamp))}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold
                             )
