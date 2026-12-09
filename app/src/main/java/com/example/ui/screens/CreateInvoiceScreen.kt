@@ -255,9 +255,11 @@ fun CreateInvoiceScreen(
         paymentDrafts.sumOf { it.amount }
     }
     val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
-    // A finalized sale may become a receipt-only document after all its items are removed.
-    // In that state, the original receipt rows must remain immutable.
+    // A receipt-only sales document is editable only if it was already item-free.
+    // A finalized sale that previously contained goods must use a sales-return invoice;
+    // deleting all its lines must never turn the original sale into a receipt-only record.
     val isReceiptOnlySalesEdit = editingInvoice?.invoice?.type == "فروش" &&
+        editingInvoice.items.isEmpty() &&
         invoiceItems.isEmpty() &&
         paymentHistoryCheckComplete &&
         hasRecordedPaymentHistory &&
@@ -416,7 +418,7 @@ fun CreateInvoiceScreen(
                     TextButton(
                         onClick = {
                             if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
-                                errorMessage = "فاکتور باید حداقل یک کالا یا خدمت داشته باشد؛ فقط فاکتور فروش دارای دریافت ثبت‌شده می‌تواند به سند دریافت بدون قلم تبدیل شود."
+                                errorMessage = "حذف همه اقلام فاکتور فروش مجاز نیست؛ برای برگشت کالا، فاکتور برگشت از فروش ثبت کنید."
                                 return@TextButton
                             }
                             if (selectedCustomer == null) {
