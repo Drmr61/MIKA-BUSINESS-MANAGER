@@ -2445,6 +2445,39 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_product_barcode_collision_when_backup_product_id_is_missing() = runBlocking {
+        val existingProductId = repository.saveProduct(
+            Product(
+                name = "کالای ثبت‌شده با شناسه معتبر",
+                code = "LOCAL-CODE-MISSING-ID",
+                barcode = "6260009876543",
+                currentStock = 6.0
+            )
+        )
+        val backup = JSONObject().put(
+            "products",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", 0L)
+                    .put("name", "کالای تکراری بدون شناسه")
+                    .put("code", "BACKUP-CODE-MISSING-ID")
+                    .put("barcode", "6260009876543")
+                    .put("currentStock", 12.0)
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+
+        val products = db.productDao().getAllProductsDirect()
+        assertEquals(1, products.size)
+        assertEquals(existingProductId, products.single().id)
+        assertEquals("کالای ثبت‌شده با شناسه معتبر", products.single().name)
+        assertEquals("LOCAL-CODE-MISSING-ID", products.single().code)
+        assertEquals("6260009876543", products.single().barcode)
+        assertEquals(6.0, products.single().currentStock, 0.0)
+    }
+
+    @Test
     fun test_restore_rejects_duplicate_invoice_number_with_different_id() = runBlocking {
         val existingId = repository.saveInvoiceWithItems(
             Invoice(

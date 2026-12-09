@@ -593,7 +593,9 @@ object BackupHelper {
             for (index in 0 until array.length()) {
                 val incoming = array.optJSONObject(index) ?: continue
                 val incomingId = incoming.optLong("id", 0L)
-                if (incomingId <= 0L) continue
+                // A missing/non-positive ID cannot prove that a matching code or barcode
+                // belongs to the same product. Refuse the ambiguous import rather than
+                // creating a duplicate with a newly generated database ID.
                 val code = normalizedProductIdentity(incoming.optString("code"))
                 val barcode = normalizedProductIdentity(incoming.optString("barcode"))
                 val conflictingCodeIds = existingProductCodes[code].orEmpty().filter { it != incomingId }
