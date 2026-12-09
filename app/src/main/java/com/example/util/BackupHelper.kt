@@ -677,8 +677,7 @@ object BackupHelper {
                 old.bankAccountId != incomingBankAccountId ||
                 old.startNumber != incoming.optLong("startNumber", old.startNumber) ||
                 old.endNumber != incoming.optLong("endNumber", old.endNumber) ||
-                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves) ||
-                old.voidedLeafNumbers != incoming.optString("voidedLeafNumbers", old.voidedLeafNumbers)
+                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves)
         }
 
         // A series identifies one cheque book within a bank account. Validate the

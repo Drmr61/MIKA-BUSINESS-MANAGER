@@ -8980,4 +8980,48 @@ class V8IntegrationTest {
         assertEquals(2_300L, untouchedSecond.finalTotal)
     }
 
+
+
+    @Test
+    fun test_restore_ignores_stale_cheque_book_voided_leaf_state_without_overwriting_current_book() = runBlocking {
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankTitle = "بانک آزمایشی",
+                seriesNumber = "RESTORE-VOID-STATE-01",
+                startNumber = 1001L,
+                endNumber = 1010L,
+                totalLeaves = 10
+            )
+        )
+        // A newer local operation voids an unused leaf after the backup was taken.
+        repository.voidChequeBookLeaf(bookId, 1010L, "آزمون حفظ وضعیت جدید")
+        val current = repository.getChequeBookById(bookId)!!
+        assertEquals(1, current.usedLeaves)
+        assertEquals("1010", current.voidedLeafNumbers)
+
+        // The backup contains the same book identity but its older mutable state.
+        val olderBackup = JSONObject().put(
+            "cheque_books",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", bookId)
+                    .put("bankTitle", "بانک آزمایشی")
+                    .put("seriesNumber", "RESTORE-VOID-STATE-01")
+                    .put("startNumber", 1001L)
+                    .put("endNumber", 1010L)
+                    .put("totalLeaves", 10)
+                    .put("usedLeaves", 0)
+                    .put("issueDateShamsi", "")
+                    .put("notes", "")
+                    .put("isActive", true)
+                    .put("voidedLeafNumbers", "")
+            )
+        )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(olderBackup.toString(), repository))
+        val preserved = repository.getChequeBookById(bookId)!!
+        assertEquals(1, preserved.usedLeaves)
+        assertEquals("1010", preserved.voidedLeafNumbers)
+    }
+
 }
