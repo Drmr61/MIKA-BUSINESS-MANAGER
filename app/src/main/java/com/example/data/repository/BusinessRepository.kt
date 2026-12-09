@@ -2902,6 +2902,17 @@ class BusinessRepository(private val database: AppDatabase) {
     // --- ChequeBooks Operations ---
     suspend fun saveChequeBook(book: ChequeBook): Long = database.withTransaction {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
+        val normalizedSeriesNumber = PersianDateHelper.toEnglishDigits(book.seriesNumber.trim())
+            .uppercase(java.util.Locale.ROOT)
+        val duplicateSeries = chequeBookDao.getAllChequeBooksDirect().any { existing ->
+            existing.id != book.id &&
+                existing.bankAccountId == book.bankAccountId &&
+                PersianDateHelper.toEnglishDigits(existing.seriesNumber.trim())
+                    .uppercase(java.util.Locale.ROOT) == normalizedSeriesNumber
+        }
+        require(!duplicateSeries) {
+            "این شناسه سری قبلاً برای همین حساب بانکی ثبت شده است."
+        }
         require(book.startNumber > 0L && book.startNumber <= book.endNumber) {
             "شماره شروع و پایان برگ‌های دسته‌چک باید معتبر و مثبت باشند."
         }

@@ -681,4 +681,41 @@ class PaymentLedgerIdentityTest {
         assertEquals(originalCustomerBalance, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
     }
 
+    @Test
+    fun cheque_book_series_must_be_unique_per_bank_account_after_digit_normalization() = runBlocking {
+        val firstBankId = repository.saveAccount(
+            BankAccount(title = "حساب دسته‌چک اول", type = "بانک")
+        )
+        val secondBankId = repository.saveAccount(
+            BankAccount(title = "حساب دسته‌چک دوم", type = "بانک")
+        )
+        val firstBook = ChequeBook(
+            bankAccountId = firstBankId,
+            bankTitle = "بانک آزمون اول",
+            seriesNumber = " سری-۰۱ ",
+            startNumber = 1001L,
+            endNumber = 1002L,
+            totalLeaves = 2
+        )
+        val firstBookId = repository.saveChequeBook(firstBook)
+        assertEquals(true, firstBookId > 0L)
+
+        val duplicateOnSameAccount = runCatching {
+            repository.saveChequeBook(
+                firstBook.copy(
+                    id = 0L,
+                    seriesNumber = "سری-01",
+                    startNumber = 2001L,
+                    endNumber = 2002L
+                )
+            )
+        }
+        assertEquals(false, duplicateOnSameAccount.isSuccess)
+
+        val sameSeriesOnDifferentAccount = repository.saveChequeBook(
+            firstBook.copy(id = 0L, bankAccountId = secondBankId)
+        )
+        assertEquals(true, sameSeriesOnDifferentAccount > 0L)
+    }
+
 }
