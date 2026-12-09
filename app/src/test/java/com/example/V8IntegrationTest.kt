@@ -7872,9 +7872,17 @@ class V8IntegrationTest {
 
         assertEquals(-700L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
         assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        val supplierStatementTransactions =
+            db.transactionDao().getTransactionsForCustomer(supplierId).first()
+        assertEquals(1, supplierStatementTransactions.size)
+        assertEquals("پرداخت_به_تأمین_کننده", supplierStatementTransactions.single().type)
+        assertEquals(300L, supplierStatementTransactions.single().amount)
         assertEquals(
             1,
-            db.transactionDao().getTransactionsForCustomer(supplierId).first().size
+            BusinessRepository.filterDirectCustomerTransactions(
+                emptyList(),
+                supplierStatementTransactions
+            ).size
         )
 
         assertThrows(IllegalArgumentException::class.java) {
