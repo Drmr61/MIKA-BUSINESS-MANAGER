@@ -190,6 +190,38 @@ internal fun calculateGrossProfit(
         unknownCostLineCount = unknownCostLineCount
     )
 }
+internal data class InventoryValuation(
+    val netBookValue: Long,
+    val unknownCostProductCount: Int
+)
+
+internal fun calculateInventoryValuation(
+    products: List<Product>,
+    balances: List<InventoryCostBalance>
+): InventoryValuation {
+    val balancesByProduct = balances.associateBy { it.productId }
+    var netBookValue = 0L
+    var unknownCostProductCount = 0
+    products.filterNot { it.isService }.forEach { product ->
+        val balance = balancesByProduct[product.id]
+        if (balance == null) {
+            if (kotlin.math.abs(product.currentStock) > 1e-8) {
+                // Legacy stock without a cost ledger must remain unvalued, not priced
+                // using the mutable purchase-price field on the product card.
+                unknownCostProductCount++
+            }
+            return@forEach
+        }
+        netBookValue = Math.addExact(netBookValue, balance.inventoryValue)
+        if (balance.unknownQuantity > 1e-8 ||
+            (balance.shortageQuantity > 1e-8 && !balance.hasKnownUnitCost)
+        ) {
+            unknownCostProductCount++
+        }
+    }
+    return InventoryValuation(netBookValue, unknownCostProductCount)
+}
+
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
@@ -202,7 +234,8 @@ data class DashboardMetrics(
     val totalCashAndBank: Long = 0L,
     val totalReceivables: Long = 0L, // مطالبات از مشتریان
     val totalPayables: Long = 0L,    // بدهی به تأمین‌کنندگان
-    val inventoryValue: Long = 0L,   // ارزش انبار
+    val inventoryValue: Long = 0L,   // ارزش خالص دفتر بهای موجودی
+    val unknownCostProductCount: Int = 0,
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
@@ -514,11 +547,11 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Computed Dashboard Metrics based on DateFilter
     val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
         combine(invoices, transactions) { inv, tx -> Pair(inv, tx) },
-        combine(customers, products) { cust, prod -> Pair(cust, prod) },
+        combine(customers, products, repository.allInventoryCostBalances) { cust, prod, balances -> Triple(cust, prod, balances) },
         accounts,
         cheques,
         combine(repository.allInvoiceItems, combine(dateFilter, customDateStart, customDateEnd) { filter, start, end -> Triple(filter, start, end) }) { items, filterState -> items to filterState }
-    ) { (invList, txList), (custList, prodList), accList, chList, (allItemList, filterState) ->
+    ) { (invList, txList), (custList, prodList, costBalances), accList, chList, (allItemList, filterState) ->
         val (filter, customStart, customEnd) = filterState
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { inv ->
@@ -566,8 +599,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         // Payables: sum of negative customer balance
         val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
 
-        val inventoryValue = prodList.filter { !it.isService }
-            .sumOf { (it.currentStock * it.purchasePrice).toLong() }
+        val inventoryValuation = calculateInventoryValuation(prodList, costBalances)
 
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
@@ -590,7 +622,8 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             totalCashAndBank = totalCashAndBank,
             totalReceivables = totalReceivables,
             totalPayables = totalPayables,
-            inventoryValue = inventoryValue,
+            inventoryValue = inventoryValuation.netBookValue,
+            unknownCostProductCount = inventoryValuation.unknownCostProductCount,
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
             pendingChequeCount = pendingChequeCount,

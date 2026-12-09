@@ -7,6 +7,9 @@ import androidx.room.Query
 
 @Dao
 interface InventoryCostDao {
+    @Query("SELECT * FROM inventory_cost_balances ORDER BY productId ASC")
+    fun observeAllBalances(): Flow<List<InventoryCostBalance>>
+
     @Query("SELECT * FROM inventory_cost_balances WHERE productId = :productId")
     suspend fun getBalance(productId: Long): InventoryCostBalance?
 

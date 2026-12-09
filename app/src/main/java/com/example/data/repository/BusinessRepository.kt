@@ -27,6 +27,7 @@ class BusinessRepository(private val database: AppDatabase) {
     val lowStockProducts: Flow<List<Product>> = productDao.getLowStockProducts()
     val allInvoices: Flow<List<Invoice>> = invoiceDao.getAllInvoices()
     val allInvoiceItems: Flow<List<InvoiceItem>> = invoiceDao.getAllInvoiceItems()
+    val allInventoryCostBalances: Flow<List<InventoryCostBalance>> = inventoryCostDao.observeAllBalances()
     val recentInvoices: Flow<List<Invoice>> = invoiceDao.getRecentInvoices(10)
     val unpaidInvoices: Flow<List<Invoice>> = invoiceDao.getUnpaidInvoices()
     val allTransactions: Flow<List<FinancialTransaction>> = transactionDao.getAllTransactions()

@@ -329,12 +329,12 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "برآورد ارزش موجودی",
+                    title = "ارزش دفتری موجودی",
                     amount = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency),
                     icon = Icons.Default.Inventory2,
                     accentColor = CyanAccent,
                     modifier = Modifier.weight(1f),
-                    subtitle = "بر اساس موجودی و قیمت خرید کارت کالا؛ نه میانگین موزون"
+                    subtitle = if (metrics.unknownCostProductCount > 0) "بهای تمام‌شده ${metrics.unknownCostProductCount} کالا نامشخص است" else "بر اساس دفتر بهای تمام‌شده کالا"
                 )
             }
 
