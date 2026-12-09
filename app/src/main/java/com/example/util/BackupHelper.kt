@@ -442,10 +442,43 @@ object BackupHelper {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
                 val id = item.optLong("id", 0L)
-                // Zero/negative IDs are auto-generated and are not primary-key collisions.
+                // Room auto-generates only zero IDs. Negative primary keys are not
+                // generated IDs and must never be accepted as ordinary backup records.
+                require(id >= 0L) {
+                    "بازیابی متوقف شد: شناسهٔ منفی در بخش «$key» معتبر نیست. هیچ اطلاعاتی تغییر نکرد."
+                }
                 if (id > 0L) {
                     require(seenIds.add(id)) {
                         "بازیابی متوقف شد: در فایل پشتیبان شناسهٔ تکراری در بخش «$key» وجود دارد. هیچ اطلاعاتی تغییر نکرد."
+                    }
+                }
+            }
+        }
+
+        // A product with ID zero is inserted with a newly generated local ID. Since
+        // this restore path intentionally does not remap product references, reject
+        // any backup where child rows point at that unstable ID rather than silently
+        // leaving invoice, stock, or costing history attached to productId=0.
+        val unstableProductIds = root.optJSONArray("products")?.let { array ->
+            buildSet {
+                for (index in 0 until array.length()) {
+                    val product = array.optJSONObject(index) ?: continue
+                    val productId = product.optLong("id", 0L)
+                    if (productId <= 0L) add(productId)
+                }
+            }
+        } ?: emptySet()
+        if (unstableProductIds.isNotEmpty()) {
+            listOf(
+                "invoice_items", "stock_movements",
+                "inventory_cost_balances", "inventory_cost_movements"
+            ).forEach { key ->
+                root.optJSONArray(key)?.let { array ->
+                    for (index in 0 until array.length()) {
+                        val row = array.optJSONObject(index) ?: continue
+                        require(row.optLong("productId", 0L) !in unstableProductIds) {
+                            "بازیابی متوقف شد: رکورد وابسته به کالایی با شناسهٔ نامعتبر اشاره می‌کند. برای جلوگیری از قطع ارتباط سوابق کالا، هیچ اطلاعاتی تغییر نکرد."
+                        }
                     }
                 }
             }

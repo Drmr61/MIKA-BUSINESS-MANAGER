@@ -2478,6 +2478,87 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_unstable_product_ids_when_referenced_and_negative_ids_atomically() = runBlocking {
+        val malformedBackup = JSONObject()
+            .put(
+                "accounts",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9701L)
+                        .put("title", "حسابی که نباید وارد شود")
+                        .put("type", "بانک")
+                        .put("currentBalance", 500_000L)
+                )
+            )
+            .put(
+                "products",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 0L)
+                        .put("name", "کالای با شناسه ناپایدار")
+                        .put("code", "UNSTABLE-PRODUCT-9702")
+                        .put("currentStock", 3.0)
+                )
+            )
+            .put(
+                "invoices",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9702L)
+                        .put("invoiceNumber", "UNSTABLE-PRODUCT-INVOICE-9702")
+                        .put("type", "فروش")
+                        .put("dateShamsi", "1405/10/20")
+                        .put("status", "قطعی")
+                )
+            )
+            .put(
+                "invoice_items",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9703L)
+                        .put("invoiceId", 9702L)
+                        .put("productId", 0L)
+                        .put("productName", "کالای با شناسه ناپایدار")
+                        .put("quantity", 1.0)
+                        .put("unitPrice", 500L)
+                        .put("totalPrice", 500L)
+                )
+            )
+            .put(
+                "stock_movements",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 9704L)
+                        .put("productId", 0L)
+                        .put("productName", "کالای با شناسه ناپایدار")
+                        .put("type", "ورود_دستی")
+                        .put("quantity", 3.0)
+                        .put("previousStock", 0.0)
+                        .put("newStock", 3.0)
+                )
+            )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(malformedBackup.toString(), repository))
+        assertTrue(db.accountAndSettingsDao().getAllAccountsDirect().isEmpty())
+        assertTrue(db.productDao().getAllProductsDirect().isEmpty())
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+        assertTrue(db.invoiceDao().getAllInvoiceItemsDirect().isEmpty())
+        assertTrue(db.stockDao().getAllMovementsDirect().isEmpty())
+
+        val negativeIdBackup = JSONObject().put(
+            "products",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", -7L)
+                    .put("name", "کالای دارای شناسه منفی")
+                    .put("code", "NEGATIVE-PRODUCT-ID")
+            )
+        )
+        assertFalse(BackupHelper.restoreBackupFromJson(negativeIdBackup.toString(), repository))
+        assertTrue(db.productDao().getAllProductsDirect().isEmpty())
+    }
+
+    @Test
     fun test_restore_rejects_duplicate_invoice_number_with_different_id() = runBlocking {
         val existingId = repository.saveInvoiceWithItems(
             Invoice(
