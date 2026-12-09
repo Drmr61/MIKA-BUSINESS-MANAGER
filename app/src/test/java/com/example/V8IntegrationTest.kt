@@ -4526,6 +4526,114 @@ class V8IntegrationTest {
     }
 
     @Test
+    @Test
+    fun test_cross_device_restore_remaps_sales_return_invoice_and_source_item_ids() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون نگاشت بین دستگاهی", purchasePrice = 40L, salePrice = 100L)
+        )
+
+        // The target device already has the source sale under a different local ID
+        // and its matching line under a different local item ID.
+        val targetSaleId = 200L
+        val targetSaleItemId = 300L
+        db.invoiceDao().insertInvoice(
+            Invoice(
+                id = targetSaleId,
+                invoiceNumber = "CROSS-DEVICE-SOURCE-SALE-01",
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                subtotal = 100L,
+                finalTotal = 100L,
+                status = "قطعی"
+            )
+        )
+        db.invoiceDao().insertInvoiceItems(
+            listOf(
+                InvoiceItem(
+                    id = targetSaleItemId,
+                    invoiceId = targetSaleId,
+                    productId = productId,
+                    productName = "کالای آزمون نگاشت بین دستگاهی",
+                    quantity = 1.0,
+                    unitPrice = 100L,
+                    totalPrice = 100L,
+                    purchaseUnitCost = 40L
+                )
+            )
+        )
+
+        // Backup IDs belong to the source device. The return must be attached to
+        // the target's matched sale and matched sale line, not to source IDs.
+        val crossDeviceBackup = JSONObject()
+            .put(
+                "invoices",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 100L)
+                            .put("invoiceNumber", "CROSS-DEVICE-SOURCE-SALE-01")
+                            .put("type", "فروش")
+                            .put("dateShamsi", "1405/09/08")
+                            .put("subtotal", 100L)
+                            .put("finalTotal", 100L)
+                            .put("status", "قطعی")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 101L)
+                            .put("invoiceNumber", "CROSS-DEVICE-SALES-RETURN-01")
+                            .put("type", "برگشت_فروش")
+                            .put("dateShamsi", "1405/09/09")
+                            .put("subtotal", 25L)
+                            .put("finalTotal", 25L)
+                            .put("status", "قطعی")
+                            .put("sourceInvoiceId", 100L)
+                    )
+            )
+            .put(
+                "invoice_items",
+                JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("id", 110L)
+                            .put("invoiceId", 100L)
+                            .put("productId", productId)
+                            .put("productName", "کالای آزمون نگاشت بین دستگاهی")
+                            .put("unit", "عدد")
+                            .put("quantity", 1.0)
+                            .put("unitPrice", 100L)
+                            .put("purchaseUnitCost", 40L)
+                            .put("discount", 0L)
+                            .put("totalPrice", 100L)
+                    )
+                    .put(
+                        JSONObject()
+                            .put("id", 111L)
+                            .put("invoiceId", 101L)
+                            .put("productId", productId)
+                            .put("productName", "کالای آزمون نگاشت بین دستگاهی")
+                            .put("unit", "عدد")
+                            .put("quantity", 0.25)
+                            .put("unitPrice", 100L)
+                            .put("purchaseUnitCost", 40L)
+                            .put("sourceInvoiceItemId", 110L)
+                            .put("discount", 0L)
+                            .put("totalPrice", 25L)
+                    )
+            )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(crossDeviceBackup.toString(), repository))
+
+        val restoredSale = db.invoiceDao().getInvoiceByNumberDirect("CROSS-DEVICE-SOURCE-SALE-01")!!
+        val restoredReturn = db.invoiceDao().getInvoiceByNumberDirect("CROSS-DEVICE-SALES-RETURN-01")!!
+        val restoredReturnItem = db.invoiceDao()
+            .getItemsForInvoiceDirect(restoredReturn.id)
+            .single()
+
+        assertEquals(targetSaleId, restoredSale.id)
+        assertEquals(targetSaleId, restoredReturn.sourceInvoiceId)
+        assertEquals(targetSaleItemId, restoredReturnItem.sourceInvoiceItemId)
+    }
     fun test_backup_restore_preserves_historical_invoice_item_purchase_cost() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون بهای تاریخی", purchasePrice = 90L, salePrice = 100L)
