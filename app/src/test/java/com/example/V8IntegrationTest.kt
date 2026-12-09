@@ -14,6 +14,7 @@ import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import com.example.ui.viewmodel.calculateGrossProfit
+import com.example.ui.viewmodel.calculateInvoiceGrossProfits
 import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.ui.viewmodel.calculateNetSalesAndPurchases
@@ -4735,6 +4736,17 @@ class V8IntegrationTest {
         assertEquals(-9_007_199_254_741_000L, largeSnapshotProfit.knownAmount)
         assertTrue(largeSnapshotProfit.isComplete)
         assertEquals(0, largeSnapshotProfit.unknownCostLineCount)
+
+        // Per-invoice detail preserves sales-return sign and never publishes a partial margin.
+        val invoiceDetails = calculateInvoiceGrossProfits(invoices, items).associateBy { it.invoiceNumber }
+        assertEquals(10L, invoiceDetails["PROFIT-10"]!!.grossProfit)
+        assertEquals(50L, invoiceDetails["PROFIT-100"]!!.grossProfit)
+        assertEquals(-10L, invoiceDetails["PROFIT-RETURN"]!!.grossProfit)
+        assertEquals(40L, invoiceDetails["PROFIT-TAX-DISCOUNT"]!!.grossProfit)
+        assertNull(invoiceDetails["PROFIT-LEGACY"]!!.grossProfit)
+        assertNull(invoiceDetails["PROFIT-LEGACY"]!!.costOfGoodsSold)
+        assertEquals(-20L, invoiceDetails["PROFIT-RETURN"]!!.netRevenue)
+        assertEquals(-10L, invoiceDetails["PROFIT-RETURN"]!!.costOfGoodsSold)
 
         // Known historical costs contribute 10 + 50 - 10 + 40 = 90.
         // The legacy line has no historical cost, so the result must be explicitly incomplete.

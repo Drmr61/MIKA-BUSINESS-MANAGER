@@ -102,77 +102,94 @@ internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, e
     return date >= start && date <= end
 }
 
+internal data class InvoiceGrossProfit(
+    val invoiceId: Long,
+    val invoiceNumber: String,
+    val timestamp: Long,
+    val type: String,
+    /** Signed revenue: sales are positive and sales returns are negative. */
+    val netRevenue: Long,
+    /** Signed COGS: sales are positive and sales returns reverse the cost. Null means incomplete. */
+    val costOfGoodsSold: Long?,
+    /** Null means at least one line has no trustworthy historical cost. */
+    val grossProfit: Long?,
+    val unknownCostLineCount: Int
+)
+
 internal data class GrossProfitCalculation(
-    /** Sum for lines with an explicitly recorded historical cost; not a final profit if incomplete. */
+    /** Sum of complete invoice margins only; not a final profit if any invoice is incomplete. */
     val knownAmount: Long,
     val isComplete: Boolean,
     val unknownCostLineCount: Int
 )
 
-internal fun calculateGrossProfit(
+internal fun calculateInvoiceGrossProfits(
     invoices: List<Invoice>,
     invoiceItems: List<InvoiceItem>
-): GrossProfitCalculation {
+): List<InvoiceGrossProfit> {
     val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
-    var knownProfit = 0L
-    var unknownCostLineCount = 0
-    invoices.asSequence()
+    return invoices.asSequence()
         .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
-        .forEach { invoice ->
-            val items = itemsByInvoice[invoice.id].orEmpty()
+        .map { invoice ->
             var knownCost = 0L
-            var invoiceHasUnknownCost = false
-            items.forEach { item ->
-                // Prefer the exact total COGS snapshot captured when this line was
-                // finalized. Older invoices fall back only to their explicitly
-                // stored historical unit-cost snapshot; never consult current product cost.
+            var unknownCostLineCount = 0
+            itemsByInvoice[invoice.id].orEmpty().forEach { item ->
+                // Prefer exact finalized COGS; legacy rows may use only their stored historical unit cost.
                 if (!item.quantity.isFinite() || item.quantity <= 0.0) {
                     unknownCostLineCount++
-                    invoiceHasUnknownCost = true
                 } else if (item.recognizedCostKnown) {
-                    // This is already an exact total in the database. Keep it as Long:
-                    // converting values above 2^53 to Double silently loses toman units.
                     val recognizedCost = item.recognizedCost
                     if (recognizedCost == null || recognizedCost < 0L) {
                         unknownCostLineCount++
-                        invoiceHasUnknownCost = true
                     } else {
                         knownCost = Math.addExact(knownCost, recognizedCost)
                     }
                 } else {
-                    // Legacy rows store a unit cost, so quantity multiplication may be
-                    // fractional. Validate the floating result before converting to Long.
                     val unitCost = item.purchaseUnitCost
                     val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
-                    if (
-                        unitCost == null || unitCost < 0L ||
-                        !extendedCost.isFinite() ||
+                    if (unitCost == null || unitCost < 0L || !extendedCost.isFinite() ||
                         extendedCost >= Long.MAX_VALUE.toDouble()
                     ) {
                         unknownCostLineCount++
-                        invoiceHasUnknownCost = true
                     } else {
                         knownCost = Math.addExact(knownCost, extendedCost.toLong())
                     }
                 }
             }
-            // Do not publish even a partial invoice margin: its revenue cannot be
-            // reliably allocated when one or more line costs are unknown.
-            if (!invoiceHasUnknownCost) {
-                val invoiceGrossProfit = invoiceNetAmountBeforeTax(invoice) - knownCost
-                knownProfit = Math.addExact(
-                    knownProfit,
-                    if (invoice.type == "برگشت_فروش") -invoiceGrossProfit else invoiceGrossProfit
-                )
-            }
+            val isReturn = invoice.type == "برگشت_فروش"
+            val signedRevenue = Math.multiplyExact(invoiceNetAmountBeforeTax(invoice), if (isReturn) -1L else 1L)
+            val signedCost = if (isReturn) -knownCost else knownCost
+            val complete = unknownCostLineCount == 0
+            InvoiceGrossProfit(
+                invoiceId = invoice.id,
+                invoiceNumber = invoice.invoiceNumber,
+                timestamp = invoice.timestamp,
+                type = invoice.type,
+                netRevenue = signedRevenue,
+                costOfGoodsSold = signedCost.takeIf { complete },
+                grossProfit = if (complete) Math.subtractExact(signedRevenue, signedCost) else null,
+                unknownCostLineCount = unknownCostLineCount
+            )
         }
+        .sortedWith(compareByDescending<InvoiceGrossProfit> { it.timestamp }.thenByDescending { it.invoiceId })
+        .toList()
+}
+
+internal fun calculateGrossProfit(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>
+): GrossProfitCalculation {
+    val invoiceProfits = calculateInvoiceGrossProfits(invoices, invoiceItems)
+    val unknownCostLineCount = invoiceProfits.sumOf { it.unknownCostLineCount }
+    val knownProfit = invoiceProfits.fold(0L) { total, invoice ->
+        invoice.grossProfit?.let { Math.addExact(total, it) } ?: total
+    }
     return GrossProfitCalculation(
         knownAmount = knownProfit,
         isComplete = unknownCostLineCount == 0,
         unknownCostLineCount = unknownCostLineCount
     )
 }
-
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
@@ -287,6 +304,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     val products = repository.allProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val lowStockProducts = repository.lowStockProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoices = repository.allInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val recentInvoices = repository.recentInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val unpaidInvoices = repository.unpaidInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val transactions = repository.allTransactions.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
