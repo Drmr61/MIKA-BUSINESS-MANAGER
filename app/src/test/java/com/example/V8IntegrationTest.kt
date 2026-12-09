@@ -4526,7 +4526,6 @@ class V8IntegrationTest {
     }
 
     @Test
-    @Test
     fun test_cross_device_restore_remaps_sales_return_invoice_and_source_item_ids() = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای آزمون نگاشت بین دستگاهی", purchasePrice = 40L, salePrice = 100L)
