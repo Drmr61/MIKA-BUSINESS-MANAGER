@@ -604,6 +604,8 @@ object BackupHelper {
                 require(
                     match.amount == incoming.optLong("amount", match.amount) &&
                         match.type == incoming.optString("type", match.type) &&
+                        match.issueDateShamsi == incoming.optString("issueDateShamsi", match.issueDateShamsi) &&
+                        match.dueDateShamsi == incoming.optString("dueDateShamsi", match.dueDateShamsi) &&
                         match.customerId == incomingCustomerId &&
                         match.depositedBankAccountId == incomingAccountId &&
                         match.chequeBookId == incomingBookId &&
@@ -950,6 +952,8 @@ object BackupHelper {
             old.chequeNumber != incoming.optString("chequeNumber", old.chequeNumber) ||
                 old.amount != incoming.optLong("amount", old.amount) ||
                 old.type != incoming.optString("type", old.type) ||
+                old.issueDateShamsi != incoming.optString("issueDateShamsi", old.issueDateShamsi) ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi", old.dueDateShamsi) ||
                 old.customerId != incomingCustomerId ||
                 old.depositedBankAccountId != incomingDepositedAccountId ||
                 old.chequeBookId != incomingChequeBookId ||

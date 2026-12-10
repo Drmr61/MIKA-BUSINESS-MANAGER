@@ -2773,7 +2773,7 @@ class V8IntegrationTest {
             )
         )
         val existing = db.chequeDao().getChequeByIdDirect(chequeId)!!
-        fun conflictingBackup(customerId: Long, accountId: Long) = JSONObject().put(
+        fun conflictingBackup(customerId: Long, accountId: Long, dueDate: String = existing.dueDateShamsi) = JSONObject().put(
             "cheques",
             JSONArray().put(
                 JSONObject()
@@ -2781,6 +2781,8 @@ class V8IntegrationTest {
                     .put("chequeNumber", existing.chequeNumber)
                     .put("amount", existing.amount)
                     .put("bankName", existing.bankName)
+                    .put("issueDateShamsi", existing.issueDateShamsi)
+                    .put("dueDateShamsi", dueDate)
                     .put("type", existing.type)
                     .put("customerId", customerId)
                     .put("customerName", existing.customerName)
@@ -2798,6 +2800,12 @@ class V8IntegrationTest {
         assertFalse(
             BackupHelper.restoreBackupFromJson(
                 conflictingBackup(ownerId, otherBankId).toString(),
+                repository
+            )
+        )
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(ownerId, bankId, "1405/10/26").toString(),
                 repository
             )
         )
