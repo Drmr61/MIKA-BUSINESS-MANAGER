@@ -9076,4 +9076,40 @@ class V8IntegrationTest {
         assertEquals(250_000L, preserved.currentBalance)
     }
 
+
+    @Test
+    fun test_restore_rejects_customer_id_collision_with_different_party_type() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(
+                name = "طرف حساب اصلی",
+                phone = "09120000011",
+                code = "PARTY-RESTORE-01",
+                type = "مشتری",
+                currentBalance = 640_000L
+            )
+        )
+        val original = db.customerDao().getCustomerByIdDirect(customerId)!!
+        val conflictingBackup = JSONObject().put(
+            "customers",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", customerId)
+                    .put("name", original.name)
+                    .put("phone", original.phone)
+                    .put("code", original.code)
+                    .put("type", "تأمین‌کننده")
+                    .put("currentBalance", 0L)
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = db.customerDao().getCustomerByIdDirect(customerId)!!
+        assertEquals("مشتری", preserved.type)
+        assertEquals(original.name, preserved.name)
+        assertEquals(original.phone, preserved.phone)
+        assertEquals(original.code, preserved.code)
+        assertEquals(640_000L, preserved.currentBalance)
+    }
+
+
 }

@@ -595,9 +595,12 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.name != incoming.optString("name") ||
-                old.phone != incoming.optString("phone") ||
-                old.code != incoming.optString("code")
+            old.name != incoming.optString("name", old.name) ||
+                old.phone != incoming.optString("phone", old.phone) ||
+                old.code != incoming.optString("code", old.code) ||
+                // A party cannot silently change from customer to supplier (or vice versa).
+                // Older backups without this field retain the current legacy identity.
+                old.type != incoming.optString("type", old.type)
         }
         @Suppress("UNCHECKED_CAST")
         check("products", currentData["products"] as? List<Product> ?: emptyList(),
