@@ -5,6 +5,7 @@ import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.validateInvoiceTaxFields
 import com.example.data.repository.validateInvoiceTotals
+import com.example.data.repository.sumInvoicePaymentAmounts
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
 import org.junit.Assert.assertEquals
@@ -72,6 +73,14 @@ class InvoiceTaxCalculatorTest {
             currentTaxableBase = 1_000_000L,
             taxRateInputUnchanged = false
         ))
+    }
+
+    @Test
+    fun invoicePaymentSumRejectsLongOverflow() {
+        assertEquals(300L, sumInvoicePaymentAmounts(listOf(100L, 200L)))
+        assertThrows(ArithmeticException::class.java) {
+            sumInvoicePaymentAmounts(listOf(Long.MAX_VALUE, 1L))
+        }
     }
 
     @Test

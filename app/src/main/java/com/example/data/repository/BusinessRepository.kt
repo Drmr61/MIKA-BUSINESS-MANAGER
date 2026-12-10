@@ -1012,7 +1012,7 @@ class BusinessRepository(private val database: AppDatabase) {
             require(payments.all { it.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER, PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) }) {
                 "یکی از روش‌های پرداخت فاکتور معتبر نیست."
             }
-            val paymentsTotal = payments.sumOf { it.amount }
+            val paymentsTotal = sumInvoicePaymentAmounts(payments.map { it.amount })
             require(paymentsTotal == invoice.paidAmount) {
                 "مجموع روش‌های پرداخت ($paymentsTotal) با مبلغ پرداخت‌شده فاکتور (${invoice.paidAmount}) برابر نیست."
             }
