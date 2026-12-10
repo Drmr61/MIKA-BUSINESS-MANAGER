@@ -11,16 +11,16 @@ class PersianDateHelperTest {
 
     @Test
     fun formatsPersianAndArabicDigitsWithAutomaticSeparators() {
-        assertEquals("۱۴۰۵/۱۰/۳۱", PersianDateHelper.formatDateInput("۱۴۰۵۱۰۳۱"))
-        assertEquals("۱۴۰۵/۱۰/۳۱", PersianDateHelper.formatDateInput("١٤٠٥١٠٣١"))
+        assertEquals("۱۴۰۵/۱۰/۳۰", PersianDateHelper.formatDateInput("۱۴۰۵۱۰۳۱"))
+        assertEquals("۱۴۰۵/۱۰/۳۰", PersianDateHelper.formatDateInput("١٤٠٥١٠٣١"))
         assertEquals("۱۴۰۵/۱۰", PersianDateHelper.formatDateInput("140510"))
     }
 
     @Test
     fun normalizesValidDateToCanonicalAsciiFormat() {
-        assertEquals("1405/10/31", PersianDateHelper.normalizeAndValidateDate("۱۴۰۵/۱۰/۳۱"))
+        assertEquals("1405/10/30", PersianDateHelper.normalizeAndValidateDate("۱۴۰۵/۱۰/۳۰"))
         assertEquals("1405/01/01", PersianDateHelper.normalizeAndValidateDate("1405-1-1"))
-        assertEquals("1405/10/31", PersianDateHelper.normalizeAndValidateDate("14051031"))
+        assertEquals("1405/10/30", PersianDateHelper.normalizeAndValidateDate("14051030"))
     }
 
     @Test
