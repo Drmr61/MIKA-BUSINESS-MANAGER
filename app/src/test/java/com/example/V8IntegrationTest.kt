@@ -9232,7 +9232,7 @@ class V8IntegrationTest {
         )
         val chequeId = repository.saveCheque(
             Cheque(
-                chequeNumber = "CHEQUE-CROSS-ID-01", amount = 125_000L,
+                chequeNumber = "8101", amount = 125_000L,
                 bankName = "ملت", dueDateShamsi = "1405/11/10",
                 type = ChequeType.PAYABLE, depositedBankAccountId = bankId,
                 chequeBookId = bookId, status = ChequeStatus.PENDING,
@@ -9261,7 +9261,7 @@ class V8IntegrationTest {
                     .put("remainingBalance", 0L).put("status", "قطعی")
             ))
             .put("cheques", JSONArray().put(
-                JSONObject().put("id", sourceChequeId).put("chequeNumber", "CHEQUE-CROSS-ID-01")
+                JSONObject().put("id", sourceChequeId).put("chequeNumber", "8101")
                     .put("amount", 125_000L).put("bankName", "ملت").put("dueDateShamsi", "1405/11/10")
                     .put("type", ChequeType.PAYABLE).put("depositedBankAccountId", 992_100L)
                     .put("chequeBookId", sourceBookId).put("status", ChequeStatus.PENDING)
@@ -9271,7 +9271,7 @@ class V8IntegrationTest {
                 JSONObject().put("id", 992_104L).put("invoiceId", sourceInvoiceId)
                     .put("invoiceNumber", "CHEQUE-CROSS-INVOICE-01").put("method", PaymentMethod.CHEQUE)
                     .put("amount", 125_000L).put("chequeId", sourceChequeId)
-                    .put("trackingNumber", "CHEQUE-CROSS-ID-01")
+                    .put("trackingNumber", "8101")
             ))
 
         assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
