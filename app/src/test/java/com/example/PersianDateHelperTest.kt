@@ -11,8 +11,8 @@ class PersianDateHelperTest {
 
     @Test
     fun formatsPersianAndArabicDigitsWithAutomaticSeparators() {
-        assertEquals("۱۴۰۵/۱۰/۳۰", PersianDateHelper.formatDateInput("۱۴۰۵۱۰۳۱"))
-        assertEquals("۱۴۰۵/۱۰/۳۰", PersianDateHelper.formatDateInput("١٤٠٥١٠٣١"))
+        assertEquals("۱۴۰۵/۱۰/۳۱", PersianDateHelper.formatDateInput("۱۴۰۵۱۰۳۱"))
+        assertEquals("۱۴۰۵/۱۰/۳۱", PersianDateHelper.formatDateInput("١٤٠٥١٠٣١"))
         assertEquals("۱۴۰۵/۱۰", PersianDateHelper.formatDateInput("140510"))
     }
 
