@@ -31,6 +31,7 @@ import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
+import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -239,12 +240,23 @@ fun CreateInvoiceScreen(
     val sourceNetBeforeTax = selectedSourceInvoice?.let {
         (it.subtotal - it.discountAmount).coerceAtLeast(0L)
     } ?: 0L
+    val priorReturnInvoices = invoices.filter { it.id in priorReturnInvoiceIds }
+    val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
+        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+    }
+    val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
     val taxAmount = if (
         isReturnInvoice &&
         selectedSourceInvoice != null &&
         sourceNetBeforeTax > 0L
     ) {
-        prorateInvoiceTaxAmount(selectedSourceInvoice!!.taxAmount, afterDiscount, sourceNetBeforeTax)
+        allocateCumulativeInvoiceReturnTaxAmount(
+            sourceTaxAmount = selectedSourceInvoice!!.taxAmount,
+            priorReturnedTaxableBase = priorReturnedTaxableBase,
+            currentReturnedTaxableBase = afterDiscount,
+            sourceTaxableBase = sourceNetBeforeTax,
+            priorAllocatedTaxAmount = priorAllocatedReturnTax
+        )
     } else if (isTaxEnabled) {
         calculateInvoiceTaxAmount(afterDiscount, parsedTaxPercent)
     } else 0L

@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
+import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -42,4 +43,20 @@ class InvoiceTaxCalculatorTest {
         // 100 * 125 / 800 = 15.625, rounded half-up to 16.
         assertEquals(16L, prorateInvoiceTaxAmount(100L, 125L, 800L))
     }
+
+    @Test
+    fun cumulativeReturnTaxAllocationDistributesRoundingWithoutExceedingSourceTax() {
+        // Tax 1 on a base of 3: independent rounding would incorrectly allocate 0 + 0 + 0.
+        val first = allocateCumulativeInvoiceReturnTaxAmount(1L, 0L, 1L, 3L, 0L)
+        val second = allocateCumulativeInvoiceReturnTaxAmount(1L, 1L, 1L, 3L, first)
+        val third = allocateCumulativeInvoiceReturnTaxAmount(1L, 2L, 1L, 3L, first + second)
+        assertEquals(0L, first)
+        assertEquals(0L, second)
+        assertEquals(1L, third)
+        assertEquals(1L, first + second + third)
+
+        // Existing legacy allocations already above source tax must not allocate more.
+        assertEquals(0L, allocateCumulativeInvoiceReturnTaxAmount(2L, 2L, 1L, 3L, 3L))
+    }
+
 }

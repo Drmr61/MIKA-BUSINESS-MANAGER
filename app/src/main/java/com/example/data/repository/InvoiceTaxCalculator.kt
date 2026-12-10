@@ -30,3 +30,34 @@ internal fun prorateInvoiceTaxAmount(
         .divide(BigDecimal.valueOf(sourceTaxableBase), 0, RoundingMode.HALF_UP)
         .longValueExact()
 }
+
+
+/**
+ * Allocates only the incremental tax due for this return, based on the cumulative
+ * taxable value already returned from the source invoice. This avoids independent
+ * per-return rounding from refunding more or less than the source invoice tax.
+ */
+internal fun allocateCumulativeInvoiceReturnTaxAmount(
+    sourceTaxAmount: Long,
+    priorReturnedTaxableBase: Long,
+    currentReturnedTaxableBase: Long,
+    sourceTaxableBase: Long,
+    priorAllocatedTaxAmount: Long
+): Long {
+    require(sourceTaxAmount >= 0L)
+    require(priorReturnedTaxableBase >= 0L && currentReturnedTaxableBase >= 0L)
+    require(sourceTaxableBase > 0L && priorAllocatedTaxAmount >= 0L)
+
+    val cumulativeReturnedBase = BigDecimal.valueOf(priorReturnedTaxableBase)
+        .add(BigDecimal.valueOf(currentReturnedTaxableBase))
+        .min(BigDecimal.valueOf(sourceTaxableBase))
+        .longValueExact()
+    val cumulativeTarget = prorateInvoiceTaxAmount(
+        sourceTaxAmount = sourceTaxAmount,
+        returnedTaxableBase = cumulativeReturnedBase,
+        sourceTaxableBase = sourceTaxableBase
+    )
+    val remainingSourceTax = (sourceTaxAmount - priorAllocatedTaxAmount).coerceAtLeast(0L)
+    return (cumulativeTarget - priorAllocatedTaxAmount)
+        .coerceIn(0L, remainingSourceTax)
+}

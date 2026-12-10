@@ -354,6 +354,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
                 .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+            val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
+            val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
+                (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+            }
+            val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
             require(items.isNotEmpty()) { "برای برگشت فروش حداقل یک قلم باید انتخاب شود." }
             require(items.all { it.sourceInvoiceItemId != null }) {
                 "هر قلم برگشت باید به ردیف متناظر در فاکتور فروش اصلی متصل باشد."
@@ -403,10 +408,12 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                prorateInvoiceTaxAmount(
+                allocateCumulativeInvoiceReturnTaxAmount(
                     sourceTaxAmount = sourceInvoice.taxAmount,
-                    returnedTaxableBase = returnAfterDiscount,
-                    sourceTaxableBase = sourceNetBeforeTax
+                    priorReturnedTaxableBase = priorReturnedTaxableBase,
+                    currentReturnedTaxableBase = returnAfterDiscount,
+                    sourceTaxableBase = sourceNetBeforeTax,
+                    priorAllocatedTaxAmount = priorAllocatedReturnTax
                 )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
@@ -466,6 +473,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
                 .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+            val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
+            val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
+                (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+            }
+            val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
             require(items.isNotEmpty()) { "برای برگشت خرید حداقل یک قلم باید انتخاب شود." }
             require(items.all { it.sourceInvoiceItemId != null }) {
                 "هر قلم برگشت خرید باید به ردیف متناظر در فاکتور خرید اصلی متصل باشد."
@@ -515,10 +527,12 @@ class BusinessRepository(private val database: AppDatabase) {
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
             val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
-                prorateInvoiceTaxAmount(
+                allocateCumulativeInvoiceReturnTaxAmount(
                     sourceTaxAmount = sourceInvoice.taxAmount,
-                    returnedTaxableBase = returnAfterDiscount,
-                    sourceTaxableBase = sourceNetBeforeTax
+                    priorReturnedTaxableBase = priorReturnedTaxableBase,
+                    currentReturnedTaxableBase = returnAfterDiscount,
+                    sourceTaxableBase = sourceNetBeforeTax,
+                    priorAllocatedTaxAmount = priorAllocatedReturnTax
                 )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
