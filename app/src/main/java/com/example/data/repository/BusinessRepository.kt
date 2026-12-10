@@ -359,10 +359,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 .groupBy { it.sourceInvoiceItemId!! }
                 .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
             val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
-            val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
-                (it.subtotal - it.discountAmount).coerceAtLeast(0L)
-            }
-            val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
+            val priorReturnedTaxableBase = sumInvoiceAmounts(priorReturnInvoices.map {
+                Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L)
+            })
+            val priorAllocatedReturnTax = sumInvoiceAmounts(priorReturnInvoices.map { it.taxAmount })
             require(items.isNotEmpty()) { "برای برگشت فروش حداقل یک قلم باید انتخاب شود." }
             require(items.all { it.sourceInvoiceItemId != null }) {
                 "هر قلم برگشت باید به ردیف متناظر در فاکتور فروش اصلی متصل باشد."
@@ -390,7 +390,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
                     "مبلغ ردیف برگشت از محدوده عددی معتبر خارج است."
                 }
-                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                val expectedLineTotal = Math.subtractExact(rawLineGross.toLong(), expectedLineDiscount).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت باید متناسب با ردیف فاکتور اصلی باشد."
                 }
@@ -399,7 +399,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     "مقدار برگشتی از مقدار فروخته‌شده در فاکتور اصلی بیشتر است."
                 }
             }
-            val returnSubtotal = items.sumOf { it.totalPrice }
+            val returnSubtotal = sumInvoiceAmounts(items.map { it.totalPrice })
             require(normalizedInvoice.subtotal == returnSubtotal) {
                 "جمع اقلام برگشت با مبلغ ردیف‌ها برابر نیست."
             }
@@ -410,7 +410,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "تخفیف برگشت باید متناسب با تخفیف فاکتور اصلی باشد."
             }
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
-            val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
+            val sourceNetBeforeTax = Math.subtractExact(sourceInvoice.subtotal, sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
                 allocateCumulativeInvoiceReturnTaxAmount(
                     sourceTaxAmount = sourceInvoice.taxAmount,
@@ -421,7 +421,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
-                normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
+                normalizedInvoice.finalTotal == Math.addExact(returnAfterDiscount, expectedReturnTax)
             ) {
                 "مالیات و مبلغ نهایی برگشت باید متناسب با فاکتور فروش اصلی باشد."
             }
@@ -478,10 +478,10 @@ class BusinessRepository(private val database: AppDatabase) {
                 .groupBy { it.sourceInvoiceItemId!! }
                 .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
             val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
-            val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
-                (it.subtotal - it.discountAmount).coerceAtLeast(0L)
-            }
-            val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
+            val priorReturnedTaxableBase = sumInvoiceAmounts(priorReturnInvoices.map {
+                Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L)
+            })
+            val priorAllocatedReturnTax = sumInvoiceAmounts(priorReturnInvoices.map { it.taxAmount })
             require(items.isNotEmpty()) { "برای برگشت خرید حداقل یک قلم باید انتخاب شود." }
             require(items.all { it.sourceInvoiceItemId != null }) {
                 "هر قلم برگشت خرید باید به ردیف متناظر در فاکتور خرید اصلی متصل باشد."
@@ -509,7 +509,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
                     "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
                 }
-                val expectedLineTotal = (rawLineGross.toLong() - expectedLineDiscount).coerceAtLeast(0L)
+                val expectedLineTotal = Math.subtractExact(rawLineGross.toLong(), expectedLineDiscount).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت خرید باید متناسب با ردیف فاکتور اصلی باشد."
                 }
@@ -518,7 +518,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     "مقدار برگشتی از مقدار خریداری‌شده در فاکتور اصلی بیشتر است."
                 }
             }
-            val returnSubtotal = items.sumOf { it.totalPrice }
+            val returnSubtotal = sumInvoiceAmounts(items.map { it.totalPrice })
             require(normalizedInvoice.subtotal == returnSubtotal) {
                 "جمع اقلام برگشت خرید با مبلغ ردیف‌ها برابر نیست."
             }
@@ -529,7 +529,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 "تخفیف برگشت خرید باید متناسب با تخفیف فاکتور اصلی باشد."
             }
             val returnAfterDiscount = (returnSubtotal - expectedInvoiceDiscount).coerceAtLeast(0L)
-            val sourceNetBeforeTax = (sourceInvoice.subtotal - sourceInvoice.discountAmount).coerceAtLeast(0L)
+            val sourceNetBeforeTax = Math.subtractExact(sourceInvoice.subtotal, sourceInvoice.discountAmount).coerceAtLeast(0L)
             val expectedReturnTax = if (sourceNetBeforeTax > 0L) {
                 allocateCumulativeInvoiceReturnTaxAmount(
                     sourceTaxAmount = sourceInvoice.taxAmount,
@@ -540,7 +540,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             } else 0L
             require(normalizedInvoice.taxAmount == expectedReturnTax &&
-                normalizedInvoice.finalTotal == returnAfterDiscount + expectedReturnTax
+                normalizedInvoice.finalTotal == Math.addExact(returnAfterDiscount, expectedReturnTax)
             ) {
                 "مالیات و مبلغ نهایی برگشت خرید باید متناسب با فاکتور خرید اصلی باشد."
             }

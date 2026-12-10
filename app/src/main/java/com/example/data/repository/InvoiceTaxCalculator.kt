@@ -116,7 +116,11 @@ internal fun allocateCumulativeInvoiceReturnTaxAmount(
     return (cumulativeTarget - priorAllocatedTaxAmount)
         .coerceIn(0L, remainingSourceTax)
 }
+/** Adds monetary amounts without allowing signed-Long overflow. */
+internal fun sumInvoiceAmounts(amounts: Iterable<Long>): Long =
+    amounts.fold(0L, Math::addExact)
+
 /** Adds invoice payment rows without allowing signed-Long overflow. */
 internal fun sumInvoicePaymentAmounts(amounts: Iterable<Long>): Long =
-    amounts.fold(0L, Math::addExact)
+    sumInvoiceAmounts(amounts)
 
