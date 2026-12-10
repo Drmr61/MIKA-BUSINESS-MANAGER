@@ -8545,6 +8545,37 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_backup_restore_rejects_manual_cost_event_without_matching_stock_movement_atomically() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون اتصال گردش دستی", currentStock = 0.0)
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = 2.0,
+            type = "ورود_دستی",
+            reason = "ورود آزمایشی بدون فاکتور"
+        )
+        val root = JSONObject(BackupHelper.createBackupJson(repository))
+        assertTrue(root.getJSONArray("stock_movements").length() > 0)
+        assertTrue(root.getJSONArray("inventory_cost_movements").length() > 0)
+        root.put("stock_movements", JSONArray())
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.stockDao().getAllMovementsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
     fun test_legacy_v4_backup_without_costing_ledger_remains_restorable() = runBlocking {
         val legacyBackup = JSONObject()
             .put("version", 4)

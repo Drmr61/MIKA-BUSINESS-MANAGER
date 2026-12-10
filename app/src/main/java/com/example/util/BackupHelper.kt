@@ -1775,6 +1775,42 @@ object BackupHelper {
                             val rawSourceId = obj.getLong("sourceId")
                             val rawSourceLineId = obj.getLong("sourceLineId")
                             val invoiceSource = Regex("^invoice:(\\d+):line:(\\d+)$").matchEntire(rawSourceKey)
+                            val manualStockSource = Regex("^manual-stock:(\\d+)$").matchEntire(rawSourceKey)
+                            if (rawSourceKey.startsWith("manual-stock:")) {
+                                require(manualStockSource != null) {
+                                    "شناسه منبع اصلاح دستی موجودی در دفتر بهای موجودی معتبر نیست."
+                                }
+                                val stockMovementId = manualStockSource.groupValues[1].toLong()
+                                require(stockMovementId == rawSourceId && rawSourceLineId == 0L) {
+                                    "ارتباط شناسه گردش انبار و رویداد اصلاح دستی موجودی ناسازگار است."
+                                }
+                                val stockArray = root.optJSONArray("stock_movements")
+                                    ?: throw IllegalArgumentException("گردش انبار مرتبط با اصلاح دستی در فایل پشتیبان وجود ندارد.")
+                                val matchingStockMovement = (0 until stockArray.length())
+                                    .asSequence()
+                                    .mapNotNull { stockArray.optJSONObject(it) }
+                                    .firstOrNull { movement ->
+                                        movement.optLong("id", 0L) == stockMovementId &&
+                                            movement.optLong("productId", 0L) == obj.getLong("productId")
+                                    }
+                                require(matchingStockMovement != null) {
+                                    "سند گردش انبار متناظر با رویداد اصلاح دستی موجودی پیدا نشد."
+                                }
+                                val stockQuantity = matchingStockMovement.optDouble("quantity", Double.NaN)
+                                val eventQuantity = obj.getDouble("quantityDelta")
+                                val expectedSourceType = if (stockQuantity > 0.0) {
+                                    MovingAverageCosting.EventKind.RECEIPT.name
+                                } else {
+                                    MovingAverageCosting.EventKind.ISSUE.name
+                                }
+                                require(
+                                    stockQuantity.isFinite() && stockQuantity != 0.0 &&
+                                        stockQuantity == eventQuantity &&
+                                        obj.getString("sourceType") == expectedSourceType
+                                ) {
+                                    "مقدار یا نوع رویداد بهای موجودی با سند اصلاح دستی انبار سازگار نیست."
+                                }
+                            }
                             val mappedSourceId: Long
                             val mappedSourceLineId: Long
                             val mappedSourceKey: String
