@@ -232,8 +232,20 @@ interface AccountAndSettingsDao {
     @Delete
     suspend fun deleteAccount(account: BankAccount)
 
-    @Query("UPDATE bank_accounts SET currentBalance = currentBalance + :delta WHERE id = :id")
-    suspend fun adjustAccountBalance(id: Long, delta: Long)
+    @Query("""
+        UPDATE bank_accounts
+        SET currentBalance = currentBalance + :delta
+        WHERE id = :id
+          AND currentBalance <= CASE
+              WHEN :delta > 0 THEN 9223372036854775807 - :delta
+              ELSE 9223372036854775807
+          END
+          AND currentBalance >= CASE
+              WHEN :delta < 0 THEN -9223372036854775807 - 1 - :delta
+              ELSE -9223372036854775807 - 1
+          END
+    """)
+    suspend fun adjustAccountBalance(id: Long, delta: Long): Int
 
     @Query("UPDATE bank_accounts SET isActive = :isActive WHERE id = :id")
     suspend fun setAccountActiveStatus(id: Long, isActive: Boolean)

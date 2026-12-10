@@ -1073,7 +1073,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
-            customerDao.adjustCustomerBalance(invoice.customerId, balanceDelta)
+            adjustCustomerBalanceSafely(invoice.customerId, balanceDelta)
         }
 
         // 3. Multi-Payment Atomic Processing (Requirement #4 & #5)
@@ -1111,7 +1111,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         )
                         payment.bankAccountId?.let { accId ->
                             val delta = if (isIncomingSettlement) payment.amount else -payment.amount
-                            accountAndSettingsDao.adjustAccountBalance(accId, delta)
+                            adjustAccountBalanceSafely(accId, delta)
                         }
                     }
                     "کارتخوان" -> {
@@ -1139,7 +1139,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         )
                         payment.bankAccountId?.let { accId ->
                             val delta = if (isIncomingSettlement) payment.amount else -payment.amount
-                            accountAndSettingsDao.adjustAccountBalance(accId, delta)
+                            adjustAccountBalanceSafely(accId, delta)
                         }
                     }
                     "حواله_بانکی" -> {
@@ -1167,7 +1167,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         )
                         payment.bankAccountId?.let { accId ->
                             val delta = if (isIncomingSettlement) payment.amount else -payment.amount
-                            accountAndSettingsDao.adjustAccountBalance(accId, delta)
+                            adjustAccountBalanceSafely(accId, delta)
                         }
                     }
                     "چک" -> {
@@ -1321,7 +1321,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
             invoice.bankAccountId?.let { accId ->
                 val accDelta = if (isIncomingSettlement) invoice.paidAmount else -invoice.paidAmount
-                accountAndSettingsDao.adjustAccountBalance(accId, accDelta)
+                adjustAccountBalanceSafely(accId, accDelta)
             }
         }
     }
@@ -1442,20 +1442,20 @@ class BusinessRepository(private val database: AppDatabase) {
                 isReturnPurchase -> invoice.finalTotal - invoice.paidAmount
                 else -> 0L
             }
-            customerDao.adjustCustomerBalance(invoice.customerId, -originalDelta)
+            adjustCustomerBalanceSafely(invoice.customerId, Math.negateExact(originalDelta))
         }
 
         // 3. Reverse bank/cash effects exactly once
         val payments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
         if (payments.isEmpty() && invoice.paidAmount > 0 && invoice.bankAccountId != null) {
             val accDelta = if (isIncomingSettlement) -invoice.paidAmount else invoice.paidAmount
-            accountAndSettingsDao.adjustAccountBalance(invoice.bankAccountId, accDelta)
+            adjustAccountBalanceSafely(invoice.bankAccountId, accDelta)
         }
 
         for (pay in payments) {
             if (pay.bankAccountId != null && pay.method in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
                 val delta = if (isIncomingSettlement) -pay.amount else pay.amount
-                accountAndSettingsDao.adjustAccountBalance(pay.bankAccountId, delta)
+                adjustAccountBalanceSafely(pay.bankAccountId, delta)
             }
         }
 
@@ -1486,7 +1486,7 @@ class BusinessRepository(private val database: AppDatabase) {
             }
             if (ch.status == ChequeStatus.CLEARED && ch.depositedBankAccountId != null) {
                 val reverseDelta = if (ch.type == ChequeType.RECEIVABLE) -ch.amount else ch.amount
-                accountAndSettingsDao.adjustAccountBalance(ch.depositedBankAccountId, reverseDelta)
+                adjustAccountBalanceSafely(ch.depositedBankAccountId, reverseDelta)
             }
             if (ch.chequeBookId != null) {
                 chequeBookDao.decrementUsedLeaves(ch.chequeBookId)
@@ -1921,7 +1921,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     "برگشت_خرید" -> payment.amount
                     else -> 0L
                 }
-                customerDao.adjustCustomerBalance(invoice.customerId, reverseCustomerDelta)
+                adjustCustomerBalanceSafely(invoice.customerId, reverseCustomerDelta)
             }
             val remainingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
             val totalPaid = remainingPayments.sumOf { it.amount }
@@ -1941,7 +1941,7 @@ class BusinessRepository(private val database: AppDatabase) {
         actionDateShamsi: String
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
-        accountAndSettingsDao.adjustAccountBalance(accountId, -cheque.amount)
+        adjustAccountBalanceSafely(accountId, Math.negateExact(cheque.amount))
         transactionDao.insertTransaction(
             FinancialTransaction(
                 // A bounced/refunded incoming cheque reverses a receipt; it is
@@ -1971,7 +1971,7 @@ class BusinessRepository(private val database: AppDatabase) {
         actionDateShamsi: String
     ) {
         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
-        accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+        adjustAccountBalanceSafely(accountId, cheque.amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
                 type = "برگشت_پرداخت_چک",
@@ -2081,7 +2081,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
                 if (isReceivable) {
                     // چک دریافتی: موجودی بانک افزایش می‌یابد
-                    accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+                    adjustAccountBalanceSafely(accountId, cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
                             type = clearedTransactionType,
@@ -2101,7 +2101,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     )
                 } else {
                     // چک پرداختی خودمان: وجه از حساب بانک ما کسر می‌شود
-                    accountAndSettingsDao.adjustAccountBalance(accountId, -cheque.amount)
+                    adjustAccountBalanceSafely(accountId, -cheque.amount)
                     transactionDao.insertTransaction(
                         FinancialTransaction(
                             type = clearedTransactionType,
@@ -2132,7 +2132,7 @@ class BusinessRepository(private val database: AppDatabase) {
                         recordChequeBankReversal(cheque, accountId, "برگشت چک دریافتی", reasonOrNotes, validatedActionDateShamsi)
                     } else {
                         // چک پرداختی که قبلاً کسر شده بود: بازگشت وجه به حساب بانک ما
-                        accountAndSettingsDao.adjustAccountBalance(accountId, cheque.amount)
+                        adjustAccountBalanceSafely(accountId, cheque.amount)
                         val account = accountAndSettingsDao.getAccountByIdDirect(accountId)
                         transactionDao.insertTransaction(
                             FinancialTransaction(
@@ -2326,15 +2326,15 @@ class BusinessRepository(private val database: AppDatabase) {
         transaction.bankAccountId?.let { accId ->
             val isIncome = transaction.type in listOf("دریافت_از_مشتری", "دریافت_از_تأمین_کننده", "درآمد_متفرقه", "تسویه_فاکتور")
             val delta = if (isIncome) transaction.amount else -transaction.amount
-            accountAndSettingsDao.adjustAccountBalance(accId, delta)
+            adjustAccountBalanceSafely(accId, delta)
         }
 
         // Adjust Customer Balance if tied to customer
         transaction.customerId?.let { custId ->
             if (transaction.type == "دریافت_از_مشتری") {
-                customerDao.adjustCustomerBalance(custId, -transaction.amount) // کاهش طلب
+                adjustCustomerBalanceSafely(custId, Math.negateExact(transaction.amount)) // کاهش طلب
             } else if (transaction.type == "پرداخت_به_تأمین_کننده") {
-                customerDao.adjustCustomerBalance(custId, transaction.amount) // کاهش بدهی
+                adjustCustomerBalanceSafely(custId, transaction.amount) // کاهش بدهی
             }
         }
         insertAuditInCurrentTransaction(
@@ -2359,8 +2359,8 @@ class BusinessRepository(private val database: AppDatabase) {
             ?: throw IllegalArgumentException("حساب مقصد یافت نشد.")
         require(fromAccount.isActive && toAccount.isActive) { "انتقال وجه فقط بین حساب‌های فعال مجاز است." }
 
-        accountAndSettingsDao.adjustAccountBalance(fromAccountId, -amount)
-        accountAndSettingsDao.adjustAccountBalance(toAccountId, amount)
+        adjustAccountBalanceSafely(fromAccountId, Math.negateExact(amount))
+        adjustAccountBalanceSafely(toAccountId, amount)
 
         val todayShamsi = PersianDateHelper.getTodayPersianString()
         transactionDao.insertTransaction(
@@ -2416,7 +2416,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (amount <= 0) throw IllegalArgumentException("مبلغ واریز باید بزرگتر از صفر باشد.")
         require(account.isActive) { "واریز جدید به حساب غیرفعال مجاز نیست." }
 
-        accountAndSettingsDao.adjustAccountBalance(bankAccountId, amount)
+        adjustAccountBalanceSafely(bankAccountId, amount)
         transactionDao.insertTransaction(
             FinancialTransaction(
                 type = "درآمد_متفرقه",
@@ -2444,7 +2444,7 @@ class BusinessRepository(private val database: AppDatabase) {
         if (amount <= 0) throw IllegalArgumentException("مبلغ برداشت باید بزرگتر از صفر باشد.")
         require(account.isActive) { "برداشت جدید از حساب غیرفعال مجاز نیست." }
 
-        accountAndSettingsDao.adjustAccountBalance(bankAccountId, -amount)
+        adjustAccountBalanceSafely(bankAccountId, Math.negateExact(amount))
         transactionDao.insertTransaction(
             FinancialTransaction(
                 type = "هزینه",
@@ -2639,7 +2639,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 // دریافت‌های نقدی، کارتخوان یا حواله بلافاصله حساب مقصد را به‌روزرسانی می‌کنند
                 payment.bankAccountId?.let { accId ->
                     val delta = if (isIncomingSettlement) payment.amount else -payment.amount
-                    accountAndSettingsDao.adjustAccountBalance(accId, delta)
+                    adjustAccountBalanceSafely(accId, delta)
                 }
 
                 val accountTitle = payment.bankAccountId?.let { accId ->
@@ -2676,7 +2676,7 @@ class BusinessRepository(private val database: AppDatabase) {
         // به‌روزرسانی مانده حساب مشتری
         if (invoice.customerId > 0) {
             val customerDelta = if (isIncomingSettlement) -payment.amount else payment.amount
-            customerDao.adjustCustomerBalance(invoice.customerId, customerDelta)
+            adjustCustomerBalanceSafely(invoice.customerId, customerDelta)
         }
 
         // محاسبه و بازنگری مجدد مانده فاکتور به صورت صحیح
@@ -2807,7 +2807,7 @@ class BusinessRepository(private val database: AppDatabase) {
             if (paymentToDelete.method in listOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
                 paymentToDelete.bankAccountId?.let { accId ->
                     val reverseDelta = if (isIncomingSettlement) -paymentToDelete.amount else paymentToDelete.amount
-                    accountAndSettingsDao.adjustAccountBalance(accId, reverseDelta)
+                    adjustAccountBalanceSafely(accId, reverseDelta)
                 }
             }
             if (invoice.customerId > 0) {
@@ -2818,7 +2818,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     "برگشت_خرید" -> paymentToDelete.amount
                     else -> 0L
                 }
-                customerDao.adjustCustomerBalance(invoice.customerId, reverseCustomerDelta)
+                adjustCustomerBalanceSafely(invoice.customerId, reverseCustomerDelta)
             }
 
             // بازنگری مبالغ
@@ -3231,6 +3231,25 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     fun getInstallments(loanId: Long): Flow<List<LoanInstallment>> = loanDao.getInstallments(loanId)
+
+    /**
+     * Balance updates are guarded atomically in SQLite so an overflowing INTEGER
+     * addition can never be coerced to REAL and silently lose monetary precision.
+     * These methods must be called inside the surrounding Room transaction.
+     */
+    private suspend fun adjustCustomerBalanceSafely(id: Long, delta: Long) {
+        val updatedRows = customerDao.adjustCustomerBalance(id, delta)
+        check(updatedRows == 1) {
+            "تغییر مانده طرف حساب انجام نشد؛ طرف حساب وجود ندارد یا مبلغ از محدوده عددی مجاز خارج می‌شود."
+        }
+    }
+
+    private suspend fun adjustAccountBalanceSafely(id: Long, delta: Long) {
+        val updatedRows = accountAndSettingsDao.adjustAccountBalance(id, delta)
+        check(updatedRows == 1) {
+            "تغییر مانده حساب مالی انجام نشد؛ حساب وجود ندارد یا مبلغ از محدوده عددی مجاز خارج می‌شود."
+        }
+    }
 
     private suspend fun insertAuditInCurrentTransaction(
         action: String,
