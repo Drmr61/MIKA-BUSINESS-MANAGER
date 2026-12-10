@@ -1798,18 +1798,36 @@ object BackupHelper {
                                     "سند گردش انبار متناظر با رویداد اصلاح دستی موجودی پیدا نشد."
                                 }
                                 val stockQuantity = matchingStockMovement.optDouble("quantity", Double.NaN)
+                                val previousStock = matchingStockMovement.optDouble("previousStock", Double.NaN)
+                                val newStock = matchingStockMovement.optDouble("newStock", Double.NaN)
                                 val eventQuantity = obj.getDouble("quantityDelta")
+                                val movementType = matchingStockMovement.optString("type")
                                 val expectedSourceType = if (stockQuantity > 0.0) {
                                     MovingAverageCosting.EventKind.RECEIPT.name
                                 } else {
                                     MovingAverageCosting.EventKind.ISSUE.name
                                 }
+                                val movementTypeMatches = when {
+                                    movementType == "اصلاح_موجودی" -> true
+                                    stockQuantity > 0.0 -> movementType == "ورود_دستی"
+                                    stockQuantity < 0.0 -> movementType in setOf("خروج_دستی", "ضایعات")
+                                    else -> false
+                                }
+                                val stockTolerance = 1e-8 * maxOf(
+                                    1.0,
+                                    kotlin.math.abs(previousStock),
+                                    kotlin.math.abs(newStock),
+                                    kotlin.math.abs(stockQuantity)
+                                )
                                 require(
                                     stockQuantity.isFinite() && stockQuantity != 0.0 &&
+                                        previousStock.isFinite() && newStock.isFinite() &&
+                                        kotlin.math.abs((newStock - previousStock) - stockQuantity) <= stockTolerance &&
+                                        movementTypeMatches &&
                                         stockQuantity == eventQuantity &&
                                         obj.getString("sourceType") == expectedSourceType
                                 ) {
-                                    "مقدار یا نوع رویداد بهای موجودی با سند اصلاح دستی انبار سازگار نیست."
+                                    "مقدار، نوع یا مانده قبل و بعد سند اصلاح دستی با رویداد بهای موجودی سازگار نیست."
                                 }
                             }
                             val mappedSourceId: Long

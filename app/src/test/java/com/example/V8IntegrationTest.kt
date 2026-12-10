@@ -8576,6 +8576,65 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_backup_restore_rejects_manual_stock_movement_with_inconsistent_balance_atomically() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون مانده گردش دستی", currentStock = 0.0)
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = 2.0,
+            type = "ورود_دستی",
+            reason = "ورود آزمایشی"
+        )
+        val root = JSONObject(BackupHelper.createBackupJson(repository))
+        val stockMovement = root.getJSONArray("stock_movements").getJSONObject(0)
+        stockMovement.put("newStock", stockMovement.getDouble("newStock") + 1.0)
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.stockDao().getAllMovementsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
+    fun test_backup_restore_rejects_manual_stock_movement_with_wrong_operation_type_atomically() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون نوع گردش دستی", currentStock = 0.0)
+        )
+        repository.recordManualStockAdjustment(
+            productId = productId,
+            quantityDelta = 2.0,
+            type = "ورود_دستی",
+            reason = "ورود آزمایشی"
+        )
+        val root = JSONObject(BackupHelper.createBackupJson(repository))
+        root.getJSONArray("stock_movements").getJSONObject(0).put("type", "ضایعات")
+
+        val targetDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val targetRepository = BusinessRepository(targetDb)
+            assertFalse(BackupHelper.restoreBackupFromJson(root.toString(), targetRepository))
+            assertTrue(targetDb.productDao().getAllProductsDirect().isEmpty())
+            assertTrue(targetDb.stockDao().getAllMovementsDirect().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllMovements().isEmpty())
+            assertTrue(targetDb.inventoryCostDao().getAllBalances().isEmpty())
+        } finally {
+            targetDb.close()
+        }
+    }
+
+    @Test
     fun test_legacy_v4_backup_without_costing_ledger_remains_restorable() = runBlocking {
         val legacyBackup = JSONObject()
             .put("version", 4)
