@@ -9159,4 +9159,40 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_restore_maps_cross_device_customer_ids_across_invoices_transactions_and_cheques() = runBlocking {
+        val localCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری نگاشت بین دستگاهی", phone = "09123334455",
+                code = "CUSTOMER-CROSS-DEVICE-01", type = "مشتری", currentBalance = 725_000L)
+        )
+        val sourceCustomerId = 990_001L
+        val backup = JSONObject()
+            .put("customers", JSONArray().put(JSONObject()
+                .put("id", sourceCustomerId).put("name", "مشتری نگاشت بین دستگاهی")
+                .put("phone", "09123334455").put("code", "CUSTOMER-CROSS-DEVICE-01")
+                .put("type", "مشتری").put("currentBalance", 0L)))
+            .put("invoices", JSONArray().put(JSONObject()
+                .put("id", 990_002L).put("invoiceNumber", "CUSTOMER-MAP-RESTORE-01")
+                .put("type", "فروش").put("customerId", sourceCustomerId)
+                .put("customerName", "مشتری نگاشت بین دستگاهی").put("finalTotal", 1_000L)
+                .put("paidAmount", 0L).put("remainingBalance", 1_000L).put("status", "قطعی")))
+            .put("transactions", JSONArray().put(JSONObject()
+                .put("id", 990_003L).put("type", "دریافت_از_مشتری").put("amount", 1_000L)
+                .put("customerId", sourceCustomerId).put("customerName", "مشتری نگاشت بین دستگاهی")
+                .put("dateShamsi", "1405/10/30")))
+            .put("cheques", JSONArray().put(JSONObject()
+                .put("id", 990_004L).put("chequeNumber", "CUSTOMER-MAP-CHEQUE-01")
+                .put("amount", 1_000L).put("bankName", "ملت").put("dueDateShamsi", "1405/11/01")
+                .put("type", "دریافتی").put("customerId", sourceCustomerId)
+                .put("customerName", "مشتری نگاشت بین دستگاهی")))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(725_000L, db.customerDao().getCustomerByIdDirect(localCustomerId)!!.currentBalance)
+        assertEquals(localCustomerId,
+            db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-MAP-RESTORE-01")!!.customerId)
+        assertEquals(localCustomerId, db.transactionDao().getAllTransactionsDirect().single().customerId)
+        assertEquals(localCustomerId, db.chequeDao().getAllChequesDirect().single().customerId)
+        assertEquals(1, db.customerDao().getAllCustomersDirect().size)
+    }
 }

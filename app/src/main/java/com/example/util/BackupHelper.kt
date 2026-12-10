@@ -423,6 +423,73 @@ object BackupHelper {
     }
 
     /**
+     * Customer IDs are device-local. Map only uniquely identifiable parties and
+     * rewrite every live customer reference as one atomic restore operation.
+     */
+    private fun remapCustomerIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        val incomingCustomers = root.optJSONArray("customers") ?: return
+        @Suppress("UNCHECKED_CAST")
+        val existingCustomers = currentData["customers"] as? List<Customer> ?: emptyList()
+        if (existingCustomers.isEmpty()) return
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+        fun normCode(value: String): String =
+            PersianDateHelper.toEnglishDigits(value.trim()).uppercase(java.util.Locale.ROOT)
+        val idMap = linkedMapOf<Long, Long>()
+        val mappedTargets = mutableMapOf<Long, Long>()
+        for (index in 0 until incomingCustomers.length()) {
+            val incoming = incomingCustomers.optJSONObject(index) ?: continue
+            val incomingId = incoming.optLong("id", 0L)
+            if (incomingId <= 0L) continue
+            val code = normCode(incoming.optString("code"))
+            val phone = norm(incoming.optString("phone"))
+            val name = norm(incoming.optString("name"))
+            val incomingType = if (incoming.has("type")) incoming.optString("type") else null
+            val candidates = if (code.isNotEmpty()) {
+                existingCustomers.filter { normCode(it.code) == code }
+            } else if (phone.isNotEmpty() && name.isNotEmpty()) {
+                existingCustomers.filter {
+                    norm(it.phone) == phone && norm(it.name) == name &&
+                        (incomingType == null || it.type == incomingType)
+                }
+            } else emptyList()
+            require(candidates.size <= 1) {
+                "بازیابی متوقف شد: هویت طرف‌حساب در دستگاه مقصد یکتا نیست؛ بازیابی انجام نشد."
+            }
+            val match = candidates.singleOrNull() ?: continue
+            require(incomingType == null || match.type == incomingType) {
+                "بازیابی متوقف شد: نوع طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد متفاوت است."
+            }
+            require(phone.isEmpty() || norm(match.phone).isEmpty() || norm(match.phone) == phone) {
+                "بازیابی متوقف شد: شماره تماس طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            val previousOwner = mappedTargets.put(match.id, incomingId)
+            require(previousOwner == null || previousOwner == incomingId) {
+                "بازیابی متوقف شد: چند طرف‌حساب فایل پشتیبان به یک طرف‌حساب مقصد نگاشت می‌شوند."
+            }
+            if (incomingId != match.id) {
+                idMap[incomingId] = match.id
+                // Keep the destination's identity authoritative; never import its balance.
+                incoming.put("id", match.id)
+                incoming.put("name", match.name)
+                incoming.put("phone", match.phone)
+                incoming.put("code", match.code)
+                incoming.put("type", match.type)
+            }
+        }
+        if (idMap.isEmpty()) return
+        listOf("invoices", "transactions", "cheques").forEach { key ->
+            val array = root.optJSONArray(key) ?: return@forEach
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                if (!record.has("customerId") || record.isNull("customerId")) continue
+                val targetId = idMap[record.optLong("customerId", 0L)] ?: continue
+                record.put("customerId", targetId)
+            }
+        }
+    }
+
+    /**
      * A backup is merged into the current database. Room's REPLACE strategy can
      * delete an existing row when a primary-key collision occurs. Refuse obvious
      * cross-record ID collisions before any restore writes are made.
@@ -911,6 +978,7 @@ object BackupHelper {
             // assumptions used to decide which records are safe to append.
             repository.runInTransaction {
                 val currentData = repository.getAllDataForBackup()
+                remapCustomerIdsForRestore(root, currentData)
                 rejectIdentityConflicts(root, currentData)
 
                 // Restore is append-only for existing records: an older backup must never
