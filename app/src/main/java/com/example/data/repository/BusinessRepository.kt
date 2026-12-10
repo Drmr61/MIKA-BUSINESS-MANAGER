@@ -552,6 +552,19 @@ class BusinessRepository(private val database: AppDatabase) {
             emptyMap()
         }
 
+        // Ordinary itemized invoices must be arithmetically self-consistent at the
+        // repository boundary; otherwise customer balances and reports could trust a
+        // finalTotal that does not match the persisted item rows.
+        if (normalizedInvoice.type in listOf("فروش", "خرید") && items.isNotEmpty()) {
+            validateInvoiceTotals(
+                itemAmounts = items.map { it.totalPrice },
+                subtotal = normalizedInvoice.subtotal,
+                discountAmount = normalizedInvoice.discountAmount,
+                taxAmount = normalizedInvoice.taxAmount,
+                finalTotal = normalizedInvoice.finalTotal
+            )
+        }
+
         val preservedClearedChequeIds = mutableSetOf<Long>()
         // Editing must not move a historical invoice to the current time: inventory-cost
         // replay is ordered by this timestamp, so retain the persisted chronology.

@@ -4,6 +4,7 @@ import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.validateInvoiceTaxFields
+import com.example.data.repository.validateInvoiceTotals
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
 import org.junit.Assert.assertEquals
@@ -71,6 +72,32 @@ class InvoiceTaxCalculatorTest {
             currentTaxableBase = 1_000_000L,
             taxRateInputUnchanged = false
         ))
+    }
+
+    @Test
+    fun ordinaryInvoiceTotalsMustMatchItemsDiscountAndTax() {
+        validateInvoiceTotals(
+            itemAmounts = listOf(60_000L, 40_000L),
+            subtotal = 100_000L,
+            discountAmount = 5_000L,
+            taxAmount = 9_500L,
+            finalTotal = 104_500L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTotals(listOf(60_000L, 40_000L), 99_999L, 0L, 0L, 99_999L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTotals(listOf(60_000L, 40_000L), 100_000L, 100_001L, 0L, 0L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTotals(listOf(60_000L, 40_000L), 100_000L, 0L, 10_000L, 100_000L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTotals(listOf(-1L), 0L, 0L, 0L, 0L)
+        }
+        assertThrows(ArithmeticException::class.java) {
+            validateInvoiceTotals(listOf(Long.MAX_VALUE, 1L), Long.MAX_VALUE, 0L, 0L, Long.MAX_VALUE)
+        }
     }
 
     @Test

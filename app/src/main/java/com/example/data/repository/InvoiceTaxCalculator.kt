@@ -29,6 +29,27 @@ internal fun shouldPreserveLegacyInvoiceTaxAmount(
     originalTaxableBase > 0L && currentTaxableBase == originalTaxableBase &&
     taxRateInputUnchanged
 
+/** Validates the arithmetic of an ordinary itemized invoice before ledger effects. */
+internal fun validateInvoiceTotals(
+    itemAmounts: List<Long>,
+    subtotal: Long,
+    discountAmount: Long,
+    taxAmount: Long,
+    finalTotal: Long
+) {
+    require(itemAmounts.all { it >= 0L }) { "مبلغ ردیف فاکتور نمی‌تواند منفی باشد." }
+    require(subtotal >= 0L && discountAmount >= 0L && taxAmount >= 0L) {
+        "جمع، تخفیف و مالیات فاکتور باید مقادیر غیرمنفی داشته باشند."
+    }
+    require(discountAmount <= subtotal) { "تخفیف فاکتور نمی‌تواند از جمع اقلام بیشتر باشد." }
+    val itemTotal = itemAmounts.fold(0L, Math::addExact)
+    require(itemTotal == subtotal) { "جمع اقلام فاکتور با مبلغ ثبت‌شده جمع فاکتور برابر نیست." }
+    val expectedFinalTotal = Math.addExact(Math.subtractExact(subtotal, discountAmount), taxAmount)
+    require(finalTotal == expectedFinalTotal) {
+        "مبلغ نهایی فاکتور باید برابر جمع اقلام پس از تخفیف به‌علاوه مالیات باشد."
+    }
+}
+
 /** Validates persisted tax fields independently of the invoice UI. */
 internal fun validateInvoiceTaxFields(taxAmount: Long, taxPercent: Double) {
     require(taxAmount >= 0L) { "مبلغ مالیات نمی‌تواند منفی باشد." }
