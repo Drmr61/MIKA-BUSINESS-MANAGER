@@ -3,6 +3,7 @@ package com.example
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
+import com.example.data.repository.validateInvoiceTaxFields
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -13,6 +14,29 @@ class InvoiceTaxCalculatorTest {
     fun appliesManualPercentageWithHalfUpCurrencyRounding() {
         assertEquals(11L, calculateInvoiceTaxAmount(105L, 10.0))
         assertEquals(16L, calculateInvoiceTaxAmount(100L, 15.5))
+    }
+
+    @Test
+    fun persistedTaxFieldsRejectNegativeAmountsAndInvalidPercentages() {
+        validateInvoiceTaxFields(0L, 0.0)
+        validateInvoiceTaxFields(100L, 100.0)
+        // A legacy invoice may retain a positive amount while its migrated rate is zero.
+        validateInvoiceTaxFields(25L, 0.0)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTaxFields(-1L, 10.0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTaxFields(1L, -0.01)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTaxFields(1L, 100.01)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTaxFields(1L, Double.NaN)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateInvoiceTaxFields(1L, Double.POSITIVE_INFINITY)
+        }
     }
 
     @Test

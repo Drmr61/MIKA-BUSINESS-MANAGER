@@ -291,6 +291,10 @@ class BusinessRepository(private val database: AppDatabase) {
             dueDateShamsi = invoice.dueDateShamsi.takeIf { it.isNotBlank() }
                 ?.let(::normalizeAndValidateChequeDate).orEmpty()
         )
+        // Enforce tax integrity at the persistence boundary as well as in Compose.
+        // Keep legacy positive tax amounts with a migrated 0% field editable.
+        validateInvoiceTaxFields(normalizedInvoice.taxAmount, normalizedInvoice.taxPercent)
+
         require(
             normalizedInvoice.type == "خرید" || normalizedInvoice.type == "برگشت_خرید" ||
                 normalizedInvoice.purchaseTaxRecoverable == null

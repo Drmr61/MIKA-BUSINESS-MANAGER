@@ -3,6 +3,14 @@ package com.example.data.repository
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/** Validates persisted tax fields independently of the invoice UI. */
+internal fun validateInvoiceTaxFields(taxAmount: Long, taxPercent: Double) {
+    require(taxAmount >= 0L) { "مبلغ مالیات نمی‌تواند منفی باشد." }
+    require(taxPercent.isFinite() && taxPercent in 0.0..100.0) {
+        "درصد مالیات باید عددی معتبر بین ۰ تا ۱۰۰ باشد."
+    }
+}
+
 /**
  * Calculates invoice tax with deterministic currency rounding.
  * Tax percentages are entered per invoice and are not tied to business defaults.
