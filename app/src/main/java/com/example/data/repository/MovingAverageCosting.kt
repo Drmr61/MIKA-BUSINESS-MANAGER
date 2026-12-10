@@ -12,6 +12,18 @@ import java.math.RoundingMode
  */
 internal object MovingAverageCosting {
 
+    /** Sum inventory quantities while rejecting NaN and floating-point overflow. */
+    fun sumQuantities(values: Iterable<Double>): Double {
+        var total = 0.0
+        values.forEach { value ->
+            require(value.isFinite()) { "مقدار موجودی برای جمع معتبر نیست." }
+            val next = total + value
+            require(next.isFinite()) { "جمع مقدار موجودی از محدوده عددی مجاز خارج شد." }
+            total = next
+        }
+        return total
+    }
+
     data class State(
         /** Net physical quantity: known + unknown - shortage. */
         val quantity: Double,

@@ -357,7 +357,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val priorReturnsBySourceItem = allItems.asSequence()
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
-                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+                .mapValues { (_, rows) -> MovingAverageCosting.sumQuantities(rows.map { it.quantity }) }
             val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
             val priorReturnedTaxableBase = sumInvoiceAmounts(priorReturnInvoices.map {
                 Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L)
@@ -476,7 +476,7 @@ class BusinessRepository(private val database: AppDatabase) {
             val priorReturnsBySourceItem = allItems.asSequence()
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
-                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+                .mapValues { (_, rows) -> MovingAverageCosting.sumQuantities(rows.map { it.quantity }) }
             val priorReturnInvoices = allInvoices.filter { it.id in priorReturnIds }
             val priorReturnedTaxableBase = sumInvoiceAmounts(priorReturnInvoices.map {
                 Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L)
@@ -874,7 +874,7 @@ class BusinessRepository(private val database: AppDatabase) {
             allItems.asSequence()
                 .filter { it.invoiceId in priorReturnIds && it.sourceInvoiceItemId != null }
                 .groupBy { it.sourceInvoiceItemId!! }
-                .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+                .mapValues { (_, rows) -> MovingAverageCosting.sumQuantities(rows.map { it.quantity }) }
         } else emptyMap()
 
         val groupedEvents = LinkedHashMap<Long, MutableList<Triple<MovingAverageCosting.Event, Long, Long>>>()
@@ -954,15 +954,15 @@ class BusinessRepository(private val database: AppDatabase) {
         groupedEvents.forEach { (productId, events) ->
             val product = productDao.getProductByIdDirect(productId)
                 ?: throw IllegalArgumentException("کالای فاکتور در زمان ثبت بهای موجودی یافت نشد.")
-            val netDelta = events.sumOf { (event, _, _) ->
+            val netDelta = MovingAverageCosting.sumQuantities(events.map { (event, _, _) ->
                 when (event.kind) {
-                    MovingAverageCosting.EventKind.OPENING -> event.quantity
+                    MovingAverageCosting.EventKind.OPENING,
                     MovingAverageCosting.EventKind.RECEIPT,
                     MovingAverageCosting.EventKind.SALES_RETURN -> event.quantity
                     MovingAverageCosting.EventKind.ISSUE,
                     MovingAverageCosting.EventKind.PURCHASE_RETURN -> -event.quantity
                 }
-            }
+            })
             val applied = rebuildInventoryCostLedger(
                 productId = productId,
                 openingQuantityIfEmpty = product.currentStock - netDelta,

@@ -411,4 +411,18 @@ class MovingAverageCostingTest {
         assertEquals(0.0, second.state.quantity, 0.000001)
     }
 
+    @Test
+    fun inventoryQuantitySumsRejectNonFiniteValuesAndOverflow() {
+        assertEquals(3.5, MovingAverageCosting.sumQuantities(listOf(1.25, 2.25)), 0.0)
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            MovingAverageCosting.sumQuantities(listOf(Double.MAX_VALUE, Double.MAX_VALUE))
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            MovingAverageCosting.sumQuantities(listOf(Double.NaN))
+        }
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
+            MovingAverageCosting.sumQuantities(listOf(Double.POSITIVE_INFINITY))
+        }
+    }
+
 }
