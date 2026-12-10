@@ -1924,7 +1924,7 @@ class BusinessRepository(private val database: AppDatabase) {
                 adjustCustomerBalanceSafely(invoice.customerId, reverseCustomerDelta)
             }
             val remainingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
-            val totalPaid = remainingPayments.sumOf { it.amount }
+            val totalPaid = sumInvoicePaymentAmounts(remainingPayments.map { it.amount })
             invoiceDao.updateInvoiceFinancials(
                 invoice.id,
                 totalPaid,
@@ -2488,7 +2488,7 @@ class BusinessRepository(private val database: AppDatabase) {
     }
 
     fun calculatePaymentBreakdown(finalTotal: Long, payments: List<InvoicePayment>): Triple<Long, Long, Long> {
-        val totalPaid = payments.sumOf { it.amount }
+        val totalPaid = sumInvoicePaymentAmounts(payments.map { it.amount })
         val remaining = maxOf(0L, finalTotal - totalPaid)
         return Triple(finalTotal, totalPaid, remaining)
     }
@@ -2531,7 +2531,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // جلوگیری از ثبت دوباره دریافت تکراری (Duplicate payment prevention)
         val existingPayments = invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
-        val alreadyPaid = existingPayments.sumOf { it.amount }
+        val alreadyPaid = sumInvoicePaymentAmounts(existingPayments.map { it.amount })
         val remainingBeforePayment = (invoice.finalTotal - alreadyPaid).coerceAtLeast(0L)
         require(payment.amount <= remainingBeforePayment) {
             "مبلغ دریافت از مانده فاکتور بیشتر است. مانده قابل دریافت: $remainingBeforePayment"
@@ -2681,7 +2681,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // محاسبه و بازنگری مجدد مانده فاکتور به صورت صحیح
         val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(invoiceId)
-        val totalPaid = allCurrentPayments.sumOf { it.amount }
+        val totalPaid = sumInvoicePaymentAmounts(allCurrentPayments.map { it.amount })
         val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
         invoiceDao.updateInvoiceFinancials(invoiceId, totalPaid, remaining)
 
@@ -2823,7 +2823,7 @@ class BusinessRepository(private val database: AppDatabase) {
 
             // بازنگری مبالغ
             val allCurrentPayments = invoiceDao.getPaymentsForInvoiceDirect(paymentToDelete.invoiceId)
-            val totalPaid = allCurrentPayments.sumOf { it.amount }
+            val totalPaid = sumInvoicePaymentAmounts(allCurrentPayments.map { it.amount })
             val remaining = maxOf(0L, invoice.finalTotal - totalPaid)
             invoiceDao.updateInvoiceFinancials(paymentToDelete.invoiceId, totalPaid, remaining)
         }
