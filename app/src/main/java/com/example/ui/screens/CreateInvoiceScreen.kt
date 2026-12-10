@@ -70,7 +70,7 @@ fun CreateInvoiceScreen(
         val sourceId = editingInvoice?.invoice?.sourceInvoiceId
         if (sourceId != null) selectedSourceInvoice = invoices.find { it.id == sourceId }
     }
-    val initialTaxPct = remember(editKey, settings) {
+    val initialTaxPct = remember(editKey) {
         val inv = editingInvoice?.invoice
         if (inv != null && inv.taxPercent > 0.0) {
             if (inv.taxPercent == inv.taxPercent.toLong().toDouble()) {
@@ -84,8 +84,8 @@ fun CreateInvoiceScreen(
             val pct = (inv.taxAmount * 100.0) / base
             String.format(java.util.Locale.US, "%.1f", pct).removeSuffix(".0")
         } else {
-            val defaultPct = settings?.taxPercent ?: 10.0
-            if (defaultPct == defaultPct.toLong().toDouble()) defaultPct.toLong().toString() else defaultPct.toString()
+            // New invoices start with no tax; the rate must be chosen for this invoice.
+            "0"
         }
     }
 
