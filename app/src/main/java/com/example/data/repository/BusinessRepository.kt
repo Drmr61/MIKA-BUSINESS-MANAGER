@@ -555,7 +555,11 @@ class BusinessRepository(private val database: AppDatabase) {
         // Ordinary itemized invoices must be arithmetically self-consistent at the
         // repository boundary; otherwise customer balances and reports could trust a
         // finalTotal that does not match the persisted item rows.
-        if (normalizedInvoice.type in listOf("فروش", "خرید") && items.isNotEmpty()) {
+        if (normalizedInvoice.type in listOf("فروش", "خرید") &&
+            normalizedInvoice.status == "قطعی" &&
+            items.isNotEmpty() &&
+            (invoice.id == 0L || normalizedInvoice.subtotal > 0L)
+        ) {
             validateInvoiceTotals(
                 itemAmounts = items.map { it.totalPrice },
                 subtotal = normalizedInvoice.subtotal,
