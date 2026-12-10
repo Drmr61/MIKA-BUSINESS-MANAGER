@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.*
 import com.example.data.repository.BusinessRepository
+import com.example.data.repository.MovingAverageCosting
 import com.example.util.BackupHelper
 import com.example.util.BiometricAvailability
 import com.example.util.PersianDateHelper
@@ -37,12 +38,15 @@ enum class DateFilter(val title: String) {
     CUSTOM("بازه دلخواه")
 }
 
+internal fun sumFinancialAmounts(amounts: Iterable<Long>): Long =
+    amounts.fold(0L, Math::addExact)
+
 internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
     val hasBreakdown = invoice.subtotal != 0L ||
         invoice.discountAmount != 0L ||
         invoice.taxAmount != 0L
     return if (hasBreakdown) {
-        (invoice.subtotal - invoice.discountAmount).coerceAtLeast(0L)
+        Math.subtractExact(invoice.subtotal, invoice.discountAmount).coerceAtLeast(0L)
     } else {
         // Older/manual records may not contain the subtotal breakdown.
         invoice.finalTotal
@@ -55,10 +59,10 @@ internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, 
     invoices.filter { it.status == "قطعی" }.forEach { invoice ->
         val netAmount = invoiceNetAmountBeforeTax(invoice)
         when (invoice.type) {
-            "فروش" -> netSales += netAmount
-            "برگشت_فروش" -> netSales -= netAmount
-            "خرید" -> netPurchases += netAmount
-            "برگشت_خرید" -> netPurchases -= netAmount
+            "فروش" -> netSales = Math.addExact(netSales, netAmount)
+            "برگشت_فروش" -> netSales = Math.subtractExact(netSales, netAmount)
+            "خرید" -> netPurchases = Math.addExact(netPurchases, netAmount)
+            "برگشت_خرید" -> netPurchases = Math.subtractExact(netPurchases, netAmount)
         }
     }
     return netSales to netPurchases
@@ -78,13 +82,14 @@ internal fun calculateStockShortages(
 ): List<ProductStockShortage> {
     val productsById = products.associateBy { it.id }
     val previousQuantities = previouslySavedItems.groupBy { it.productId }
-        .mapValues { (_, rows) -> rows.sumOf { it.quantity } }
+        .mapValues { (_, rows) -> MovingAverageCosting.sumQuantities(rows.map { it.quantity }) }
 
     return invoiceItems.groupBy { it.productId }.mapNotNull { (productId, rows) ->
         val product = productsById[productId] ?: return@mapNotNull null
         if (product.isService) return@mapNotNull null
-        val requested = rows.sumOf { it.quantity }
+        val requested = MovingAverageCosting.sumQuantities(rows.map { it.quantity })
         val available = product.currentStock + (previousQuantities[productId] ?: 0.0)
+        require(available.isFinite()) { "محاسبه موجودی قابل دسترس از محدوده عددی معتبر خارج است." }
         if (requested > available + 1e-9) {
             ProductStockShortage(product.name, product.unit, requested, available)
         } else null
@@ -92,7 +97,7 @@ internal fun calculateStockShortages(
 }
 
 internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
-    grossProfit + otherIncome - totalExpenses
+    Math.subtractExact(Math.addExact(grossProfit, otherIncome), totalExpenses)
 
 internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, endDate: String): Boolean {
     val start = runCatching { PersianDateHelper.normalizeAndValidateDate(startDate) }.getOrNull() ?: return false
@@ -587,18 +592,18 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         var totalOtherIncome = 0L
         for (tx in filteredTransactions) {
             when (tx.type) {
-                "هزینه" -> totalExpenses += tx.amount
-                "درآمد_متفرقه" -> totalOtherIncome += tx.amount
+                "هزینه" -> totalExpenses = Math.addExact(totalExpenses, tx.amount)
+                "درآمد_متفرقه" -> totalOtherIncome = Math.addExact(totalOtherIncome, tx.amount)
             }
         }
 
         val netProfit = calculateNetProfit(totalGrossProfit, totalExpenses, totalOtherIncome)
-        val totalCashAndBank = accList.sumOf { it.currentBalance }
+        val totalCashAndBank = sumFinancialAmounts(accList.map { it.currentBalance })
 
         // Receivables: sum of positive customer balance
-        val totalReceivables = custList.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
+        val totalReceivables = sumFinancialAmounts(custList.asSequence().map { it.currentBalance }.filter { it > 0L }.asIterable())
         // Payables: sum of negative customer balance
-        val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
+        val totalPayables = sumFinancialAmounts(custList.asSequence().map { it.currentBalance }.filter { it < 0L }.map { Math.negateExact(it) }.asIterable())
 
         val inventoryValuation = calculateInventoryValuation(prodList, costBalances)
 
@@ -609,7 +614,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
         }
         val pendingChequeCount = pendingCh.size
-        val pendingChequesAmount = pendingCh.sumOf { it.amount }
+        val pendingChequesAmount = sumFinancialAmounts(pendingCh.map { it.amount })
 
         DashboardMetrics(
             totalSales = totalSales,

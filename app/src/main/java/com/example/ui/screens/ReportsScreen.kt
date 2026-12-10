@@ -20,6 +20,7 @@ import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.calculateInvoiceGrossProfits
+import com.example.ui.viewmodel.sumFinancialAmounts
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 
@@ -72,7 +73,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
 
     val expensesByCategory = remember(expenseTransactions) {
         expenseTransactions.groupBy { it.category.ifBlank { "متفرقه" } }
-            .mapValues { (_, txs) -> txs.sumOf { it.amount } }
+            .mapValues { (_, txs) -> sumFinancialAmounts(txs.map { it.amount }) }
             .toList()
             .sortedByDescending { it.second }
     }
