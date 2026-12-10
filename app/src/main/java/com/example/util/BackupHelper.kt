@@ -426,6 +426,94 @@ object BackupHelper {
      * Customer IDs are device-local. Map only uniquely identifiable parties and
      * rewrite every live customer reference as one atomic restore operation.
      */
+    private fun remapBankAccountIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        val incomingAccounts = root.optJSONArray("accounts") ?: return
+        @Suppress("UNCHECKED_CAST")
+        val existingAccounts = currentData["accounts"] as? List<BankAccount> ?: emptyList()
+        if (existingAccounts.isEmpty()) return
+
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+        val idMap = linkedMapOf<Long, Long>()
+        val mappedTargets = mutableMapOf<Long, Long>()
+        for (index in 0 until incomingAccounts.length()) {
+            val incoming = incomingAccounts.optJSONObject(index) ?: continue
+            val incomingId = incoming.optLong("id", 0L)
+            if (incomingId <= 0L) continue
+            val accountNumber = norm(incoming.optString("accountNumber"))
+            val cardNumber = norm(incoming.optString("cardNumber"))
+            val title = norm(incoming.optString("title"))
+            val type = norm(incoming.optString("type"))
+            val bankName = norm(incoming.optString("bankName"))
+
+            // Prefer stable bank identifiers. Only use the descriptive fallback when
+            // both account and card numbers are absent on the incoming record.
+            val candidates = when {
+                accountNumber.isNotEmpty() ->
+                    existingAccounts.filter { norm(it.accountNumber) == accountNumber }
+                cardNumber.isNotEmpty() ->
+                    existingAccounts.filter { norm(it.cardNumber) == cardNumber }
+                title.isNotEmpty() && type.isNotEmpty() ->
+                    existingAccounts.filter {
+                        norm(it.title) == title && norm(it.type) == type &&
+                            norm(it.bankName) == bankName
+                    }
+                else -> emptyList()
+            }
+            require(candidates.size <= 1) {
+                "بازیابی متوقف شد: هویت حساب بانکی در دستگاه مقصد یکتا نیست؛ برای جلوگیری از اتصال اشتباه گردش مالی، بازیابی انجام نشد."
+            }
+            val match = candidates.singleOrNull() ?: continue
+            require(type.isEmpty() || norm(match.type) == type) {
+                "بازیابی متوقف شد: نوع حساب بانکی با حساب هم‌هویت در دستگاه مقصد متفاوت است."
+            }
+            require(bankName.isEmpty() || norm(match.bankName).isEmpty() || norm(match.bankName) == bankName) {
+                "بازیابی متوقف شد: نام بانک حساب هم‌هویت با اطلاعات دستگاه مقصد تعارض دارد."
+            }
+            require(accountNumber.isEmpty() || norm(match.accountNumber).isEmpty() || norm(match.accountNumber) == accountNumber) {
+                "بازیابی متوقف شد: شماره حساب با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            require(cardNumber.isEmpty() || norm(match.cardNumber).isEmpty() || norm(match.cardNumber) == cardNumber) {
+                "بازیابی متوقف شد: شماره کارت با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            val previousOwner = mappedTargets.put(match.id, incomingId)
+            require(previousOwner == null || previousOwner == incomingId) {
+                "بازیابی متوقف شد: چند حساب فایل پشتیبان به یک حساب بانکی مقصد نگاشت می‌شوند."
+            }
+            if (incomingId != match.id) {
+                idMap[incomingId] = match.id
+                // Keep the destination account and its ledger-controlled balance authoritative.
+                incoming.put("id", match.id)
+                incoming.put("title", match.title)
+                incoming.put("type", match.type)
+                incoming.put("accountNumber", match.accountNumber)
+                incoming.put("cardNumber", match.cardNumber)
+                incoming.put("bankName", match.bankName)
+            }
+        }
+        if (idMap.isEmpty()) return
+
+        val references = listOf(
+            "invoices" to listOf("bankAccountId"),
+            "payments" to listOf("bankAccountId"),
+            "transactions" to listOf("bankAccountId", "toBankAccountId"),
+            "cheques" to listOf("depositedBankAccountId"),
+            "cheque_books" to listOf("bankAccountId")
+        )
+        references.forEach { (arrayKey, fields) ->
+            val array = root.optJSONArray(arrayKey) ?: return@forEach
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                fields.forEach fieldLoop@ { field ->
+                    if (!record.has(field) || record.isNull(field)) return@fieldLoop
+                    val targetId = idMap[record.optLong(field, 0L)] ?: return@fieldLoop
+                    record.put(field, targetId)
+                }
+            }
+        }
+    }
+
     private fun remapCustomerIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
         val incomingCustomers = root.optJSONArray("customers") ?: return
         @Suppress("UNCHECKED_CAST")
@@ -1001,6 +1089,7 @@ object BackupHelper {
             repository.runInTransaction {
                 val currentData = repository.getAllDataForBackup()
                 remapCustomerIdsForRestore(root, currentData)
+                remapBankAccountIdsForRestore(root, currentData)
                 rejectIdentityConflicts(root, currentData)
 
                 // Restore is append-only for existing records: an older backup must never

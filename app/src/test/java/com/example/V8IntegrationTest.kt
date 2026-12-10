@@ -9161,6 +9161,63 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_maps_cross_device_bank_account_ids_across_financial_references() = runBlocking {
+        val localSourceId = repository.saveAccount(
+            BankAccount(title = "حساب جاری اصلی", type = "بانک", accountNumber = "ACC-CROSS-01",
+                cardNumber = "CARD-CROSS-01", bankName = "ملت", currentBalance = 410_000L)
+        )
+        val localDestinationId = repository.saveAccount(
+            BankAccount(title = "حساب مقصد", type = "بانک", accountNumber = "ACC-CROSS-02",
+                cardNumber = "CARD-CROSS-02", bankName = "صادرات", currentBalance = 275_000L)
+        )
+        val sourceAccountId = 991_101L
+        val sourceDestinationId = 991_102L
+        val sourceInvoiceId = 991_103L
+        val backup = JSONObject()
+            .put("accounts", JSONArray()
+                .put(JSONObject().put("id", sourceAccountId).put("title", "حساب جاری اصلی")
+                    .put("type", "بانک").put("accountNumber", "ACC-CROSS-01")
+                    .put("cardNumber", "CARD-CROSS-01").put("bankName", "ملت").put("currentBalance", 0L))
+                .put(JSONObject().put("id", sourceDestinationId).put("title", "حساب مقصد")
+                    .put("type", "بانک").put("accountNumber", "ACC-CROSS-02")
+                    .put("cardNumber", "CARD-CROSS-02").put("bankName", "صادرات").put("currentBalance", 0L)))
+            .put("invoices", JSONArray().put(JSONObject()
+                .put("id", sourceInvoiceId).put("invoiceNumber", "BANK-ACCOUNT-MAP-01")
+                .put("type", "فروش").put("finalTotal", 100L).put("paidAmount", 100L)
+                .put("remainingBalance", 0L).put("bankAccountId", sourceAccountId).put("status", "قطعی")))
+            .put("payments", JSONArray().put(JSONObject()
+                .put("id", 991_104L).put("invoiceId", sourceInvoiceId)
+                .put("invoiceNumber", "BANK-ACCOUNT-MAP-01").put("method", "حواله_بانکی")
+                .put("amount", 100L).put("bankAccountId", sourceAccountId).put("bankAccountTitle", "حساب جاری اصلی")))
+            .put("transactions", JSONArray().put(JSONObject()
+                .put("id", 991_105L).put("type", "انتقال_حساب").put("amount", 50L)
+                .put("bankAccountId", sourceAccountId).put("toBankAccountId", sourceDestinationId)
+                .put("bankAccountName", "حساب جاری اصلی").put("dateShamsi", "1405/10/30")))
+            .put("cheques", JSONArray().put(JSONObject()
+                .put("id", 991_106L).put("chequeNumber", "BANK-MAP-CHEQUE-01").put("amount", 75L)
+                .put("bankName", "ملت").put("dueDateShamsi", "1405/11/01")
+                .put("type", "پرداختی").put("depositedBankAccountId", sourceAccountId)))
+            .put("cheque_books", JSONArray().put(JSONObject()
+                .put("id", 991_107L).put("bankAccountId", sourceAccountId)
+                .put("bankTitle", "ملت").put("seriesNumber", "BANK-MAP-SERIES-01")
+                .put("startNumber", 1001L).put("endNumber", 1050L).put("totalLeaves", 50)
+                .put("usedLeaves", 0).put("isActive", true)))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(410_000L, db.accountAndSettingsDao().getAccountByIdDirect(localSourceId)!!.currentBalance)
+        assertEquals(275_000L, db.accountAndSettingsDao().getAccountByIdDirect(localDestinationId)!!.currentBalance)
+        val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect("BANK-ACCOUNT-MAP-01")!!
+        assertEquals(localSourceId, restoredInvoice.bankAccountId)
+        assertEquals(localSourceId, db.invoiceDao().getPaymentsForInvoiceDirect(restoredInvoice.id).single().bankAccountId)
+        val restoredTransfer = db.transactionDao().getAllTransactionsDirect().single { it.id == 991_105L }
+        assertEquals(localSourceId, restoredTransfer.bankAccountId)
+        assertEquals(localDestinationId, restoredTransfer.toBankAccountId)
+        assertEquals(localSourceId, db.chequeDao().getAllChequesDirect().single().depositedBankAccountId)
+        assertEquals(localSourceId, db.chequeBookDao().getAllChequeBooksDirect().single().bankAccountId)
+        assertEquals(2, db.accountAndSettingsDao().getAllAccountsDirect().size)
+    }
+
+    @Test
     fun test_restore_maps_cross_device_customer_ids_across_invoices_transactions_and_cheques() = runBlocking {
         val localCustomerId = repository.saveCustomer(
             Customer(name = "مشتری نگاشت بین دستگاهی", phone = "09123334455",
