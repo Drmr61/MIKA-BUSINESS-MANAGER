@@ -2646,6 +2646,53 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_restore_rejects_same_invoice_number_linked_to_different_customer() = runBlocking {
+        val existingCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری مقصد", code = "PARTY-TARGET-01", phone = "09120000001")
+        )
+        val incomingCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری دیگر", code = "PARTY-SOURCE-02", phone = "09120000002")
+        )
+        val existingInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PARTY-MISMATCH-INVOICE-01",
+                type = "فروش",
+                customerId = existingCustomerId,
+                customerName = "مشتری مقصد",
+                finalTotal = 125_000L,
+                paidAmount = 25_000L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList()
+        )
+
+        val conflictingBackup = JSONObject().put(
+            "invoices",
+            JSONArray().put(
+                JSONObject()
+                    .put("id", existingInvoiceId + 5000L)
+                    .put("invoiceNumber", "PARTY-MISMATCH-INVOICE-01")
+                    .put("type", "فروش")
+                    .put("customerId", incomingCustomerId)
+                    .put("customerName", "مشتری دیگر")
+                    .put("finalTotal", 900_000L)
+                    .put("paidAmount", 0L)
+                    .put("remainingBalance", 900_000L)
+                    .put("status", "قطعی")
+            )
+        )
+
+        assertFalse(BackupHelper.restoreBackupFromJson(conflictingBackup.toString(), repository))
+        val preserved = db.invoiceDao().getInvoiceByIdDirect(existingInvoiceId)!!
+        assertEquals(existingCustomerId, preserved.customerId)
+        assertEquals(125_000L, preserved.finalTotal)
+        assertEquals(25_000L, preserved.paidAmount)
+        assertEquals(100_000L, preserved.remainingBalance)
+        assertEquals(2, db.customerDao().getAllCustomersDirect().size)
+    }
+
+    @Test
     fun test_restore_rejects_duplicate_invoice_ids_inside_same_backup_file() = runBlocking {
         val duplicatedId = 7001L
         val malformedBackup = JSONObject().put(

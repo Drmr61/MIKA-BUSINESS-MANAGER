@@ -2872,6 +2872,20 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             }
 
+            // A matching invoice number is not sufficient to merge financial history:
+            // the invoice must also belong to the same party when both records carry
+            // a live customer link. Cross-device customer-ID remapping is handled
+            // before this method is called; until a safe mapping exists, fail closed.
+            if (existingByNumber != null &&
+                incoming.customerId > 0L &&
+                existingByNumber.customerId > 0L &&
+                incoming.customerId != existingByNumber.customerId
+            ) {
+                throw IllegalStateException(
+                    "تعارض طرف‌حساب فاکتور: شماره «${incoming.invoiceNumber}» در دستگاه مقصد به طرف‌حساب دیگری متصل است. برای جلوگیری از جابه‌جایی سوابق مالی، بازیابی متوقف شد."
+                )
+            }
+
             // Existing invoices are intentionally never updated from a backup.
             // The incoming ID is mapped to the current invoice ID so new child rows
             // can be attached without replacing current financial values or history.
