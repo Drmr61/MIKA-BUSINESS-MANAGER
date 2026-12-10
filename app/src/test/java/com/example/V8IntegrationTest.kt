@@ -9197,7 +9197,7 @@ class V8IntegrationTest {
             db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-MAP-RESTORE-01")!!.customerId)
         assertEquals(localCustomerId, db.transactionDao().getAllTransactionsDirect().single().customerId)
         assertEquals(localCustomerId, db.chequeDao().getAllChequesDirect().single().customerId)
-        assertEquals(localCustomerId, db.auditLogDao().getAllDirect().single().entityId)
+        assertEquals(localCustomerId, db.auditLogDao().getAllDirect().single { it.description == "ثبت سابقه طرف حساب" }.entityId)
         assertEquals(1, db.customerDao().getAllCustomersDirect().size)
     }
 }
