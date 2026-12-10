@@ -4,6 +4,8 @@ import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.validateInvoiceTaxFields
+import com.example.data.repository.formatLegacyInvoiceTaxPercent
+import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -37,6 +39,38 @@ class InvoiceTaxCalculatorTest {
         assertThrows(IllegalArgumentException::class.java) {
             validateInvoiceTaxFields(1L, Double.POSITIVE_INFINITY)
         }
+    }
+
+    @Test
+    fun legacyTaxPercentageKeepsEnoughPrecisionForLargeInvoices() {
+        val inferred = formatLegacyInvoiceTaxPercent(12_345L, 1_000_000L)
+        assertEquals("1.2345", inferred)
+        assertEquals(12_345L, calculateInvoiceTaxAmount(1_000_000L, inferred.toDouble()))
+    }
+
+    @Test
+    fun unchangedLegacyTaxAmountIsPreservedOnlyForTheOriginalTaxableBase() {
+        assertEquals(true, shouldPreserveLegacyInvoiceTaxAmount(
+            originalTaxAmount = 12_345L,
+            originalTaxPercent = 0.0,
+            originalTaxableBase = 1_000_000L,
+            currentTaxableBase = 1_000_000L,
+            taxRateInputUnchanged = true
+        ))
+        assertEquals(false, shouldPreserveLegacyInvoiceTaxAmount(
+            originalTaxAmount = 12_345L,
+            originalTaxPercent = 0.0,
+            originalTaxableBase = 1_000_000L,
+            currentTaxableBase = 900_000L,
+            taxRateInputUnchanged = true
+        ))
+        assertEquals(false, shouldPreserveLegacyInvoiceTaxAmount(
+            originalTaxAmount = 12_345L,
+            originalTaxPercent = 0.0,
+            originalTaxableBase = 1_000_000L,
+            currentTaxableBase = 1_000_000L,
+            taxRateInputUnchanged = false
+        ))
     }
 
     @Test

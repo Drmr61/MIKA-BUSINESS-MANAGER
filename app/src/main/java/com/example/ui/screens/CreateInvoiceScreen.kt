@@ -32,6 +32,8 @@ import com.example.ui.viewmodel.BusinessViewModel
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
+import com.example.data.repository.formatLegacyInvoiceTaxPercent
+import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -82,8 +84,7 @@ fun CreateInvoiceScreen(
         } else if (inv != null && inv.taxAmount > 0L) {
             // Legacy invoices did not persist their exact percentage.
             val base = (inv.subtotal - inv.discountAmount).coerceAtLeast(1L)
-            val pct = (inv.taxAmount * 100.0) / base
-            String.format(java.util.Locale.US, "%.1f", pct).removeSuffix(".0")
+            formatLegacyInvoiceTaxPercent(inv.taxAmount, base)
         } else {
             // New invoices start with no tax; the rate must be chosen for this invoice.
             "0"
@@ -237,6 +238,19 @@ fun CreateInvoiceScreen(
     }
     val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
     val parsedTaxPercent = CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0
+    val legacyTaxInvoice = editingInvoice?.invoice
+    val legacyTaxBase = legacyTaxInvoice?.let {
+        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+    } ?: 0L
+    val preserveLegacyTaxAmount = !isReturnInvoice && isTaxEnabled &&
+        legacyTaxInvoice != null &&
+        shouldPreserveLegacyInvoiceTaxAmount(
+            originalTaxAmount = legacyTaxInvoice.taxAmount,
+            originalTaxPercent = legacyTaxInvoice.taxPercent,
+            originalTaxableBase = legacyTaxBase,
+            currentTaxableBase = afterDiscount,
+            taxRateInputUnchanged = taxPercentInput == initialTaxPct
+        )
     val sourceNetBeforeTax = selectedSourceInvoice?.let {
         (it.subtotal - it.discountAmount).coerceAtLeast(0L)
     } ?: 0L
@@ -257,6 +271,9 @@ fun CreateInvoiceScreen(
             sourceTaxableBase = sourceNetBeforeTax,
             priorAllocatedTaxAmount = priorAllocatedReturnTax
         )
+    } else if (preserveLegacyTaxAmount) {
+        // Do not rewrite an exact historical amount because its legacy rate was only estimated.
+        legacyTaxInvoice!!.taxAmount
     } else if (isTaxEnabled) {
         calculateInvoiceTaxAmount(afterDiscount, parsedTaxPercent)
     } else 0L

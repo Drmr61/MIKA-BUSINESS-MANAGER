@@ -3,6 +3,32 @@ package com.example.data.repository
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/**
+ * Formats the best available percentage for legacy invoices that stored only
+ * the tax amount. Extra precision avoids the old one-decimal reconstruction loss.
+ */
+internal fun formatLegacyInvoiceTaxPercent(taxAmount: Long, taxableBase: Long): String {
+    require(taxAmount >= 0L && taxableBase > 0L) {
+        "مبنای محاسبه نرخ مالیات قدیمی معتبر نیست."
+    }
+    return BigDecimal.valueOf(taxAmount)
+        .multiply(BigDecimal.valueOf(100L))
+        .divide(BigDecimal.valueOf(taxableBase), 12, RoundingMode.HALF_UP)
+        .stripTrailingZeros()
+        .toPlainString()
+}
+
+/** Preserve an exact historical amount when the legacy rate was never edited. */
+internal fun shouldPreserveLegacyInvoiceTaxAmount(
+    originalTaxAmount: Long,
+    originalTaxPercent: Double,
+    originalTaxableBase: Long,
+    currentTaxableBase: Long,
+    taxRateInputUnchanged: Boolean
+): Boolean = originalTaxAmount > 0L && originalTaxPercent == 0.0 &&
+    originalTaxableBase > 0L && currentTaxableBase == originalTaxableBase &&
+    taxRateInputUnchanged
+
 /** Validates persisted tax fields independently of the invoice UI. */
 internal fun validateInvoiceTaxFields(taxAmount: Long, taxPercent: Double) {
     require(taxAmount >= 0L) { "مبلغ مالیات نمی‌تواند منفی باشد." }
