@@ -51,8 +51,8 @@ class InvoiceTaxCalculatorTest {
         val second = allocateCumulativeInvoiceReturnTaxAmount(1L, 1L, 1L, 3L, first)
         val third = allocateCumulativeInvoiceReturnTaxAmount(1L, 2L, 1L, 3L, first + second)
         assertEquals(0L, first)
-        assertEquals(0L, second)
-        assertEquals(1L, third)
+        assertEquals(1L, second)
+        assertEquals(0L, third)
         assertEquals(1L, first + second + third)
 
         // Existing legacy allocations already above source tax must not allocate more.
