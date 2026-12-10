@@ -487,6 +487,17 @@ object BackupHelper {
                 record.put("customerId", targetId)
             }
         }
+        // Audit entries identify parties through a typed generic entityId rather
+        // than customerId. Keep those historical links aligned with the remapped party.
+        root.optJSONArray("audit_logs")?.let { array ->
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                if (record.optString("entityType") != "طرف حساب" ||
+                    !record.has("entityId") || record.isNull("entityId")) continue
+                val targetId = idMap[record.optLong("entityId", 0L)] ?: continue
+                record.put("entityId", targetId)
+            }
+        }
     }
 
     /**

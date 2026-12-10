@@ -9186,6 +9186,10 @@ class V8IntegrationTest {
                 .put("amount", 1_000L).put("bankName", "ملت").put("dueDateShamsi", "1405/11/01")
                 .put("type", "دریافتی").put("customerId", sourceCustomerId)
                 .put("customerName", "مشتری نگاشت بین دستگاهی")))
+            .put("audit_logs", JSONArray().put(JSONObject()
+                .put("id", 990_005L).put("action", "ویرایش")
+                .put("entityType", "طرف حساب").put("entityId", sourceCustomerId)
+                .put("description", "ثبت سابقه طرف حساب").put("dateShamsi", "1405/10/30")))
 
         assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
         assertEquals(725_000L, db.customerDao().getCustomerByIdDirect(localCustomerId)!!.currentBalance)
@@ -9193,6 +9197,7 @@ class V8IntegrationTest {
             db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-MAP-RESTORE-01")!!.customerId)
         assertEquals(localCustomerId, db.transactionDao().getAllTransactionsDirect().single().customerId)
         assertEquals(localCustomerId, db.chequeDao().getAllChequesDirect().single().customerId)
+        assertEquals(localCustomerId, db.auditLogDao().getAllDirect().single().entityId)
         assertEquals(1, db.customerDao().getAllCustomersDirect().size)
     }
 }
