@@ -5496,6 +5496,7 @@ class V8IntegrationTest {
                 customerId = customerId,
                 customerName = "مشتری چک وصول‌شده",
                 dateShamsi = "1405/09/05",
+                subtotal = 200_000L,
                 finalTotal = 200_000L,
                 paidAmount = 100_000L,
                 remainingBalance = 100_000L,
@@ -5537,6 +5538,7 @@ class V8IntegrationTest {
                 repository.saveInvoiceWithItems(
                     loaded.invoice.copy(
                         finalTotal = 250_000L,
+                        taxAmount = 50_000L,
                         paidAmount = 0L,
                         remainingBalance = 250_000L
                     ),
