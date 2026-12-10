@@ -9200,4 +9200,53 @@ class V8IntegrationTest {
         assertEquals(localCustomerId, db.auditLogDao().getAllDirect().single { it.description == "ثبت سابقه طرف حساب" }.entityId)
         assertEquals(1, db.customerDao().getAllCustomersDirect().size)
     }
+
+    @Test
+    fun test_restore_rejects_audit_log_id_collision_after_customer_reference_remap(): Unit = runBlocking {
+        val mappedCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری مقصد ممیزی", phone = "09120000011", code = "CUS-AUDIT-MAP-1")
+        )
+        val otherCustomerId = repository.saveCustomer(
+            Customer(name = "طرف حساب دیگر", phone = "09120000012", code = "CUS-AUDIT-MAP-2")
+        )
+        val sharedAuditId = 990_006L
+        db.auditLogDao().insert(
+            AuditLog(
+                id = sharedAuditId,
+                action = "ویرایش",
+                entityType = "طرف حساب",
+                entityId = otherCustomerId,
+                description = "ثبت سابقه مشترک",
+                timestamp = 1_800_000_000_000L,
+                dateShamsi = "1405/10/30"
+            )
+        )
+
+        val backup = JSONObject()
+            .put("customers", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_007L)
+                    .put("code", "CUS-AUDIT-MAP-1")
+                    .put("name", "مشتری مقصد ممیزی")
+                    .put("phone", "09120000011")
+                    .put("type", "مشتری")
+            ))
+            .put("audit_logs", JSONArray().put(
+                JSONObject()
+                    .put("id", sharedAuditId)
+                    .put("action", "ویرایش")
+                    .put("entityType", "طرف حساب")
+                    .put("entityId", 990_007L)
+                    .put("description", "ثبت سابقه مشترک")
+                    .put("timestamp", 1_800_000_000_000L)
+                    .put("dateShamsi", "1405/10/30")
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val preserved = db.auditLogDao().getAllDirect().single { it.id == sharedAuditId }
+        assertEquals(otherCustomerId, preserved.entityId)
+        assertEquals(2, db.customerDao().getAllCustomersDirect().size)
+        assertNotNull(db.customerDao().getCustomerByIdDirect(mappedCustomerId))
+    }
+
 }

@@ -975,8 +975,19 @@ object BackupHelper {
         @Suppress("UNCHECKED_CAST")
         check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
-            old.action != incoming.optString("action") ||
-                old.entityType != incoming.optString("entityType")
+            val incomingEntityId = if (!incoming.has("entityId")) {
+                old.entityId
+            } else if (incoming.isNull("entityId")) {
+                null
+            } else {
+                incoming.optLong("entityId")
+            }
+            old.action != incoming.optString("action", old.action) ||
+                old.entityType != incoming.optString("entityType", old.entityType) ||
+                old.entityId != incomingEntityId ||
+                old.description != incoming.optString("description", old.description) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi)
         }
     }
 
