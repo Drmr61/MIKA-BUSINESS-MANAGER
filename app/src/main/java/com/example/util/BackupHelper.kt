@@ -899,7 +899,11 @@ object BackupHelper {
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
             old.name != incoming.optString("name") ||
                 old.code != incoming.optString("code") ||
-                old.barcode != incoming.optString("barcode")
+                old.barcode != incoming.optString("barcode") ||
+                // Unit and service-vs-stock classification are inventory invariants.
+                // Legacy backups without these fields retain the destination values.
+                old.unit != incoming.optString("unit", old.unit) ||
+                old.isService != incoming.optBoolean("isService", old.isService)
         }
 
         // A product with a different primary key but an already-used business identifier

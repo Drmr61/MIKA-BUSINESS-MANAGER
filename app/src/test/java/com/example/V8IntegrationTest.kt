@@ -2467,6 +2467,57 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_product_unit_or_service_type_collision_without_importing_stock_history() = runBlocking {
+        val productId = repository.saveProduct(
+            Product(
+                name = "کالای دارای هویت انبار",
+                code = "PRODUCT-UNIT-IDENTITY-01",
+                barcode = "PRODUCT-BARCODE-IDENTITY-01",
+                unit = "عدد",
+                isService = false,
+                currentStock = 6.0
+            )
+        )
+        val original = db.productDao().getProductByIdDirect(productId)!!
+
+        fun conflictingBackup(unit: String, isService: Boolean) = JSONObject()
+            .put("products", JSONArray().put(
+                JSONObject()
+                    .put("id", productId)
+                    .put("name", original.name)
+                    .put("code", original.code)
+                    .put("barcode", original.barcode)
+                    .put("unit", unit)
+                    .put("isService", isService)
+                    .put("currentStock", 0.0)
+            ))
+            .put("stock_movements", JSONArray())
+            .put("inventory_cost_balances", JSONArray())
+            .put("inventory_cost_movements", JSONArray())
+
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(unit = "کیلوگرم", isService = false).toString(),
+                repository
+            )
+        )
+        assertFalse(
+            BackupHelper.restoreBackupFromJson(
+                conflictingBackup(unit = original.unit, isService = true).toString(),
+                repository
+            )
+        )
+
+        val preserved = db.productDao().getProductByIdDirect(productId)!!
+        assertEquals(original.name, preserved.name)
+        assertEquals(original.code, preserved.code)
+        assertEquals(original.unit, preserved.unit)
+        assertEquals(original.isService, preserved.isService)
+        assertEquals(6.0, preserved.currentStock, 0.001)
+        assertEquals(1, db.productDao().getAllProductsDirect().size)
+    }
+
+    @Test
     fun test_restore_rejects_product_barcode_collision_across_different_ids_without_importing_duplicate() = runBlocking {
         val existingProductId = repository.saveProduct(
             Product(
