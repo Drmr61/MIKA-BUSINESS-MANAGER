@@ -514,6 +514,130 @@ object BackupHelper {
         }
     }
 
+    private fun remapChequeBookAndChequeIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").uppercase(java.util.Locale.ROOT)
+
+        @Suppress("UNCHECKED_CAST")
+        val existingBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+        val bookIdMap = linkedMapOf<Long, Long>()
+        val mappedBookTargets = mutableMapOf<Long, Long>()
+        root.optJSONArray("cheque_books")?.let { incomingBooks ->
+            for (index in 0 until incomingBooks.length()) {
+                val incoming = incomingBooks.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                if (incomingId <= 0L) continue
+                val series = norm(incoming.optString("seriesNumber"))
+                if (series.isEmpty()) continue
+                val accountId = if (incoming.has("bankAccountId") && !incoming.isNull("bankAccountId")) {
+                    incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+                } else null
+                val candidates = existingBooks.filter {
+                    norm(it.seriesNumber) == series && it.bankAccountId == accountId
+                }
+                require(candidates.size <= 1) {
+                    "بازیابی متوقف شد: هویت دسته‌چک در دستگاه مقصد یکتا نیست."
+                }
+                val match = candidates.singleOrNull() ?: continue
+                require(
+                    norm(match.bankTitle) == norm(incoming.optString("bankTitle", match.bankTitle)) &&
+                        match.startNumber == incoming.optLong("startNumber", match.startNumber) &&
+                        match.endNumber == incoming.optLong("endNumber", match.endNumber) &&
+                        match.totalLeaves == incoming.optInt("totalLeaves", match.totalLeaves)
+                ) {
+                    "بازیابی متوقف شد: مشخصات پایه دسته‌چک هم‌سری با اطلاعات دستگاه مقصد تعارض دارد."
+                }
+                val previousOwner = mappedBookTargets.put(match.id, incomingId)
+                require(previousOwner == null || previousOwner == incomingId) {
+                    "بازیابی متوقف شد: چند دسته‌چک فایل پشتیبان به یک دسته‌چک مقصد نگاشت می‌شوند."
+                }
+                if (incomingId != match.id) {
+                    bookIdMap[incomingId] = match.id
+                    incoming.put("id", match.id)
+                }
+            }
+        }
+
+        // Cheques refer to cheque books, and invoice payments refer to cheques.
+        // Remap the parent book IDs before matching cheque identities.
+        if (bookIdMap.isNotEmpty()) {
+            root.optJSONArray("cheques")?.let { array ->
+                for (index in 0 until array.length()) {
+                    val cheque = array.optJSONObject(index) ?: continue
+                    if (!cheque.has("chequeBookId") || cheque.isNull("chequeBookId")) continue
+                    val mapped = bookIdMap[cheque.optLong("chequeBookId", 0L)] ?: continue
+                    cheque.put("chequeBookId", mapped)
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val existingCheques = currentData["cheques"] as? List<Cheque> ?: emptyList()
+        val chequeIdMap = linkedMapOf<Long, Long>()
+        val mappedChequeTargets = mutableMapOf<Long, Long>()
+        root.optJSONArray("cheques")?.let { incomingCheques ->
+            for (index in 0 until incomingCheques.length()) {
+                val incoming = incomingCheques.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                if (incomingId <= 0L) continue
+                val number = norm(incoming.optString("chequeNumber"))
+                val bankName = norm(incoming.optString("bankName"))
+                if (number.isEmpty()) continue
+                val candidates = existingCheques.filter {
+                    norm(it.chequeNumber) == number && norm(it.bankName) == bankName
+                }
+                require(candidates.size <= 1) {
+                    "بازیابی متوقف شد: شماره و بانک چک در دستگاه مقصد به بیش از یک سابقه اشاره می‌کند."
+                }
+                val match = candidates.singleOrNull() ?: continue
+
+                fun incomingNullableId(key: String, current: Long?): Long? {
+                    if (!incoming.has(key)) return current
+                    if (incoming.isNull(key)) return null
+                    return incoming.optLong(key, 0L).takeIf { it > 0L }
+                }
+                val incomingCustomerId = incomingNullableId("customerId", match.customerId)
+                val incomingAccountId = incomingNullableId("depositedBankAccountId", match.depositedBankAccountId)
+                val incomingBookId = incomingNullableId("chequeBookId", match.chequeBookId)
+                val incomingInvoiceNumber = incoming.optString("invoiceNumber", match.invoiceNumber)
+                val incomingInvoiceId = incomingNullableId("invoiceId", match.invoiceId)
+                require(
+                    match.amount == incoming.optLong("amount", match.amount) &&
+                        match.type == incoming.optString("type", match.type) &&
+                        match.customerId == incomingCustomerId &&
+                        match.depositedBankAccountId == incomingAccountId &&
+                        match.chequeBookId == incomingBookId &&
+                        match.invoiceNumber == incomingInvoiceNumber &&
+                        (match.invoiceId == incomingInvoiceId ||
+                            (match.invoiceNumber.isNotBlank() && match.invoiceNumber == incomingInvoiceNumber))
+                ) {
+                    "بازیابی متوقف شد: شماره چک با سابقه‌ای دارای مالک، حساب یا مشخصات متفاوت در دستگاه مقصد تعارض دارد."
+                }
+                val previousOwner = mappedChequeTargets.put(match.id, incomingId)
+                require(previousOwner == null || previousOwner == incomingId) {
+                    "بازیابی متوقف شد: چند چک فایل پشتیبان به یک چک مقصد نگاشت می‌شوند."
+                }
+                if (incomingId != match.id) {
+                    chequeIdMap[incomingId] = match.id
+                    // Preserve the destination's status and lifecycle history by making
+                    // append-only restore recognize this as the already-existing cheque.
+                    incoming.put("id", match.id)
+                }
+            }
+        }
+
+        if (chequeIdMap.isNotEmpty()) {
+            root.optJSONArray("payments")?.let { payments ->
+                for (index in 0 until payments.length()) {
+                    val payment = payments.optJSONObject(index) ?: continue
+                    if (!payment.has("chequeId") || payment.isNull("chequeId")) continue
+                    val mapped = chequeIdMap[payment.optLong("chequeId", 0L)] ?: continue
+                    payment.put("chequeId", mapped)
+                }
+            }
+        }
+    }
+
     private fun remapCustomerIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
         val incomingCustomers = root.optJSONArray("customers") ?: return
         @Suppress("UNCHECKED_CAST")
@@ -1090,6 +1214,7 @@ object BackupHelper {
                 val currentData = repository.getAllDataForBackup()
                 remapCustomerIdsForRestore(root, currentData)
                 remapBankAccountIdsForRestore(root, currentData)
+                remapChequeBookAndChequeIdsForRestore(root, currentData)
                 rejectIdentityConflicts(root, currentData)
 
                 // Restore is append-only for existing records: an older backup must never
