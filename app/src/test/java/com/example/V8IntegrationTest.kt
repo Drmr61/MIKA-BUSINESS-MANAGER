@@ -1781,6 +1781,13 @@ class V8IntegrationTest {
         assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
         val expense = db.transactionDao().getAllTransactionsDirect().single()
+        val expenseTransfer = db.chequeTransferDao().getTransfersForChequeDirect(chequeId).single()
+        assertEquals(ChequeTransferDestination.EXPENSE, expenseTransfer.destinationType)
+        assertEquals(ChequeTransferStatus.ACTIVE, expenseTransfer.status)
+        assertEquals(chequeId, expenseTransfer.chequeId)
+        assertEquals(expense.id, expenseTransfer.destinationFinancialTransactionId)
+        assertEquals("تعمیرکار", expenseTransfer.recipientName)
+        assertEquals(275_000L, expenseTransfer.amount)
         assertEquals("هزینه", expense.type)
         assertEquals("تعمیرات", expense.category)
         assertEquals(PaymentMethod.RECEIVED_CHEQUE, expense.paymentMethod)
@@ -2310,6 +2317,20 @@ class V8IntegrationTest {
             ChequeStatus.TRANSFERRED,
             db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status
         )
+        val purchaseTransfer = db.chequeTransferDao()
+            .getTransfersForChequeDirect(receivedCheque.id).single()
+        val destinationPayment = db.invoiceDao()
+            .getPaymentsForInvoiceDirect(purchaseInvoiceId).single()
+        val destinationTransaction = db.transactionDao()
+            .getTransactionsForInvoiceDirect("PUR-USES-RCV-34")
+            .single { it.paymentMethod == PaymentMethod.RECEIVED_CHEQUE }
+        assertEquals(ChequeTransferDestination.PURCHASE_INVOICE, purchaseTransfer.destinationType)
+        assertEquals(ChequeTransferStatus.ACTIVE, purchaseTransfer.status)
+        assertEquals(sourceInvoiceId, purchaseTransfer.sourceInvoiceId)
+        assertEquals(purchaseInvoiceId, purchaseTransfer.destinationInvoiceId)
+        assertEquals(destinationPayment.id, purchaseTransfer.destinationInvoicePaymentId)
+        assertEquals(destinationTransaction.id, purchaseTransfer.destinationFinancialTransactionId)
+        assertEquals(receivedCheque.id, destinationPayment.chequeId)
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.cancelInvoice(db.invoiceDao().getInvoiceByIdDirect(sourceInvoiceId)!!) }
         }
@@ -2324,6 +2345,50 @@ class V8IntegrationTest {
         )
     }
 
+
+
+    @Test
+    fun test_manual_received_cheque_transfer_creates_single_active_ledger_and_rejects_duplicate() = runBlocking {
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "RCV-MANUAL-LEDGER-01",
+                amount = 180_000L,
+                bankName = "بانک مشتری",
+                drawerName = "مشتری واگذارکننده",
+                dueDateShamsi = "1405/11/20",
+                type = ChequeType.RECEIVABLE
+            )
+        )
+
+        repository.transferReceivableCheque(
+            chequeId = chequeId,
+            recipientName = "تأمین‌کننده مستقل",
+            transferDateShamsi = "1405/10/22",
+            notes = "واگذاری بابت تسویه مستقل"
+        )
+
+        val cheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        val transfer = db.chequeTransferDao().getTransfersForChequeDirect(chequeId).single()
+        assertEquals(ChequeStatus.TRANSFERRED, cheque.status)
+        assertEquals(ChequeTransferDestination.MANUAL, transfer.destinationType)
+        assertEquals(ChequeTransferStatus.ACTIVE, transfer.status)
+        assertEquals("تأمین‌کننده مستقل", transfer.recipientName)
+        assertEquals(180_000L, transfer.amount)
+        assertNull(transfer.destinationInvoiceId)
+        assertNull(transfer.destinationInvoicePaymentId)
+        assertNull(transfer.destinationFinancialTransactionId)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.transferReceivableCheque(
+                    chequeId = chequeId,
+                    recipientName = "گیرنده دوم",
+                    transferDateShamsi = "1405/10/23"
+                )
+            }
+        }
+        assertEquals(1, db.chequeTransferDao().getTransfersForChequeDirect(chequeId).size)
+        assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+    }
 
     @Test
     fun test_backup_restore_preserves_invoice_payment_ledger_identity() = runBlocking {
