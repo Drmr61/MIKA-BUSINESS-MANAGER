@@ -812,7 +812,7 @@ abstract class AppDatabase : RoomDatabase() {
                                 mobileNumber = "",
                                 address = "",
                                 nationalId = "",
-                                taxPercent = 10.0,
+                                taxPercent = 0.0,
                                 currency = "تومان",
                                 invoiceFooterNote = ""
                             )

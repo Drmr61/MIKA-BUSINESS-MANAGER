@@ -6,6 +6,7 @@ import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppDatabase
+import com.example.data.local.BusinessSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,6 +24,11 @@ class InvoiceTaxMigrationTest {
     @After
     fun tearDown() {
         helper?.close()
+    }
+
+    @Test
+    fun newBusinessSettingsDoNotApplyAnyGlobalTaxRateByDefault() {
+        assertEquals(0.0, BusinessSettings().taxPercent, 0.000001)
     }
 
     @Test
