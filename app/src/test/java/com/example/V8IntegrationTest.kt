@@ -1811,7 +1811,12 @@ class V8IntegrationTest {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.voidCheque(chequeId, "تلاش برای ابطال چک خرج‌شده") }
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.bounceCheque(chequeId, "تلاش برای برگشت چک خرج‌شده بابت هزینه") }
+        }
         assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(ChequeTransferStatus.ACTIVE, db.chequeTransferDao()
+            .getTransfersForChequeDirect(chequeId).single().status)
         assertEquals(1_250_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         val preservedExpenses = db.transactionDao().getAllTransactionsDirect()
         assertEquals(1, preservedExpenses.size)
@@ -2343,6 +2348,13 @@ class V8IntegrationTest {
             ChequeStatus.TRANSFERRED,
             db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status
         )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.bounceCheque(receivedCheque.id, "تلاش برای برگشت چک خرج‌شده در فاکتور خرید") }
+        }
+        assertEquals(ChequeStatus.TRANSFERRED,
+            db.chequeDao().getChequeByIdDirect(receivedCheque.id)!!.status)
+        assertEquals(ChequeTransferStatus.ACTIVE, db.chequeTransferDao()
+            .getTransfersForChequeDirect(receivedCheque.id).single().status)
     }
 
 
@@ -2388,6 +2400,13 @@ class V8IntegrationTest {
         }
         assertEquals(1, db.chequeTransferDao().getTransfersForChequeDirect(chequeId).size)
         assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.bounceCheque(chequeId, "تلاش برای برگشت چک واگذاری مستقل") }
+        }
+        assertEquals(ChequeStatus.TRANSFERRED, db.chequeDao().getChequeByIdDirect(chequeId)!!.status)
+        assertEquals(ChequeTransferStatus.ACTIVE, db.chequeTransferDao()
+            .getTransfersForChequeDirect(chequeId).single().status)
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
     }
 
     @Test
