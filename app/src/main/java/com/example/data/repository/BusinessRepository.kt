@@ -569,8 +569,7 @@ class BusinessRepository(private val database: AppDatabase) {
         // finalTotal that does not match the persisted item rows.
         if (normalizedInvoice.type in listOf("فروش", "خرید") &&
             normalizedInvoice.status == "قطعی" &&
-            items.isNotEmpty() &&
-            (invoice.id == 0L || normalizedInvoice.subtotal > 0L)
+            items.isNotEmpty()
         ) {
             validateInvoiceTotals(
                 itemAmounts = items.map { it.totalPrice },
