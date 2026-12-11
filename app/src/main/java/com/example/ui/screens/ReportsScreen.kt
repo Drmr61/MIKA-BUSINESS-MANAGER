@@ -373,9 +373,11 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         )
                         ReportLine(label = "ارزش دفتری موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
                     }
-                    if (metrics.unknownCostProductCount > 0) ReportLine(label = "کالاهای دارای بهای نامشخص", value = CurrencyFormatter.formatInput(metrics.unknownCostProductCount.toString()))
-                    ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
-                    ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
+                    if (reportCalculationError == null) {
+                        if (metrics.unknownCostProductCount > 0) ReportLine(label = "کالاهای دارای بهای نامشخص", value = CurrencyFormatter.formatInput(metrics.unknownCostProductCount.toString()))
+                        ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
+                        ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
+                    }
                 }
             }
         }

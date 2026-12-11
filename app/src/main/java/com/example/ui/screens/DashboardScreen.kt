@@ -131,7 +131,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
         }
 
         // Pending Cheques Alert Banner
-        if (metrics.pendingChequeCount > 0) {
+        if (financialCalculationError != null || metrics.pendingChequeCount > 0) {
             item {
                 Card(
                     modifier = Modifier
@@ -155,13 +155,13 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                             Spacer(modifier = Modifier.width(10.dp))
                             Column {
                                 Text(
-                                    text = "هشدار: ${financialCount(metrics.pendingChequeCount)} چک دریافتی در انتظار وصول",
+                                    text = if (financialCalculationError != null) "وضعیت چک‌های در انتظار وصول قابل محاسبه نیست" else "هشدار: ${financialCount(metrics.pendingChequeCount)} چک دریافتی در انتظار وصول",
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF92400E),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                                 Text(
-                                    text = "مجموع مبلغ: ${financialAmount(metrics.pendingChequesAmount)} (جهت مشاهده و وصول کلیک کنید)",
+                                    text = if (financialCalculationError != null) "ابتدا خطای محاسبات مالی را بررسی کنید؛ برای مشاهده چک‌ها کلیک کنید" else "مجموع مبلغ: ${financialAmount(metrics.pendingChequesAmount)} (جهت مشاهده و وصول کلیک کنید)",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFB45309)
                                 )
@@ -317,14 +317,10 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
             Spacer(modifier = Modifier.height(10.dp))
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricCard(
-                    title = if (metrics.profitIsComplete) "سود خالص" else "سود خالص (ناقص)",
-                    amount = if (metrics.profitIsComplete) {
-                        financialAmount(metrics.netProfit)
-                    } else {
-                        "نامشخص"
-                    },
+                    title = if (financialCalculationError != null) "سود خالص (نامعتبر)" else if (metrics.profitIsComplete) "سود خالص" else "سود خالص (ناقص)",
+                    amount = if (financialCalculationError != null) "نامعتبر" else if (metrics.profitIsComplete) financialAmount(metrics.netProfit) else "نامشخص",
                     icon = Icons.Default.MonetizationOn,
-                    accentColor = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense,
+                    accentColor = if (financialCalculationError != null) MaterialTheme.colorScheme.error else if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense,
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
@@ -351,7 +347,7 @@ fun DashboardScreen(viewModel: BusinessViewModel) {
                     icon = Icons.Default.Inventory2,
                     accentColor = CyanAccent,
                     modifier = Modifier.weight(1f),
-                    subtitle = if (metrics.unknownCostProductCount > 0) "بهای تمام‌شده ${metrics.unknownCostProductCount} کالا نامشخص است" else "بر اساس دفتر بهای تمام‌شده کالا"
+                    subtitle = if (financialCalculationError != null) "ارزش‌گذاری موجودی نامعتبر است" else if (metrics.unknownCostProductCount > 0) "بهای تمام‌شده ${metrics.unknownCostProductCount} کالا نامشخص است" else "بر اساس دفتر بهای تمام‌شده کالا"
                 )
             }
 
