@@ -9609,4 +9609,64 @@ class V8IntegrationTest {
         assertNotNull(db.customerDao().getCustomerByIdDirect(mappedCustomerId))
     }
 
+
+
+    @Test
+    fun test_repeated_cheque_clear_and_bounce_are_financially_idempotent(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون تکرار وضعیت چک", type = "بانک", currentBalance = 1_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون تکرار چک", type = "تأمین‌کننده")
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CHEQUE-IDEMPOTENCY-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون تکرار چک",
+                dateShamsi = "1405/10/30",
+                finalTotal = 200L,
+                paidAmount = 100L,
+                remainingBalance = 100L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100L,
+                    trackingNumber = "CHEQUE-IDEMPOTENCY-01",
+                    bankAccountId = bankId,
+                    bankAccountTitle = "حساب آزمون تکرار وضعیت چک"
+                )
+            )
+        )
+        val cheque = db.chequeDao()
+            .getChequesForInvoiceDirect("CHEQUE-IDEMPOTENCY-01").single()
+
+        repository.clearCheque(cheque.id, bankId, "1405/10/30")
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        repository.clearCheque(cheque.id, bankId, "1405/10/30")
+        assertEquals(900L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        repository.bounceCheque(cheque.id, "آزمون برگشت پس از وصول")
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        repository.bounceCheque(cheque.id, "تکرار درخواست برگشت")
+        assertEquals(1_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val invoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        assertEquals(0L, invoice.paidAmount)
+        assertEquals(200L, invoice.remainingBalance)
+        assertEquals(-200L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(ChequeStatus.BOUNCED, db.chequeDao().getChequeByIdDirect(cheque.id)!!.status)
+        assertTrue(repository.getPaymentsForInvoiceDirect(invoiceId).isEmpty())
+
+        val history = db.transactionDao()
+            .getTransactionsForInvoiceDirect("CHEQUE-IDEMPOTENCY-01")
+        assertEquals(1, history.count { it.type == "پرداخت_به_تأمین_کننده" })
+        assertEquals(1, history.count { it.type == "برگشت_پرداخت_چک" })
+        assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
+    }
+
 }
