@@ -9757,6 +9757,8 @@ class V8IntegrationTest {
             .getTransactionsForInvoiceDirect("LEGACY-CHEQUE-NO-BANK-EFFECT")
         assertEquals(1, history.size)
         assertEquals(PaymentMethod.CHEQUE, history.single().paymentMethod)
+        assertNull(history.single().bankAccountId)
+        assertTrue(repository.getTransactionsForAccountDirect(bankId).isEmpty())
     }
 
     @Test
