@@ -1451,8 +1451,23 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
         var dueDateShamsi by remember(ch) { mutableStateOf(ch.dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
         var notes by remember(ch) { mutableStateOf(ch.notes) }
         var selectedChequeBookId by remember(ch) { mutableStateOf(ch.chequeBookId) }
-        val selectableBooks = remember(chequeBooks) {
-            chequeBooks.filter { it.isActive && it.usedLeaves < it.totalLeaves }
+        val selectableBooks = remember(chequeBooks, payableCheques) {
+            chequeBooks.filter { book ->
+                if (!book.isActive || book.usedLeaves >= book.totalLeaves) {
+                    false
+                } else {
+                    val issuedNumbers = payableCheques.asSequence()
+                        .filter { it.chequeBookId == book.id }
+                        .mapNotNull {
+                            PersianDateHelper.toEnglishDigits(it.chequeNumber).trim().toLongOrNull()
+                        }
+                        .toSet()
+                    val voidedNumbers = book.voidedLeafNumbers.split(',')
+                        .mapNotNull { it.trim().toLongOrNull() }
+                        .toSet()
+                    book.nextAvailableLeaf(issuedNumbers, voidedNumbers) != null
+                }
+            }
         }
 
         AlertDialog(
@@ -1491,9 +1506,17 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                                         selectedChequeBookId = book.id
                                         if (bankName.isBlank()) bankName = book.bankTitle
                                         if (chequeNumber.isBlank()) {
-                                            chequeNumber = (book.startNumber + book.usedLeaves)
-                                                .coerceAtMost(book.endNumber)
-                                                .toString()
+                                            val issuedNumbers = payableCheques.asSequence()
+                                                .filter { it.chequeBookId == book.id }
+                                                .mapNotNull {
+                                                    PersianDateHelper.toEnglishDigits(it.chequeNumber).trim().toLongOrNull()
+                                                }
+                                                .toSet()
+                                            val voidedNumbers = book.voidedLeafNumbers.split(',')
+                                                .mapNotNull { it.trim().toLongOrNull() }
+                                                .toSet()
+                                            chequeNumber = book.nextAvailableLeaf(issuedNumbers, voidedNumbers)
+                                                ?.toString().orEmpty()
                                         }
                                     },
                                     label = {

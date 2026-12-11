@@ -33,4 +33,28 @@ data class ChequeBook(
     fun containsLeaf(leafNumber: Long): Boolean {
         return leafNumber in startNumber..endNumber
     }
+
+    /**
+     * Returns the lowest leaf number that is neither issued nor voided.
+     * usedLeaves is a count, not a position: it cannot safely identify the
+     * next leaf when users issue or void leaves out of numerical order.
+     */
+    fun nextAvailableLeaf(
+        issuedLeafNumbers: Set<Long>,
+        voidedLeafNumbers: Set<Long>
+    ): Long? {
+        if (startNumber <= 0L || endNumber < startNumber) return null
+        val occupied = (issuedLeafNumbers.asSequence() + voidedLeafNumbers.asSequence())
+            .filter { it in startNumber..endNumber }
+            .distinct()
+            .sorted()
+        var candidate = startNumber
+        for (number in occupied) {
+            if (number < candidate) continue
+            if (number > candidate) return candidate
+            if (candidate == endNumber) return null
+            candidate++
+        }
+        return candidate.takeIf { it <= endNumber }
+    }
 }
