@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.viewmodel.calculateNetProfit
+import com.example.ui.viewmodel.dashboardMetricsSafely
 import com.example.ui.viewmodel.sumFinancialAmounts
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -21,6 +22,23 @@ class FinancialAggregationTest {
     fun netProfitRejectsPositiveAndNegativeOverflow() {
         assertOverflow { calculateNetProfit(Long.MAX_VALUE, 0L, 1L) }
         assertOverflow { calculateNetProfit(Long.MIN_VALUE, 1L, 0L) }
+    }
+
+    @Test
+    fun dashboardConvertsFinancialOverflowIntoVisibleErrorState() {
+        val result = dashboardMetricsSafely {
+            calculateNetProfit(Long.MAX_VALUE, 0L, 1L)
+            throw AssertionError("Unreachable")
+        }
+        assertEquals("محدوده محاسبات مالی از ظرفیت عددی مجاز خارج شده است؛ اطلاعات مالی را بررسی کنید.", result.calculationError)
+    }
+
+    @Test
+    fun dashboardConvertsInvalidInventoryDataIntoVisibleErrorState() {
+        val result = dashboardMetricsSafely {
+            throw IllegalArgumentException("invalid inventory")
+        }
+        assertEquals("یکی از مقادیر مالی یا موجودی نامعتبر است؛ اطلاعات ثبت‌شده را بررسی کنید.", result.calculationError)
     }
 
     private fun assertOverflow(block: () -> Unit) {

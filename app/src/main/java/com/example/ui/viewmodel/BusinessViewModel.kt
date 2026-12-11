@@ -41,6 +41,14 @@ enum class DateFilter(val title: String) {
 internal fun sumFinancialAmounts(amounts: Iterable<Long>): Long =
     amounts.fold(0L, Math::addExact)
 
+internal fun dashboardMetricsSafely(calculate: () -> DashboardMetrics): DashboardMetrics = try {
+    calculate()
+} catch (_: ArithmeticException) {
+    DashboardMetrics(calculationError = "محدوده محاسبات مالی از ظرفیت عددی مجاز خارج شده است؛ اطلاعات مالی را بررسی کنید.")
+} catch (_: IllegalArgumentException) {
+    DashboardMetrics(calculationError = "یکی از مقادیر مالی یا موجودی نامعتبر است؛ اطلاعات ثبت‌شده را بررسی کنید.")
+}
+
 internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
     val hasBreakdown = invoice.subtotal != 0L ||
         invoice.discountAmount != 0L ||
@@ -244,7 +252,8 @@ data class DashboardMetrics(
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
-    val pendingChequesAmount: Long = 0L
+    val pendingChequesAmount: Long = 0L,
+    val calculationError: String? = null
 )
 
 class BusinessViewModel(application: Application) : AndroidViewModel(application) {
@@ -558,6 +567,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         cheques,
         combine(repository.allInvoiceItems, combine(dateFilter, customDateStart, customDateEnd) { filter, start, end -> Triple(filter, start, end) }) { items, filterState -> items to filterState }
     ) { (invList, txList), (custList, prodList, costBalances), accList, chList, (allItemList, filterState) ->
+        dashboardMetricsSafely {
         val (filter, customStart, customEnd) = filterState
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { inv ->
@@ -635,6 +645,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             pendingChequeCount = pendingChequeCount,
             pendingChequesAmount = pendingChequesAmount
         )
+        }
     }.stateIn(viewModelScope, SharingStarted.Lazily, DashboardMetrics())
 
     fun recordAuditEvent(action: String, entityType: String, entityId: Long?, description: String) {
