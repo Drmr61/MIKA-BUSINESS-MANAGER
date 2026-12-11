@@ -3159,6 +3159,20 @@ class BusinessRepository(private val database: AppDatabase) {
         chequeBookDao.insertChequeBooks(books)
     }
 
+    /**
+     * Re-checks cheque-book leaf invariants after backup records have been appended.
+     * Called inside the restore transaction; throwing here rolls back imported cheques
+     * and books together when their linked ledger is incomplete or inconsistent.
+     */
+    suspend fun validateChequeBookLedgersForRestore(chequeBookIds: Set<Long>) {
+        chequeBookIds.forEach { bookId ->
+            require(bookId > 0L) { "شناسه دسته‌چک برای اعتبارسنجی معتبر نیست." }
+            val book = chequeBookDao.getChequeBookByIdDirect(bookId)
+                ?: throw IllegalArgumentException("دسته‌چک مرتبط با چک بازیابی‌شده پیدا نشد؛ بازیابی متوقف شد.")
+            validateChequeBookUsage(book)
+        }
+    }
+
     // --- Loans & installments ---
     suspend fun saveLoan(loan: Loan): Long = database.withTransaction {
         val validatedLoan = loan.copy(

@@ -1614,6 +1614,11 @@ object BackupHelper {
                     }
                 }
 
+                // Validate every cheque book touched by newly restored cheque records.
+                // This remains inside the restore transaction so any mismatch rolls back
+                // the entire append instead of leaving a partially restored cheque ledger.
+                val chequeBookIdsToValidate = linkedSetOf<Long>()
+
                 // Step 10: Cheques
                 if (root.has("cheques")) {
                     val chArray = root.getJSONArray("cheques")
@@ -1653,7 +1658,12 @@ object BackupHelper {
                         )
                     }
                     if (chequesList.isNotEmpty()) {
-                        repository.insertChequesDirect(onlyNewRecords(chequesList, currentData["cheques"] as? List<Cheque> ?: emptyList()) { it.id })
+                        val newCheques = onlyNewRecords(
+                            chequesList,
+                            currentData["cheques"] as? List<Cheque> ?: emptyList()
+                        ) { it.id }
+                        repository.insertChequesDirect(newCheques)
+                        chequeBookIdsToValidate.addAll(newCheques.mapNotNull { it.chequeBookId })
                     }
                 }
 
@@ -1681,8 +1691,20 @@ object BackupHelper {
                         )
                     }
                     if (booksList.isNotEmpty()) {
-                        repository.insertChequeBooksDirect(onlyNewRecords(booksList, currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()) { it.id })
+                        val newBooks = onlyNewRecords(
+                            booksList,
+                            currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+                        ) { it.id }
+                        require(newBooks.all { it.id > 0L }) {
+                            "شناسه دسته‌چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد."
+                        }
+                        repository.insertChequeBooksDirect(newBooks)
+                        chequeBookIdsToValidate.addAll(newBooks.map { it.id })
                     }
+                }
+
+                if (chequeBookIdsToValidate.isNotEmpty()) {
+                    repository.validateChequeBookLedgersForRestore(chequeBookIdsToValidate)
                 }
 
                 // Step 12: Notes (دفتر یادداشت)
