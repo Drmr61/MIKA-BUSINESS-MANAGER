@@ -58,6 +58,7 @@ fun CreateInvoiceScreen(
         if (activeAccounts.isNotEmpty()) activeAccounts else allAccounts
     }
     val chequeBooks by viewModel.activeChequeBooks.collectAsStateWithLifecycle()
+    val payableCheques by viewModel.payableCheques.collectAsStateWithLifecycle()
     val pendingReceivableCheques by viewModel.pendingCheques.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currency = settings?.currency ?: "تومان"
@@ -1670,8 +1671,23 @@ fun CreateInvoiceScreen(
         var chequeDueDateInput by remember { mutableStateOf(dueDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }) }
         var selectedChequeBookId by remember { mutableStateOf<Long?>(null) }
         var selectedReceivedChequeId by remember { mutableStateOf<Long?>(null) }
-        val selectableBooks = remember(chequeBooks) {
-            chequeBooks.filter { it.isActive && it.usedLeaves < it.totalLeaves }
+        val selectableBooks = remember(chequeBooks, payableCheques) {
+            chequeBooks.filter { book ->
+                if (!book.isActive || book.usedLeaves >= book.totalLeaves) {
+                    false
+                } else {
+                    val issuedNumbers = payableCheques.asSequence()
+                        .filter { it.chequeBookId == book.id }
+                        .mapNotNull {
+                            PersianDateHelper.toEnglishDigits(it.chequeNumber).trim().toLongOrNull()
+                        }
+                        .toSet()
+                    val voidedNumbers = book.voidedLeafNumbers.split(',')
+                        .mapNotNull { it.trim().toLongOrNull() }
+                        .toSet()
+                    book.nextAvailableLeaf(issuedNumbers, voidedNumbers) != null
+                }
+            }
         }
 
         AlertDialog(
@@ -1868,9 +1884,17 @@ fun CreateInvoiceScreen(
                                                 selectedChequeBookId = book.id
                                                 if (chequeBankNameInput.isBlank()) chequeBankNameInput = book.bankTitle
                                                 if (chequeNumberInput.isBlank()) {
-                                                    chequeNumberInput = (book.startNumber + book.usedLeaves)
-                                                        .coerceAtMost(book.endNumber)
-                                                        .toString()
+                                                    val issuedNumbers = payableCheques.asSequence()
+                                                        .filter { it.chequeBookId == book.id }
+                                                        .mapNotNull {
+                                                            PersianDateHelper.toEnglishDigits(it.chequeNumber).trim().toLongOrNull()
+                                                        }
+                                                        .toSet()
+                                                    val voidedNumbers = book.voidedLeafNumbers.split(',')
+                                                        .mapNotNull { it.trim().toLongOrNull() }
+                                                        .toSet()
+                                                    chequeNumberInput = book.nextAvailableLeaf(issuedNumbers, voidedNumbers)
+                                                        ?.toString().orEmpty()
                                                 }
                                                 if (book.bankAccountId != null) {
                                                     selectedBankAccountId = book.bankAccountId
