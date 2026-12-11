@@ -2,6 +2,7 @@ package com.example.util
 
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
+import java.math.BigInteger
 import java.util.Locale
 
 object CurrencyFormatter {
@@ -93,21 +94,22 @@ object CurrencyFormatter {
      */
     fun numberToPersianWords(number: Long, unit: String = "تومان"): String {
         if (number == 0L) return "صفر $unit"
-        var n = number
-        val isNegative = n < 0
-        if (isNegative) n = -n
+        val isNegative = number < 0
+        var n = BigInteger.valueOf(number).abs()
 
         val yekan = arrayOf("", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه")
         val dahha = arrayOf("", "ده", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود")
         val dahha11 = arrayOf("ده", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده")
         val sadha = arrayOf("", "یکصد", "دویست", "سیصد", "چهارصد", "پانصد", "ششصد", "هفتصد", "هشتصد", "نهصد")
-        val tabaghat = arrayOf("", "هزار", "میلیون", "میلیارد", "تریلیون")
+        val tabaghat = arrayOf(
+            "", "هزار", "میلیون", "میلیارد", "تریلیون", "کوادریلیون", "کوینتیلیون"
+        )
 
         val parts = mutableListOf<String>()
         var level = 0
 
-        while (n > 0) {
-            val section = (n % 1000).toInt()
+        while (n.signum() > 0) {
+            val section = n.remainder(BigInteger.valueOf(1000L)).toInt()
             if (section > 0) {
                 val secParts = mutableListOf<String>()
                 val s = section / 100
@@ -128,7 +130,7 @@ object CurrencyFormatter {
                 }
                 parts.add(0, text)
             }
-            n /= 1000
+            n = n.divide(BigInteger.valueOf(1000L))
             level++
         }
 
