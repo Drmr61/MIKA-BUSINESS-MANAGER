@@ -42,21 +42,35 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         customers.filter { it.currentBalance > 0 }.sortedByDescending { it.currentBalance }
     }
 
-    val invoiceProfitRows = remember(invoices, invoiceItems, dateFilter, customDateStart, customDateEnd) {
-        calculateInvoiceGrossProfits(invoices, invoiceItems).filter { row ->
-            when (dateFilter) {
-                DateFilter.TODAY -> PersianDateHelper.isToday(row.timestamp)
-                DateFilter.THIS_WEEK -> System.currentTimeMillis() >= row.timestamp &&
-                    System.currentTimeMillis() - row.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(row.timestamp)
-                DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(row.timestamp)
-                DateFilter.ALL -> true
-                DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(
-                    row.timestamp, customDateStart, customDateEnd
-                )
+    val reportCalculations = remember(invoices, invoiceItems, expenseTransactions, dateFilter, customDateStart, customDateEnd) {
+        try {
+            val profitRows = calculateInvoiceGrossProfits(invoices, invoiceItems).filter { row ->
+                when (dateFilter) {
+                    DateFilter.TODAY -> PersianDateHelper.isToday(row.timestamp)
+                    DateFilter.THIS_WEEK -> System.currentTimeMillis() >= row.timestamp &&
+                        System.currentTimeMillis() - row.timestamp <= 7L * 24L * 60L * 60L * 1000L
+                    DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(row.timestamp)
+                    DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(row.timestamp)
+                    DateFilter.ALL -> true
+                    DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(
+                        row.timestamp, customDateStart, customDateEnd
+                    )
+                }
             }
+            val categoryTotals = expenseTransactions.groupBy { it.category.ifBlank { "متفرقه" } }
+                .mapValues { (_, txs) -> sumFinancialAmounts(txs.map { it.amount }) }
+                .toList()
+                .sortedByDescending { it.second }
+            Result.success(profitRows to categoryTotals)
+        } catch (_: ArithmeticException) {
+            Result.failure(IllegalStateException("سرریز عددی در محاسبه گزارش رخ داده است؛ مقادیر مالی این گزارش قابل نمایش نیستند."))
+        } catch (_: IllegalArgumentException) {
+            Result.failure(IllegalStateException("داده مالی نامعتبر در محاسبه گزارش شناسایی شد؛ اطلاعات ثبت‌شده را بررسی کنید."))
         }
     }
+    val reportCalculationError = metrics.calculationError ?: reportCalculations.exceptionOrNull()?.message
+    val invoiceProfitRows = reportCalculations.getOrNull()?.first.orEmpty()
+    val expensesByCategory = reportCalculations.getOrNull()?.second.orEmpty()
 
     val expenseTransactions = remember(transactions, dateFilter, customDateStart, customDateEnd) {
         transactions.filter { tx ->
@@ -69,13 +83,6 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(tx.timestamp, customDateStart, customDateEnd)
             }
         }
-    }
-
-    val expensesByCategory = remember(expenseTransactions) {
-        expenseTransactions.groupBy { it.category.ifBlank { "متفرقه" } }
-            .mapValues { (_, txs) -> sumFinancialAmounts(txs.map { it.amount }) }
-            .toList()
-            .sortedByDescending { it.second }
     }
 
     LazyColumn(
@@ -156,39 +163,42 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
-
-                    ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
-                    ReportLine(
-                        label = "۲. بهای تمام‌شده کالای فروش‌رفته",
-                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.totalSales - metrics.grossProfit, currency) else "نامشخص"
-                    )
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    ReportLine(
-                        label = "سود ناخالص بر اساس بهای تاریخی ثبت‌شده",
-                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.grossProfit, currency) else "ناقص؛ قابل اتکا نیست",
-                        isBold = true,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                    Text(
-                        text = if (metrics.profitIsComplete) {
-                            "بهای تمام‌شده بر اساس بهای ثبت‌شده در زمان هر فاکتور محاسبه شده است."
-                        } else {
-                            "برای ${metrics.unknownCostLineCount} ردیف فاکتور، بهای تاریخی ثبت نشده است؛ قیمت خرید فعلی جایگزین نشده و سود نهایی این بازه قابل تعیین دقیق نیست."
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    ReportLine(label = "درآمدهای متفرقه", value = "+ " + CurrencyFormatter.formatAmount(metrics.totalOtherIncome, currency), color = EmeraldSuccess)
-                    ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
-                    ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    ReportLine(
-                        label = if (metrics.profitIsComplete) "سود خالص تخمینی" else "سود خالص؛ اطلاعات بهای تمام‌شده ناقص است",
-                        value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.netProfit, currency) else "نامشخص",
-                        isBold = true,
-                        color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
-                    )
+                    if (reportCalculationError != null) {
+                        Text(reportCalculationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
+                        ReportLine(
+                            label = "۲. بهای تمام‌شده کالای فروش‌رفته",
+                            value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(Math.subtractExact(metrics.totalSales, metrics.grossProfit), currency) else "نامشخص"
+                        )
+                        Divider(modifier = Modifier.padding(vertical = 8.dp))
+                        ReportLine(
+                            label = "سود ناخالص بر اساس بهای تاریخی ثبت‌شده",
+                            value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.grossProfit, currency) else "ناقص؛ قابل اتکا نیست",
+                            isBold = true,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = if (metrics.profitIsComplete) {
+                                "بهای تمام‌شده بر اساس بهای ثبت‌شده در زمان هر فاکتور محاسبه شده است."
+                            } else {
+                                "برای ${metrics.unknownCostLineCount} ردیف فاکتور، بهای تاریخی ثبت نشده است؛ قیمت خرید فعلی جایگزین نشده و سود نهایی این بازه قابل تعیین دقیق نیست."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        ReportLine(label = "درآمدهای متفرقه", value = "+ " + CurrencyFormatter.formatAmount(metrics.totalOtherIncome, currency), color = EmeraldSuccess)
+                        ReportLine(label = "۳. مجموع هزینه‌های جاری و عملیاتی", value = "- " + CurrencyFormatter.formatAmount(metrics.totalExpenses, currency), color = RoseExpense)
+                        ReportLine(label = "مجموع خرید ثبت‌شده", value = CurrencyFormatter.formatAmount(metrics.totalPurchases, currency))
+                        Divider(modifier = Modifier.padding(vertical = 8.dp))
+                        ReportLine(
+                            label = if (metrics.profitIsComplete) "سود خالص تخمینی" else "سود خالص؛ اطلاعات بهای تمام‌شده ناقص است",
+                            value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(metrics.netProfit, currency) else "نامشخص",
+                            isBold = true,
+                            color = if (metrics.netProfit >= 0) EmeraldSuccess else RoseExpense
+                        )
+                    }
                 }
             }
         }
@@ -203,7 +213,9 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("ریز سود ناخالص هر فاکتور", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(modifier = Modifier.height(8.dp))
-                    if (invoiceProfitRows.isEmpty()) {
+                    if (reportCalculationError != null) {
+                        Text("جزئیات سود فاکتورها به دلیل خطای محاسباتی قابل نمایش نیست.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else if (invoiceProfitRows.isEmpty()) {
                         Text(
                             "در این بازه فاکتور فروش یا برگشت فروش قطعی ثبت نشده است.",
                             style = MaterialTheme.typography.bodySmall,
@@ -268,16 +280,20 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(12.dp))
-                    ReportLine(label = "مطالبات فعلی از مشتریان بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
-                    ReportLine(label = "بدهی فعلی به تأمین‌کنندگان", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
-                    Divider(modifier = Modifier.padding(vertical = 8.dp))
-                    val netPosition = metrics.totalReceivables - metrics.totalPayables
-                    ReportLine(
-                        label = "تراز اعتباری خالص",
-                        value = CurrencyFormatter.formatAmount(netPosition, currency),
-                        isBold = true,
-                        color = if (netPosition >= 0) EmeraldSuccess else RoseExpense
-                    )
+                    if (reportCalculationError != null) {
+                        Text(reportCalculationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        ReportLine(label = "مطالبات فعلی از مشتریان بدهکار", value = CurrencyFormatter.formatAmount(metrics.totalReceivables, currency), isBold = true, color = MaterialTheme.colorScheme.primary)
+                        ReportLine(label = "بدهی فعلی به تأمین‌کنندگان", value = CurrencyFormatter.formatAmount(metrics.totalPayables, currency), isBold = true, color = RoseExpense)
+                        Divider(modifier = Modifier.padding(vertical = 8.dp))
+                        val netPosition = runCatching { Math.subtractExact(metrics.totalReceivables, metrics.totalPayables) }.getOrNull()
+                        ReportLine(
+                            label = "تراز اعتباری خالص",
+                            value = netPosition?.let { CurrencyFormatter.formatAmount(it, currency) } ?: "نامعتبر",
+                            isBold = true,
+                            color = netPosition?.let { if (it >= 0) EmeraldSuccess else RoseExpense } ?: MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             }
         }
@@ -319,7 +335,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         }
 
         // 4. Expense Breakdown by Category
-        if (expensesByCategory.isNotEmpty()) {
+        if (reportCalculationError == null && expensesByCategory.isNotEmpty()) {
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -346,13 +362,17 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                 Column(Modifier.padding(16.dp)) {
                     Text("خلاصه وضعیت کسب‌وکار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(8.dp))
-                    ReportLine(
-                        label = "موجودی نقد و بانک",
-                        value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency),
-                        isBold = metrics.totalCashAndBank < 0L,
-                        color = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.onSurface
-                    )
-                    ReportLine(label = "ارزش دفتری موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
+                    if (reportCalculationError != null) {
+                        Text(reportCalculationError, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        ReportLine(
+                            label = "موجودی نقد و بانک",
+                            value = CurrencyFormatter.formatAmount(metrics.totalCashAndBank, currency),
+                            isBold = metrics.totalCashAndBank < 0L,
+                            color = if (metrics.totalCashAndBank < 0L) RoseExpense else MaterialTheme.colorScheme.onSurface
+                        )
+                        ReportLine(label = "ارزش دفتری موجودی انبار", value = CurrencyFormatter.formatAmount(metrics.inventoryValue, currency))
+                    }
                     if (metrics.unknownCostProductCount > 0) ReportLine(label = "کالاهای دارای بهای نامشخص", value = CurrencyFormatter.formatInput(metrics.unknownCostProductCount.toString()))
                     ReportLine(label = "تعداد فاکتورهای تسویه‌نشده", value = CurrencyFormatter.formatInput(metrics.unpaidInvoiceCount.toString()))
                     ReportLine(label = "چک‌های دریافتی در انتظار وصول", value = CurrencyFormatter.formatInput(metrics.pendingChequeCount.toString()))
