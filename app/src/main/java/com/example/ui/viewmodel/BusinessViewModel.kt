@@ -1093,8 +1093,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Loan management and auditable operations
     fun saveLoan(loan: Loan) {
         viewModelScope.launch {
-            repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
-            _statusMessage.value = "اطلاعات وام ذخیره شد."
+            runCatching {
+                repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
+            }.onSuccess {
+                _statusMessage.value = "اطلاعات وام ذخیره شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ذخیره اطلاعات وام انجام نشد."
+            }
         }
     }
 
@@ -1113,8 +1118,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun addLoanInstallment(loanId: Long, dueDateShamsi: String, amount: Long, notes: String = "") {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(dueDateShamsi) || amount <= 0L) { _statusMessage.value = "تاریخ شمسی را به شکل سال/ماه/روز و مبلغ معتبر وارد کنید."; return@launch }
-            repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
-            _statusMessage.value = "قسط ثبت شد."
+            runCatching {
+                repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
+            }.onSuccess {
+                _statusMessage.value = "قسط ثبت شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ثبت قسط انجام نشد."
+            }
         }
     }
 
@@ -1133,7 +1143,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) {
         viewModelScope.launch {
-            repository.setLoanInstallmentPaid(item, paid)
+            runCatching {
+                repository.setLoanInstallmentPaid(item, paid)
+            }.onSuccess {
+                _statusMessage.value = if (paid) "قسط به‌عنوان پرداخت‌شده ثبت شد." else "وضعیت پرداخت قسط اصلاح شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "تغییر وضعیت پرداخت قسط انجام نشد."
+            }
         }
     }
 
