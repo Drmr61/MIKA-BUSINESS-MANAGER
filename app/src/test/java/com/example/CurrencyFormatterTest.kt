@@ -1,7 +1,7 @@
 package com.example
 
 import com.example.util.CurrencyFormatter
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertEquals\nimport org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CurrencyFormatterTest {

@@ -35,6 +35,25 @@ object CurrencyFormatter {
             .let(PersianDateHelper::toPersianDigits)
     }
 
+    /** Formats an editable amount and returns a cursor position that tracks the same digit. */
+    fun formatInputWithCursor(raw: String, cursorPosition: Int): Pair<String, Int> {
+        val safeCursor = cursorPosition.coerceIn(0, raw.length)
+        val digitsBeforeCursor = raw.take(safeCursor).count(Char::isDigit)
+        val formatted = formatInput(raw)
+        if (digitsBeforeCursor == 0) return formatted to if (formatted.startsWith("-")) 1 else 0
+
+        var seenDigits = 0
+        var mappedCursor = formatted.length
+        for (index in formatted.indices) {
+            if (formatted[index].isDigit()) seenDigits++
+            if (seenDigits == digitsBeforeCursor) {
+                mappedCursor = index + 1
+                break
+            }
+        }
+        return formatted to mappedCursor
+    }
+
     /** Parses numbers entered with Persian/English digits and optional group separators. */
     fun parseLongInput(raw: String): Long? = PersianDateHelper.toEnglishDigits(raw)
         .filter { it.isDigit() || it == '-' }.toLongOrNull()
