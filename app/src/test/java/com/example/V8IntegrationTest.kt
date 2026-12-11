@@ -440,10 +440,20 @@ class V8IntegrationTest {
         // Bank balance remains untouched when endorsing receivable cheque
         assertEquals(50_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
 
-        // Forbid clearing, re-endorsing, or deleting an endorsed cheque
+        // Forbid clearing, re-endorsing, bouncing, or deleting an endorsed cheque.
+        // A bounced endorsed cheque needs a dedicated reversal workflow for the
+        // recipient-side settlement; the generic bounce path must fail atomically.
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.clearCheque(chequeId, bankId) }
         }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.bounceCheque(chequeId, "برگشت چک پس از واگذاری") }
+        }
+        val afterRejectedBounce = db.chequeDao().getChequeByIdDirect(chequeId)!!
+        assertEquals(ChequeStatus.TRANSFERRED, afterRejectedBounce.status)
+        assertEquals("تأمین‌کننده بهار", afterRejectedBounce.transferredToName)
+        assertEquals("1405/09/05", afterRejectedBounce.transferredDateShamsi)
+        assertEquals(50_000_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking { repository.transferReceivableCheque(chequeId, "شخص دوم", "۱۴۰۵/۰۹/۰۶") }
         }
