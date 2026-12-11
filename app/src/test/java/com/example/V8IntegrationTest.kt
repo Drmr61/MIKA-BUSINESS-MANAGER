@@ -7439,6 +7439,90 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_corrupt_cheque_book_ledger_blocks_payment_deletion_and_invoice_edit_atomically() = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون دفتر ناسازگار", type = "بانک", currentBalance = 900_000L)
+        )
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون دفتر ناسازگار", type = "تأمین‌کننده")
+        )
+        val bookId = repository.saveChequeBook(
+            ChequeBook(
+                bankAccountId = bankId,
+                bankTitle = "بانک آزمون",
+                seriesNumber = "CORRUPT-LEDGER-ATOMIC-01",
+                startNumber = 9601L,
+                endNumber = 9610L,
+                totalLeaves = 10
+            )
+        )
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "CORRUPT-LEDGER-INVOICE-01",
+                type = "خرید",
+                customerId = supplierId,
+                customerName = "تأمین‌کننده آزمون دفتر ناسازگار",
+                dateShamsi = "1405/10/20",
+                finalTotal = 300_000L,
+                paidAmount = 100_000L,
+                remainingBalance = 200_000L,
+                paymentMethod = "چک",
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(
+                    method = PaymentMethod.CHEQUE,
+                    amount = 100_000L,
+                    trackingNumber = "9601",
+                    notes = "سررسید: 1405/11/20 | دسته‌چک: $bookId",
+                    bankAccountId = bankId
+                )
+            )
+        )
+        val originalInvoice = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        val originalPayment = repository.getPaymentsForInvoiceDirect(invoiceId).single()
+        val originalCheque = db.chequeDao().getChequeByIdDirect(originalPayment.chequeId!!)!!
+        val originalSupplierBalance = db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance
+        val originalBankBalance = repository.getAccountByIdDirect(bankId)!!.currentBalance
+
+        // Simulate persisted corruption: one issued leaf exists, but usedLeaves says zero.
+        val validBook = repository.getChequeBookById(bookId)!!
+        db.chequeBookDao().updateChequeBook(validBook.copy(usedLeaves = 0))
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.deleteInvoicePayment(originalPayment) }
+        }
+        assertEquals(originalPayment.id, repository.getPaymentsForInvoiceDirect(invoiceId).single().id)
+        assertEquals(originalCheque.id, db.chequeDao().getChequeByIdDirect(originalCheque.id)!!.id)
+        assertEquals(originalInvoice.paidAmount, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.paidAmount)
+        assertEquals(originalSupplierBalance, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(originalBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(0, repository.getChequeBookById(bookId)!!.usedLeaves)
+
+        // Repair the fixture, corrupt it again, and prove invoice edit also rolls back
+        // every earlier reversal when the cheque-book ledger cannot be trusted.
+        db.chequeBookDao().updateChequeBook(validBook)
+        db.chequeBookDao().updateChequeBook(validBook.copy(usedLeaves = 0))
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.saveInvoiceWithItems(
+                    originalInvoice.copy(finalTotal = 350_000L, remainingBalance = 250_000L),
+                    emptyList(),
+                    listOf(originalPayment)
+                )
+            }
+        }
+        assertEquals(originalInvoice.finalTotal, db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.finalTotal)
+        assertEquals(originalPayment.id, repository.getPaymentsForInvoiceDirect(invoiceId).single().id)
+        assertEquals(originalCheque.id, db.chequeDao().getChequeByIdDirect(originalCheque.id)!!.id)
+        assertEquals(originalSupplierBalance, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(originalBankBalance, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(0, repository.getChequeBookById(bookId)!!.usedLeaves)
+    }
+
+
+    @Test
     fun test_cheque_book_range_and_leaf_number_are_exact_for_circulation_64(): Unit = runBlocking {
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
