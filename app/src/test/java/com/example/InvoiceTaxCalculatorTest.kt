@@ -7,6 +7,8 @@ import com.example.data.repository.validateInvoiceTaxFields
 import com.example.data.repository.validateInvoiceTotals
 import com.example.data.repository.sumInvoicePaymentAmounts
 import com.example.data.repository.sumInvoiceAmounts
+import com.example.data.repository.prorateInvoiceLineDiscount
+import com.example.data.repository.prorateInvoiceReturnDiscount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
 import org.junit.Assert.assertEquals
@@ -145,6 +147,20 @@ class InvoiceTaxCalculatorTest {
         assertEquals(25L, prorateInvoiceTaxAmount(100L, 250L, 1000L))
         // 100 * 125 / 800 = 15.625, rounded half-up to 16.
         assertEquals(16L, prorateInvoiceTaxAmount(100L, 125L, 800L))
+    }
+
+    @Test
+    fun returnDiscountAllocationUsesExactDecimalArithmeticAndTruncation() {
+        assertEquals(3L, prorateInvoiceLineDiscount(10L, 1.0, 3.0))
+        assertEquals(33L, prorateInvoiceReturnDiscount(100L, 1L, 3L))
+        assertEquals(9_223_372_036_854_775_806L,
+            prorateInvoiceReturnDiscount(Long.MAX_VALUE, Long.MAX_VALUE - 1L, Long.MAX_VALUE))
+        assertThrows(IllegalArgumentException::class.java) {
+            prorateInvoiceLineDiscount(10L, 4.0, 3.0)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            prorateInvoiceReturnDiscount(10L, 11L, 10L)
+        }
     }
 
     @Test

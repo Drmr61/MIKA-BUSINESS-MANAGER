@@ -383,9 +383,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(sourceItem.quantity > 0.0) {
                     "مقدار ردیف اصلی برای محاسبه برگشت معتبر نیست."
                 }
-                val expectedLineDiscount = (
-                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
-                ).toLong().coerceAtLeast(0L)
+                val expectedLineDiscount = prorateInvoiceLineDiscount(
+                    sourceDiscountAmount = sourceItem.discount,
+                    returnedQuantity = returnedItem.quantity,
+                    sourceQuantity = sourceItem.quantity
+                )
                 val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
                 require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
                     "مبلغ ردیف برگشت از محدوده عددی معتبر خارج است."
@@ -404,7 +406,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 "جمع اقلام برگشت با مبلغ ردیف‌ها برابر نیست."
             }
             val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
-                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+                prorateInvoiceReturnDiscount(
+                    sourceDiscountAmount = sourceInvoice.discountAmount,
+                    returnedSubtotal = returnSubtotal,
+                    sourceSubtotal = sourceInvoice.subtotal
+                )
             } else 0L
             require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
                 "تخفیف برگشت باید متناسب با تخفیف فاکتور اصلی باشد."
@@ -502,9 +508,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(sourceItem.quantity > 0.0) {
                     "مقدار ردیف خرید اصلی برای محاسبه برگشت معتبر نیست."
                 }
-                val expectedLineDiscount = (
-                    sourceItem.discount.toDouble() * returnedItem.quantity / sourceItem.quantity
-                ).toLong().coerceAtLeast(0L)
+                val expectedLineDiscount = prorateInvoiceLineDiscount(
+                    sourceDiscountAmount = sourceItem.discount,
+                    returnedQuantity = returnedItem.quantity,
+                    sourceQuantity = sourceItem.quantity
+                )
                 val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
                 require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
                     "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
@@ -523,7 +531,11 @@ class BusinessRepository(private val database: AppDatabase) {
                 "جمع اقلام برگشت خرید با مبلغ ردیف‌ها برابر نیست."
             }
             val expectedInvoiceDiscount = if (sourceInvoice.subtotal > 0L) {
-                (returnSubtotal.toDouble() * sourceInvoice.discountAmount / sourceInvoice.subtotal).toLong()
+                prorateInvoiceReturnDiscount(
+                    sourceDiscountAmount = sourceInvoice.discountAmount,
+                    returnedSubtotal = returnSubtotal,
+                    sourceSubtotal = sourceInvoice.subtotal
+                )
             } else 0L
             require(normalizedInvoice.discountAmount == expectedInvoiceDiscount) {
                 "تخفیف برگشت خرید باید متناسب با تخفیف فاکتور اصلی باشد."

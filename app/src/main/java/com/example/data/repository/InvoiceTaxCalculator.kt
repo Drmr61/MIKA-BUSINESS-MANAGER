@@ -73,6 +73,43 @@ internal fun calculateInvoiceTaxAmount(taxableBase: Long, taxPercent: Double): L
         .longValueExact()
 }
 
+/**
+ * Allocates a source line discount to a partial return using exact decimal
+ * arithmetic and truncation, matching the historical integer-discount rule.
+ */
+internal fun prorateInvoiceLineDiscount(
+    sourceDiscountAmount: Long,
+    returnedQuantity: Double,
+    sourceQuantity: Double
+): Long {
+    require(sourceDiscountAmount >= 0L && returnedQuantity.isFinite() &&
+        sourceQuantity.isFinite() && returnedQuantity >= 0.0 && sourceQuantity > 0.0 &&
+        returnedQuantity <= sourceQuantity
+    ) { "مبنای تخصیص تخفیف ردیف برگشت معتبر نیست." }
+    return BigDecimal.valueOf(sourceDiscountAmount)
+        .multiply(BigDecimal.valueOf(returnedQuantity))
+        .divide(BigDecimal.valueOf(sourceQuantity), 0, RoundingMode.DOWN)
+        .longValueExact()
+}
+
+/**
+ * Allocates a source invoice discount to a partial return without floating-point
+ * precision loss. The result is truncated exactly as in the original rule.
+ */
+internal fun prorateInvoiceReturnDiscount(
+    sourceDiscountAmount: Long,
+    returnedSubtotal: Long,
+    sourceSubtotal: Long
+): Long {
+    require(sourceDiscountAmount >= 0L && returnedSubtotal >= 0L &&
+        sourceSubtotal > 0L && returnedSubtotal <= sourceSubtotal
+    ) { "مبنای تخصیص تخفیف فاکتور برگشت معتبر نیست." }
+    return BigDecimal.valueOf(sourceDiscountAmount)
+        .multiply(BigDecimal.valueOf(returnedSubtotal))
+        .divide(BigDecimal.valueOf(sourceSubtotal), 0, RoundingMode.DOWN)
+        .longValueExact()
+}
+
 /** Allocates the source invoice's tax proportionally to a return, with stable rounding. */
 internal fun prorateInvoiceTaxAmount(
     sourceTaxAmount: Long,
