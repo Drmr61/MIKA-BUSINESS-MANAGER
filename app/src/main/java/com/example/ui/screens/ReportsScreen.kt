@@ -20,6 +20,7 @@ import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.ui.viewmodel.DateFilter
 import com.example.ui.viewmodel.calculateInvoiceGrossProfits
+import com.example.ui.viewmodel.calculateCostOfGoodsSold
 import com.example.ui.viewmodel.sumFinancialAmounts
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -81,7 +82,16 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
             Result.failure(IllegalStateException("داده مالی نامعتبر در محاسبه گزارش شناسایی شد؛ اطلاعات ثبت‌شده را بررسی کنید."))
         }
     }
-    val reportCalculationError = metrics.calculationError ?: reportCalculations.exceptionOrNull()?.message
+    val costOfGoodsSold = remember(metrics.totalSales, metrics.grossProfit, metrics.profitIsComplete) {
+        if (metrics.profitIsComplete) {
+            runCatching { calculateCostOfGoodsSold(metrics.totalSales, metrics.grossProfit) }.getOrNull()
+        } else null
+    }
+    val reportCalculationError = metrics.calculationError
+        ?: reportCalculations.exceptionOrNull()?.message
+        ?: if (metrics.profitIsComplete && costOfGoodsSold == null) {
+            "محاسبه بهای تمام‌شده از محدوده عددی مجاز خارج شده است؛ اطلاعات مالی را بررسی کنید."
+        } else null
     val invoiceProfitRows = reportCalculations.getOrNull()?.first.orEmpty()
     val expensesByCategory = reportCalculations.getOrNull()?.second.orEmpty()
 
@@ -169,7 +179,7 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
                         ReportLine(label = "۱. درآمد کل حاصل از فروش", value = CurrencyFormatter.formatAmount(metrics.totalSales, currency), color = EmeraldSuccess)
                         ReportLine(
                             label = "۲. بهای تمام‌شده کالای فروش‌رفته",
-                            value = if (metrics.profitIsComplete) CurrencyFormatter.formatAmount(Math.subtractExact(metrics.totalSales, metrics.grossProfit), currency) else "نامشخص"
+                            value = costOfGoodsSold?.let { CurrencyFormatter.formatAmount(it, currency) } ?: if (metrics.profitIsComplete) "نامعتبر" else "نامشخص"
                         )
                         Divider(modifier = Modifier.padding(vertical = 8.dp))
                         ReportLine(

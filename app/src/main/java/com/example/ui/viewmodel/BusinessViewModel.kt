@@ -107,6 +107,9 @@ internal fun calculateStockShortages(
 internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
     Math.subtractExact(Math.addExact(grossProfit, otherIncome), totalExpenses)
 
+internal fun calculateCostOfGoodsSold(totalSales: Long, grossProfit: Long): Long =
+    Math.subtractExact(totalSales, grossProfit)
+
 internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, endDate: String): Boolean {
     val start = runCatching { PersianDateHelper.normalizeAndValidateDate(startDate) }.getOrNull() ?: return false
     val end = runCatching { PersianDateHelper.normalizeAndValidateDate(endDate) }.getOrNull() ?: return false

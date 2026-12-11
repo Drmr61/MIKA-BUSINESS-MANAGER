@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.ui.viewmodel.calculateNetProfit
+import com.example.ui.viewmodel.calculateCostOfGoodsSold
 import com.example.ui.viewmodel.dashboardMetricsSafely
 import com.example.ui.viewmodel.sumFinancialAmounts
 import org.junit.Assert.assertEquals
@@ -22,6 +23,13 @@ class FinancialAggregationTest {
     fun netProfitRejectsPositiveAndNegativeOverflow() {
         assertOverflow { calculateNetProfit(Long.MAX_VALUE, 0L, 1L) }
         assertOverflow { calculateNetProfit(Long.MIN_VALUE, 1L, 0L) }
+    }
+
+    @Test
+    fun costOfGoodsSoldRejectsPositiveAndNegativeOverflow() {
+        assertEquals(70L, calculateCostOfGoodsSold(100L, 30L))
+        assertOverflow { calculateCostOfGoodsSold(Long.MAX_VALUE, Long.MIN_VALUE) }
+        assertOverflow { calculateCostOfGoodsSold(Long.MIN_VALUE, Long.MAX_VALUE) }
     }
 
     @Test
