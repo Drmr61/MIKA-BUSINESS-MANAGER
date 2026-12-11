@@ -38,7 +38,22 @@ class BusinessRepository(private val database: AppDatabase) {
         require(chequeTransferDao.getActiveTransferForChequeDirect(cheque.id) == null) {
             "برای این چک قبلاً یک واگذاری فعال ثبت شده است."
         }
-        val sourcePayment = invoiceDao.getPaymentByChequeIdDirect(cheque.id)
+        // A cheque can legitimately be referenced by a source sale payment and a
+        // destination purchase payment. The source link must never depend on an
+        // unordered chequeId-only LIMIT 1 query.
+        val sourcePayment = cheque.invoiceId?.let { sourceInvoiceId ->
+            invoiceDao.getPaymentByChequeIdAndInvoiceDirect(cheque.id, sourceInvoiceId)
+        }
+        sourcePayment?.let { payment ->
+            require(
+                payment.invoiceId == cheque.invoiceId &&
+                    payment.amount == cheque.amount &&
+                    payment.method in listOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
+                    (payment.trackingNumber.isBlank() || payment.trackingNumber == cheque.chequeNumber)
+            ) {
+                "پرداخت مبدأ چک با فاکتور، مبلغ یا شماره چک تطابق ندارد؛ ثبت گردش متوقف شد."
+            }
+        }
         chequeTransferDao.insertTransfer(
             ChequeTransferRecord(
                 chequeId = cheque.id,

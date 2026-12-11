@@ -97,6 +97,11 @@ interface InvoiceDao {
     @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId LIMIT 1")
     suspend fun getPaymentByChequeIdDirect(chequeId: Long): InvoicePayment?
 
+    // A transferred cheque may appear in both its source sale and destination purchase.
+    // Resolve the source payment by BOTH cheque and owning invoice, never by an arbitrary LIMIT 1.
+    @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId AND invoiceId = :invoiceId ORDER BY id ASC LIMIT 1")
+    suspend fun getPaymentByChequeIdAndInvoiceDirect(chequeId: Long, invoiceId: Long): InvoicePayment?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoicePayment(payment: InvoicePayment): Long
 
