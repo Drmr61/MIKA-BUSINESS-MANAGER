@@ -2788,9 +2788,31 @@ class BusinessRepository(private val database: AppDatabase) {
                 require(linkedCheque.status == ChequeStatus.PENDING) {
                     "پرداخت متصل به چک وصول‌شده یا دارای وضعیت نهایی قابل حذف نیست."
                 }
-                // برگ دسته‌چک فقط وقتی آزاد می‌شود که چکِ در انتظار وصول حذف شود.
-                linkedCheque.chequeBookId?.let { chequeBookDao.decrementUsedLeaves(it) }
+                // Validate the complete leaf ledger before releasing an issued leaf.
+                // This mirrors deleteCheque so deleting a payment cannot silently
+                // decrement a corrupt/missing cheque-book record.
+                val chequeBook = linkedCheque.chequeBookId?.let { bookId ->
+                    chequeBookDao.getChequeBookByIdDirect(bookId)
+                        ?: throw IllegalStateException(
+                            "دسته‌چک متصل به این برگ یافت نشد؛ حذف پرداخت متوقف شد."
+                        )
+                }
+                if (chequeBook != null) {
+                    val issuedLeafNumbers = validateChequeBookUsage(chequeBook)
+                    val leafNumber = PersianDateHelper.toEnglishDigits(
+                        linkedCheque.chequeNumber
+                    ).trim().toLongOrNull()
+                        ?: throw IllegalStateException(
+                            "شماره برگ چک نامعتبر است؛ حذف پرداخت متوقف شد."
+                        )
+                    require(leafNumber in issuedLeafNumbers) {
+                        "برگ چک در سوابق دسته‌چک پیدا نشد؛ حذف پرداخت متوقف شد."
+                    }
+                }
                 chequeDao.deleteCheque(linkedCheque)
+                if (chequeBook != null) {
+                    chequeBookDao.decrementUsedLeaves(chequeBook.id)
+                }
             }
         }
         // Remove only the ledger row belonging to this paymentToDelete. Deleting all invoice
