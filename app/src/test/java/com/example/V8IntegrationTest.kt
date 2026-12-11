@@ -9995,6 +9995,9 @@ class V8IntegrationTest {
             )
         )
 
+        val customerBalanceBeforePaymentAttempt =
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+
         assertThrows(IllegalArgumentException::class.java) {
             runBlocking {
                 repository.addPaymentToInvoice(
@@ -10026,7 +10029,7 @@ class V8IntegrationTest {
             db.invoiceDao().getInvoiceByIdDirect(purchaseInvoiceId)!!.paidAmount
         )
         assertEquals(
-            0L,
+            customerBalanceBeforePaymentAttempt,
             db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
         )
     }
