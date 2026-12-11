@@ -59,7 +59,13 @@ object PdfInvoiceGenerator {
         textPaint.textSize = 18f
         textPaint.isFakeBoldText = true
         textPaint.textAlign = Paint.Align.RIGHT
-        val invoiceTypeTitle = if (invoice.type == "فروش") "فاکتور فروش کالا و خدمات" else "فاکتور خرید"
+        val invoiceTypeTitle = when (invoice.type) {
+            "فروش" -> "فاکتور فروش کالا و خدمات"
+            "خرید" -> "فاکتور خرید کالا و خدمات"
+            "برگشت_فروش" -> "فاکتور برگشت از فروش"
+            "برگشت_خرید" -> "فاکتور برگشت از خرید"
+            else -> "فاکتور"
+        }
         canvas.drawText(invoiceTypeTitle, pageWidth - margin - 20f, margin + 35f, textPaint)
 
         textPaint.textSize = 10f
@@ -91,7 +97,7 @@ object PdfInvoiceGenerator {
         textPaint.textAlign = Paint.Align.RIGHT
         textPaint.textSize = 10f
         textPaint.isFakeBoldText = true
-        val partyLabel = if (invoice.type == "فروش") "خریدار:" else "فروشنده:"
+        val partyLabel = if (invoice.type in listOf("فروش", "برگشت_فروش")) "خریدار:" else "فروشنده:"
         canvas.drawText("$partyLabel ${invoice.customerName}", pageWidth - margin - 15f, currentY + 22f, textPaint)
 
         textPaint.isFakeBoldText = false
@@ -100,7 +106,7 @@ object PdfInvoiceGenerator {
         if (dueText.isNotBlank()) {
             canvas.drawText(dueText, pageWidth - margin - 15f, currentY + 42f, textPaint)
         }
-        val methodText = "روش پرداخت: ${invoice.paymentMethod}"
+        val methodText = "روش تسویه: ${invoice.paymentMethod}"
         canvas.drawText(methodText, pageWidth - margin - 15f, currentY + 58f, textPaint)
 
         // Business Contact Info (Left Column)

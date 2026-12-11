@@ -26,9 +26,12 @@ import kotlinx.coroutines.launch
         Note::class,
         Loan::class,
         LoanInstallment::class,
-        AuditLog::class
+        AuditLog::class,
+        InventoryCostBalance::class,
+        InventoryCostMovement::class,
+        ChequeTransferRecord::class
     ],
-    version = 8,
+    version = 22,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -43,6 +46,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun noteDao(): NoteDao
     abstract fun loanDao(): LoanDao
     abstract fun auditLogDao(): AuditLogDao
+    abstract fun inventoryCostDao(): InventoryCostDao
+    abstract fun chequeTransferDao(): ChequeTransferDao
 
     companion object {
         @Volatile
@@ -443,6 +448,290 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`financial_transactions`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("invoicePaymentId")) {
+                    db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `invoicePaymentId` INTEGER")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_transactions_invoicePaymentId` ON `financial_transactions` (`invoicePaymentId`)")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`financial_transactions`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("toBankAccountId")) {
+                    db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `toBankAccountId` INTEGER")
+                }
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_financial_transactions_toBankAccountId` ON `financial_transactions` (`toBankAccountId`)")
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val cursor = db.query("PRAGMA table_info(`invoice_items`)")
+                val columns = mutableSetOf<String>()
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally { cursor.close() }
+                if (!columns.contains("purchaseUnitCost")) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `purchaseUnitCost` INTEGER")
+                }
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val invoiceCursor = db.query("PRAGMA table_info(`invoices`)")
+                val invoiceColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = invoiceCursor.getColumnIndex("name")
+                    while (invoiceCursor.moveToNext()) if (nameIndex >= 0) invoiceColumns.add(invoiceCursor.getString(nameIndex))
+                } finally { invoiceCursor.close() }
+                if (!invoiceColumns.contains("sourceInvoiceId")) {
+                    db.execSQL("ALTER TABLE `invoices` ADD COLUMN `sourceInvoiceId` INTEGER")
+                }
+
+                val itemCursor = db.query("PRAGMA table_info(`invoice_items`)")
+                val itemColumns = mutableSetOf<String>()
+                try {
+                    val nameIndex = itemCursor.getColumnIndex("name")
+                    while (itemCursor.moveToNext()) if (nameIndex >= 0) itemColumns.add(itemCursor.getString(nameIndex))
+                } finally { itemCursor.close() }
+                if (!itemColumns.contains("sourceInvoiceItemId")) {
+                    db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `sourceInvoiceItemId` INTEGER")
+                }
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val columns = mutableSetOf<String>()
+                val cursor = db.query("PRAGMA table_info(`cheque_books`)")
+                try {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) if (nameIndex >= 0) columns.add(cursor.getString(nameIndex))
+                } finally {
+                    cursor.close()
+                }
+                if (!columns.contains("voidedLeafNumbers")) {
+                    db.execSQL("ALTER TABLE `cheque_books` ADD COLUMN `voidedLeafNumbers` TEXT NOT NULL DEFAULT ''")
+                }
+            }
+        }
+
+
+        /**
+         * Costing schema only. Existing balances are intentionally not guessed from
+         * Product.purchasePrice: legacy products may have mixed purchase prices and
+         * historical sales. A controlled ledger rebuild must establish opening state
+         * before this costing ledger is used by live invoice posting.
+         */
+
+        /**
+         * Persist explicit known/unknown costing state. Legacy rows are marked unknown:
+         * their numeric placeholders must never be mistaken for verified historical cost.
+         */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_balances` ADD COLUMN `hasKnownUnitCost` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_movements` ADD COLUMN `unitCostKnown` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_movements` ADD COLUMN `recognizedCostKnown` INTEGER NOT NULL DEFAULT 0"
+                )
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_movements` ADD COLUMN `costVarianceKnown` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        /**
+         * Store the exact manually selected tax percentage on each invoice.
+         * Existing invoices retain their saved tax amount; their rate remains 0
+         * until the user edits them, where the UI derives a legacy display rate.
+         */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `invoices` ADD COLUMN `taxPercent` REAL NOT NULL DEFAULT 0.0"
+                )
+            }
+        }
+
+        /**
+         * Persist every costing layer needed to reconstruct the pure engine state.
+         * Legacy balances/events do not contain verified layer data, so migrate their
+         * physical quantity as unknown stock (or unknown shortage) and clear legacy
+         * valuation placeholders instead of promoting them to known cost.
+         */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `knownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `unknownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `shortageQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `knownInventoryValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `inventory_cost_balances` ADD COLUMN `shortageProvisionalValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `inventory_cost_balances`
+                    SET `knownQuantity` = 0.0,
+                        `unknownQuantity` = MAX(`quantity`, 0.0),
+                        `shortageQuantity` = MAX(-`quantity`, 0.0),
+                        `knownInventoryValue` = 0,
+                        `shortageProvisionalValue` = 0,
+                        `inventoryValue` = 0,
+                        `averageUnitCost` = 0,
+                        `hasKnownUnitCost` = 0
+                """.trimIndent())
+
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingKnownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingUnknownQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingShortageQuantity` REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingKnownInventoryValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingShortageProvisionalValue` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("""
+                    UPDATE `inventory_cost_movements`
+                    SET `resultingKnownQuantity` = 0.0,
+                        `resultingUnknownQuantity` = MAX(`resultingQuantity`, 0.0),
+                        `resultingShortageQuantity` = MAX(-`resultingQuantity`, 0.0),
+                        `resultingKnownInventoryValue` = 0,
+                        `resultingShortageProvisionalValue` = 0,
+                        `resultingInventoryValue` = 0,
+                        `averageUnitCost` = 0,
+                        `unitCostKnown` = 0,
+                        `recognizedCostKnown` = 0,
+                        `costVarianceKnown` = 0
+                """.trimIndent())
+            }
+        }
+
+
+        /**
+         * A zero last-known unit cost can be a valid known cost. Persist the
+         * availability flag on every movement so state can be restored exactly.
+         * Historical rows default to false: their old schema cannot prove this fact.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `inventory_cost_movements` ADD COLUMN `resultingHasKnownUnitCost` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        /**
+         * Store the recognized total cost snapshot on each invoice line.
+         * Historical lines remain explicitly unknown; never infer their cost
+         * from the current product purchase price during migration.
+         */
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `invoice_items` ADD COLUMN `recognizedCost` INTEGER")
+                db.execSQL(
+                    "ALTER TABLE `invoice_items` ADD COLUMN `recognizedCostKnown` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
+        // Legacy purchase invoices have no reliable recoverability classification.
+        // Keep this nullable rather than inventing a historical tax treatment.
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `invoices` ADD COLUMN `purchaseTaxRecoverable` INTEGER")
+            }
+        }
+
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Legacy unit costs cannot reconstruct the original rounded line total.
+                // Keep historical rows null rather than manufacturing a total.
+                db.execSQL("ALTER TABLE `inventory_cost_movements` ADD COLUMN `totalCost` INTEGER")
+            }
+        }
+
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `cheque_transfer_records` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `chequeId` INTEGER NOT NULL,
+                        `sourceInvoiceId` INTEGER,
+                        `sourceInvoicePaymentId` INTEGER,
+                        `destinationType` TEXT NOT NULL,
+                        `destinationInvoiceId` INTEGER,
+                        `destinationInvoicePaymentId` INTEGER,
+                        `destinationFinancialTransactionId` INTEGER,
+                        `recipientName` TEXT NOT NULL,
+                        `amount` INTEGER NOT NULL,
+                        `transferredDateShamsi` TEXT NOT NULL,
+                        `notes` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `returnedDateShamsi` TEXT NOT NULL,
+                        `reversalFinancialTransactionId` INTEGER,
+                        `createdAt` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheque_transfer_records_chequeId` ON `cheque_transfer_records` (`chequeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheque_transfer_records_sourceInvoicePaymentId` ON `cheque_transfer_records` (`sourceInvoicePaymentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheque_transfer_records_destinationInvoicePaymentId` ON `cheque_transfer_records` (`destinationInvoicePaymentId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheque_transfer_records_destinationFinancialTransactionId` ON `cheque_transfer_records` (`destinationFinancialTransactionId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_cheque_transfer_records_status` ON `cheque_transfer_records` (`status`)")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `inventory_cost_balances` (
+                        `productId` INTEGER NOT NULL,
+                        `quantity` REAL NOT NULL,
+                        `inventoryValue` INTEGER NOT NULL,
+                        `averageUnitCost` INTEGER NOT NULL,
+                        `lastKnownUnitCost` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`productId`)
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `inventory_cost_movements` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `productId` INTEGER NOT NULL,
+                        `sourceKey` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `sourceId` INTEGER NOT NULL,
+                        `sourceLineId` INTEGER NOT NULL,
+                        `occurredAt` INTEGER NOT NULL,
+                        `sequence` INTEGER NOT NULL,
+                        `quantityDelta` REAL NOT NULL,
+                        `unitCost` INTEGER NOT NULL,
+                        `recognizedCost` INTEGER NOT NULL,
+                        `costVariance` INTEGER NOT NULL,
+                        `resultingQuantity` REAL NOT NULL,
+                        `resultingInventoryValue` INTEGER NOT NULL,
+                        `averageUnitCost` INTEGER NOT NULL,
+                        `lastKnownUnitCost` INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_inventory_cost_movements_productId_occurredAt_sequence` ON `inventory_cost_movements` (`productId`, `occurredAt`, `sequence`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_inventory_cost_movements_productId_sourceKey` ON `inventory_cost_movements` (`productId`, `sourceKey`)")
+            }
+        }
+
         val MIGRATION_2_8 = object : Migration(2, 8) {
             override fun migrate(db: SupportSQLiteDatabase) { MIGRATION_2_6.migrate(db); MIGRATION_6_7.migrate(db); MIGRATION_7_8.migrate(db) }
         }
@@ -516,7 +805,21 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_3_8,
                         MIGRATION_5_8,
                         MIGRATION_4_8,
-                        MIGRATION_1_8
+                        MIGRATION_1_8,
+                        MIGRATION_8_9,
+                        MIGRATION_9_10,
+                        MIGRATION_10_11,
+                        MIGRATION_11_12,
+                        MIGRATION_12_13,
+                        MIGRATION_13_14,
+                        MIGRATION_14_15,
+                        MIGRATION_15_16,
+                        MIGRATION_16_17,
+                        MIGRATION_17_18,
+                        MIGRATION_18_19,
+                        MIGRATION_19_20,
+                        MIGRATION_20_21,
+                        MIGRATION_21_22
                     )
                     .addCallback(DatabaseCallback())
                     .build()
@@ -542,7 +845,7 @@ abstract class AppDatabase : RoomDatabase() {
                                 mobileNumber = "",
                                 address = "",
                                 nationalId = "",
-                                taxPercent = 10.0,
+                                taxPercent = 0.0,
                                 currency = "تومان",
                                 invoiceFooterNote = ""
                             )

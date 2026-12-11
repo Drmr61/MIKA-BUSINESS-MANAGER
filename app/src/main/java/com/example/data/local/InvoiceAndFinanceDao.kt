@@ -58,6 +58,9 @@ interface InvoiceDao {
 
     // Items
     @Query("SELECT * FROM invoice_items ORDER BY id ASC")
+    fun getAllInvoiceItems(): Flow<List<InvoiceItem>>
+
+    @Query("SELECT * FROM invoice_items ORDER BY id ASC")
     suspend fun getAllInvoiceItemsDirect(): List<InvoiceItem>
 
     @Query("SELECT * FROM invoice_items WHERE invoiceId = :invoiceId")
@@ -67,7 +70,10 @@ interface InvoiceDao {
     suspend fun getItemsForInvoiceDirect(invoiceId: Long): List<InvoiceItem>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertInvoiceItems(items: List<InvoiceItem>)
+    suspend fun insertInvoiceItems(items: List<InvoiceItem>): List<Long>
+
+    @Update
+    suspend fun updateInvoiceItems(items: List<InvoiceItem>)
 
     @Query("DELETE FROM invoice_items WHERE invoiceId = :invoiceId")
     suspend fun deleteItemsForInvoice(invoiceId: Long)
@@ -90,6 +96,11 @@ interface InvoiceDao {
 
     @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId LIMIT 1")
     suspend fun getPaymentByChequeIdDirect(chequeId: Long): InvoicePayment?
+
+    // A transferred cheque may appear in both its source sale and destination purchase.
+    // Resolve the source payment by BOTH cheque and owning invoice, never by an arbitrary LIMIT 1.
+    @Query("SELECT * FROM invoice_payments WHERE chequeId = :chequeId AND invoiceId = :invoiceId ORDER BY id ASC LIMIT 1")
+    suspend fun getPaymentByChequeIdAndInvoiceDirect(chequeId: Long, invoiceId: Long): InvoicePayment?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertInvoicePayment(payment: InvoicePayment): Long
@@ -148,10 +159,10 @@ interface TransactionDao {
     @Query("SELECT * FROM financial_transactions WHERE customerId = :customerId ORDER BY timestamp DESC")
     fun getTransactionsForCustomer(customerId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     fun getTransactionsForAccount(bankAccountId: Long): Flow<List<FinancialTransaction>>
 
-    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId ORDER BY timestamp DESC")
+    @Query("SELECT * FROM financial_transactions WHERE bankAccountId = :bankAccountId OR toBankAccountId = :bankAccountId ORDER BY timestamp DESC")
     suspend fun getTransactionsForAccountDirect(bankAccountId: Long): List<FinancialTransaction>
 
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
@@ -159,6 +170,27 @@ interface TransactionDao {
 
     @Query("SELECT * FROM financial_transactions WHERE referenceInvoiceNumber = :invoiceNumber ORDER BY timestamp DESC")
     suspend fun getTransactionsForInvoiceDirect(invoiceNumber: String): List<FinancialTransaction>
+
+    @Query("SELECT * FROM financial_transactions WHERE invoicePaymentId = :paymentId LIMIT 1")
+    suspend fun getTransactionByInvoicePaymentIdDirect(paymentId: Long): FinancialTransaction?
+
+    @Query("""
+        SELECT * FROM financial_transactions
+        WHERE referenceInvoiceNumber = :invoiceNumber
+          AND type = :transactionType
+          AND amount = :amount
+          AND paymentMethod = :paymentMethod
+          AND trackingNumber = :trackingNumber
+          AND invoicePaymentId IS NULL
+        ORDER BY id ASC
+    """)
+    suspend fun getLegacyInvoicePaymentTransactionsDirect(
+        invoiceNumber: String,
+        transactionType: String,
+        amount: Long,
+        paymentMethod: String,
+        trackingNumber: String
+    ): List<FinancialTransaction>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertTransaction(transaction: FinancialTransaction): Long
@@ -205,8 +237,20 @@ interface AccountAndSettingsDao {
     @Delete
     suspend fun deleteAccount(account: BankAccount)
 
-    @Query("UPDATE bank_accounts SET currentBalance = currentBalance + :delta WHERE id = :id")
-    suspend fun adjustAccountBalance(id: Long, delta: Long)
+    @Query("""
+        UPDATE bank_accounts
+        SET currentBalance = currentBalance + :delta
+        WHERE id = :id
+          AND currentBalance <= CASE
+              WHEN :delta > 0 THEN 9223372036854775807 - :delta
+              ELSE 9223372036854775807
+          END
+          AND currentBalance >= CASE
+              WHEN :delta < 0 THEN -9223372036854775807 - 1 - :delta
+              ELSE -9223372036854775807 - 1
+          END
+    """)
+    suspend fun adjustAccountBalance(id: Long, delta: Long): Int
 
     @Query("UPDATE bank_accounts SET isActive = :isActive WHERE id = :id")
     suspend fun setAccountActiveStatus(id: Long, isActive: Boolean)

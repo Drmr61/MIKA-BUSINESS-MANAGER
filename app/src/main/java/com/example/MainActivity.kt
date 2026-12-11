@@ -62,6 +62,11 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
     val previewInvoice by viewModel.previewInvoice.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
+    val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
+    val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
+    val transactionAccounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val transactionCustomers by viewModel.customers.collectAsStateWithLifecycle()
+    val editingProduct by viewModel.editingProduct.collectAsStateWithLifecycle()
     val entryReminders by viewModel.entryReminders.collectAsStateWithLifecycle()
     var showEntryReminders by remember { mutableStateOf(false) }
     LaunchedEffect(isUnlocked, entryReminders) { if (isUnlocked && entryReminders.isNotEmpty()) showEntryReminders = true }
@@ -78,7 +83,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
 
-    // Display 3-second Splash Screen on app launch
+    // Display 5-second Splash Screen on app launch
     if (showSplash) {
         SplashScreen(
             onTimeout = {
@@ -130,7 +135,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                     Column {
                         Text(
                             text = when (currentTab) {
-                                ScreenTab.DASHBOARD -> settings?.businessName ?: "مدیریت کسب و کار میکا"
+                                ScreenTab.DASHBOARD -> settings?.businessName ?: "حسابداری هوش مصنوعی میکا"
                                 ScreenTab.INVOICES -> "مدیریت فاکتورها"
                                 ScreenTab.PRODUCTS -> "کالاها، خدمات و انبار"
                                 ScreenTab.CUSTOMERS -> "طرف‌های حساب و اشخاص"
@@ -145,7 +150,7 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "مدیریت کسب و کار میکا (MIKA BUSINESS MANAGER)",
+                            text = "Hesabdary Mika AI",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -239,6 +244,29 @@ fun BusinessManagerApp(viewModel: BusinessViewModel) {
                 ScreenTab.SETTINGS -> SettingsScreen(viewModel = viewModel)
             }
         }
+    }
+
+    // Shared transaction dialog is hosted at the app root so dashboard quick actions work
+    // regardless of the currently selected tab.
+    if (showTransactionDialog) {
+        RecordTransactionDialog(
+            type = transactionDialogType,
+            accounts = transactionAccounts,
+            customers = transactionCustomers,
+            currency = settings?.currency ?: "تومان",
+            onDismiss = { viewModel.closeTransactionDialog() },
+            onSave = { tx -> viewModel.saveTransaction(tx) }
+        )
+    }
+
+    // Product editor is hosted globally so the dashboard's "new product" shortcut works.
+    editingProduct?.let { product ->
+        ProductEditDialog(
+            initialProduct = product,
+            currency = settings?.currency ?: "تومان",
+            onDismiss = { viewModel.closeProductDialog() },
+            onSave = { updated -> viewModel.saveProduct(updated) }
+        )
     }
 
     // Modal Invoice Preview Dialog

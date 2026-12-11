@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import com.example.data.local.*
 import com.example.data.repository.BusinessRepository
+import com.example.data.repository.MovingAverageCosting
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -15,8 +16,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 3)
-        root.put("schemaVersion", 3)
+        root.put("version", 5)
+        root.put("schemaVersion", 5)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
@@ -117,6 +118,8 @@ object BackupHelper {
             obj.put("subtotal", inv.subtotal)
             obj.put("discountAmount", inv.discountAmount)
             obj.put("taxAmount", inv.taxAmount)
+            obj.put("taxPercent", inv.taxPercent)
+            if (inv.purchaseTaxRecoverable != null) obj.put("purchaseTaxRecoverable", inv.purchaseTaxRecoverable)
             obj.put("finalTotal", inv.finalTotal)
             obj.put("paidAmount", inv.paidAmount)
             obj.put("remainingBalance", inv.remainingBalance)
@@ -126,6 +129,7 @@ object BackupHelper {
             }
             obj.put("status", inv.status)
             obj.put("notes", inv.notes)
+            if (inv.sourceInvoiceId != null) obj.put("sourceInvoiceId", inv.sourceInvoiceId)
             invoicesArray.put(obj)
         }
         root.put("invoices", invoicesArray)
@@ -143,6 +147,10 @@ object BackupHelper {
             obj.put("unit", item.unit)
             obj.put("quantity", item.quantity)
             obj.put("unitPrice", item.unitPrice)
+            if (item.purchaseUnitCost != null) obj.put("purchaseUnitCost", item.purchaseUnitCost)
+            if (item.sourceInvoiceItemId != null) obj.put("sourceInvoiceItemId", item.sourceInvoiceItemId)
+            if (item.recognizedCost != null) obj.put("recognizedCost", item.recognizedCost)
+            obj.put("recognizedCostKnown", item.recognizedCostKnown)
             obj.put("discount", item.discount)
             obj.put("totalPrice", item.totalPrice)
             itemsArray.put(obj)
@@ -211,6 +219,8 @@ object BackupHelper {
             obj.put("description", tx.description)
             obj.put("timestamp", tx.timestamp)
             obj.put("dateShamsi", tx.dateShamsi)
+            if (tx.invoicePaymentId != null) obj.put("invoicePaymentId", tx.invoicePaymentId)
+            if (tx.toBankAccountId != null) obj.put("toBankAccountId", tx.toBankAccountId)
             transactionsArray.put(obj)
         }
         root.put("transactions", transactionsArray)
@@ -248,6 +258,28 @@ object BackupHelper {
         }
         root.put("cheques", chequesArray)
 
+        // 10a. Endorsement/transfer ledger. Older backups simply omit this array.
+        @Suppress("UNCHECKED_CAST")
+        val chequeTransfers = data["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()
+        val chequeTransfersArray = JSONArray()
+        chequeTransfers.forEach { transfer ->
+            chequeTransfersArray.put(JSONObject().apply {
+                put("id", transfer.id); put("chequeId", transfer.chequeId)
+                transfer.sourceInvoiceId?.let { put("sourceInvoiceId", it) }
+                transfer.sourceInvoicePaymentId?.let { put("sourceInvoicePaymentId", it) }
+                put("destinationType", transfer.destinationType)
+                transfer.destinationInvoiceId?.let { put("destinationInvoiceId", it) }
+                transfer.destinationInvoicePaymentId?.let { put("destinationInvoicePaymentId", it) }
+                transfer.destinationFinancialTransactionId?.let { put("destinationFinancialTransactionId", it) }
+                put("recipientName", transfer.recipientName); put("amount", transfer.amount)
+                put("transferredDateShamsi", transfer.transferredDateShamsi); put("notes", transfer.notes)
+                put("status", transfer.status); put("returnedDateShamsi", transfer.returnedDateShamsi)
+                transfer.reversalFinancialTransactionId?.let { put("reversalFinancialTransactionId", it) }
+                put("createdAt", transfer.createdAt)
+            })
+        }
+        root.put("cheque_transfers", chequeTransfersArray)
+
         // 11. Cheque Books
         @Suppress("UNCHECKED_CAST")
         val chequeBooks = data["cheque_books"] as? List<ChequeBook> ?: emptyList()
@@ -265,6 +297,7 @@ object BackupHelper {
             obj.put("issueDateShamsi", cb.issueDateShamsi)
             obj.put("notes", cb.notes)
             obj.put("isActive", cb.isActive)
+            obj.put("voidedLeafNumbers", cb.voidedLeafNumbers)
             chequeBooksArray.put(obj)
         }
         root.put("cheque_books", chequeBooksArray)
@@ -325,6 +358,64 @@ object BackupHelper {
         }
         root.put("audit_logs", logsArray)
 
+
+        // 14. Auditable inventory-cost ledger. The balance is exported as a
+        // checkpoint, but restore verifies it by replaying the complete events.
+        @Suppress("UNCHECKED_CAST")
+        val costBalances = data["inventory_cost_balances"] as? List<InventoryCostBalance> ?: emptyList()
+        val costBalancesArray = JSONArray()
+        costBalances.forEach { balance ->
+            costBalancesArray.put(JSONObject().apply {
+                put("productId", balance.productId)
+                put("quantity", balance.quantity)
+                put("inventoryValue", balance.inventoryValue)
+                put("averageUnitCost", balance.averageUnitCost)
+                put("lastKnownUnitCost", balance.lastKnownUnitCost)
+                put("hasKnownUnitCost", balance.hasKnownUnitCost)
+                put("updatedAt", balance.updatedAt)
+                put("knownQuantity", balance.knownQuantity)
+                put("unknownQuantity", balance.unknownQuantity)
+                put("shortageQuantity", balance.shortageQuantity)
+                put("knownInventoryValue", balance.knownInventoryValue)
+                put("shortageProvisionalValue", balance.shortageProvisionalValue)
+            })
+        }
+        root.put("inventory_cost_balances", costBalancesArray)
+
+        @Suppress("UNCHECKED_CAST")
+        val costMovements = data["inventory_cost_movements"] as? List<InventoryCostMovement> ?: emptyList()
+        val costMovementsArray = JSONArray()
+        costMovements.forEach { movement ->
+            costMovementsArray.put(JSONObject().apply {
+                put("productId", movement.productId)
+                put("sourceKey", movement.sourceKey)
+                put("sourceType", movement.sourceType)
+                put("sourceId", movement.sourceId)
+                put("sourceLineId", movement.sourceLineId)
+                put("occurredAt", movement.occurredAt)
+                put("sequence", movement.sequence)
+                put("quantityDelta", movement.quantityDelta)
+                put("unitCost", movement.unitCost)
+                movement.totalCost?.let { put("totalCost", it) }
+                put("recognizedCost", movement.recognizedCost)
+                put("costVariance", movement.costVariance)
+                put("unitCostKnown", movement.unitCostKnown)
+                put("recognizedCostKnown", movement.recognizedCostKnown)
+                put("costVarianceKnown", movement.costVarianceKnown)
+                put("resultingQuantity", movement.resultingQuantity)
+                put("resultingInventoryValue", movement.resultingInventoryValue)
+                put("averageUnitCost", movement.averageUnitCost)
+                put("lastKnownUnitCost", movement.lastKnownUnitCost)
+                put("resultingKnownQuantity", movement.resultingKnownQuantity)
+                put("resultingUnknownQuantity", movement.resultingUnknownQuantity)
+                put("resultingShortageQuantity", movement.resultingShortageQuantity)
+                put("resultingKnownInventoryValue", movement.resultingKnownInventoryValue)
+                put("resultingShortageProvisionalValue", movement.resultingShortageProvisionalValue)
+                put("resultingHasKnownUnitCost", movement.resultingHasKnownUnitCost)
+            })
+        }
+        root.put("inventory_cost_movements", costMovementsArray)
+
         return root.toString(2)
     }
 
@@ -354,13 +445,826 @@ object BackupHelper {
         context.startActivity(Intent.createChooser(shareIntent, "ذخیره یا ارسال فایل پشتیبان"))
     }
 
+    /**
+     * Customer IDs are device-local. Map only uniquely identifiable parties and
+     * rewrite every live customer reference as one atomic restore operation.
+     */
+    private fun remapBankAccountIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        val incomingAccounts = root.optJSONArray("accounts") ?: return
+        @Suppress("UNCHECKED_CAST")
+        val existingAccounts = currentData["accounts"] as? List<BankAccount> ?: emptyList()
+        if (existingAccounts.isEmpty()) return
+
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+        val idMap = linkedMapOf<Long, Long>()
+        val mappedTargets = mutableMapOf<Long, Long>()
+        for (index in 0 until incomingAccounts.length()) {
+            val incoming = incomingAccounts.optJSONObject(index) ?: continue
+            val incomingId = incoming.optLong("id", 0L)
+            if (incomingId <= 0L) continue
+            val accountNumber = norm(incoming.optString("accountNumber"))
+            val cardNumber = norm(incoming.optString("cardNumber"))
+            val title = norm(incoming.optString("title"))
+            val type = norm(incoming.optString("type"))
+            val bankName = norm(incoming.optString("bankName"))
+
+            // Prefer stable bank identifiers. Only use the descriptive fallback when
+            // both account and card numbers are absent on the incoming record.
+            val candidates = when {
+                accountNumber.isNotEmpty() ->
+                    existingAccounts.filter { norm(it.accountNumber) == accountNumber }
+                cardNumber.isNotEmpty() ->
+                    existingAccounts.filter { norm(it.cardNumber) == cardNumber }
+                title.isNotEmpty() && type.isNotEmpty() ->
+                    existingAccounts.filter {
+                        norm(it.title) == title && norm(it.type) == type &&
+                            norm(it.bankName) == bankName
+                    }
+                else -> emptyList()
+            }
+            require(candidates.size <= 1) {
+                "بازیابی متوقف شد: هویت حساب بانکی در دستگاه مقصد یکتا نیست؛ برای جلوگیری از اتصال اشتباه گردش مالی، بازیابی انجام نشد."
+            }
+            val match = candidates.singleOrNull() ?: continue
+            require(type.isEmpty() || norm(match.type) == type) {
+                "بازیابی متوقف شد: نوع حساب بانکی با حساب هم‌هویت در دستگاه مقصد متفاوت است."
+            }
+            require(bankName.isEmpty() || norm(match.bankName).isEmpty() || norm(match.bankName) == bankName) {
+                "بازیابی متوقف شد: نام بانک حساب هم‌هویت با اطلاعات دستگاه مقصد تعارض دارد."
+            }
+            require(accountNumber.isEmpty() || norm(match.accountNumber).isEmpty() || norm(match.accountNumber) == accountNumber) {
+                "بازیابی متوقف شد: شماره حساب با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            require(cardNumber.isEmpty() || norm(match.cardNumber).isEmpty() || norm(match.cardNumber) == cardNumber) {
+                "بازیابی متوقف شد: شماره کارت با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            val previousOwner = mappedTargets.put(match.id, incomingId)
+            require(previousOwner == null || previousOwner == incomingId) {
+                "بازیابی متوقف شد: چند حساب فایل پشتیبان به یک حساب بانکی مقصد نگاشت می‌شوند."
+            }
+            if (incomingId != match.id) {
+                idMap[incomingId] = match.id
+                // Keep the destination account and its ledger-controlled balance authoritative.
+                incoming.put("id", match.id)
+                incoming.put("title", match.title)
+                incoming.put("type", match.type)
+                incoming.put("accountNumber", match.accountNumber)
+                incoming.put("cardNumber", match.cardNumber)
+                incoming.put("bankName", match.bankName)
+            }
+        }
+        if (idMap.isEmpty()) return
+
+        val references = listOf(
+            "invoices" to listOf("bankAccountId"),
+            "payments" to listOf("bankAccountId"),
+            "transactions" to listOf("bankAccountId", "toBankAccountId"),
+            "cheques" to listOf("depositedBankAccountId"),
+            "cheque_books" to listOf("bankAccountId")
+        )
+        references.forEach { (arrayKey, fields) ->
+            val array = root.optJSONArray(arrayKey) ?: return@forEach
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                fields.forEach fieldLoop@ { field ->
+                    if (!record.has(field) || record.isNull(field)) return@fieldLoop
+                    val targetId = idMap[record.optLong(field, 0L)] ?: return@fieldLoop
+                    record.put(field, targetId)
+                }
+            }
+        }
+    }
+
+    private fun remapChequeBookAndChequeIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").uppercase(java.util.Locale.ROOT)
+
+        @Suppress("UNCHECKED_CAST")
+        val existingBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+        val bookIdMap = linkedMapOf<Long, Long>()
+        val mappedBookTargets = mutableMapOf<Long, Long>()
+        root.optJSONArray("cheque_books")?.let { incomingBooks ->
+            for (index in 0 until incomingBooks.length()) {
+                val incoming = incomingBooks.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                if (incomingId <= 0L) continue
+                val series = norm(incoming.optString("seriesNumber"))
+                if (series.isEmpty()) continue
+                val accountId = if (incoming.has("bankAccountId") && !incoming.isNull("bankAccountId")) {
+                    incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+                } else null
+                val candidates = existingBooks.filter {
+                    norm(it.seriesNumber) == series && it.bankAccountId == accountId
+                }
+                require(candidates.size <= 1) {
+                    "بازیابی متوقف شد: هویت دسته‌چک در دستگاه مقصد یکتا نیست."
+                }
+                val match = candidates.singleOrNull() ?: continue
+                require(
+                    norm(match.bankTitle) == norm(incoming.optString("bankTitle", match.bankTitle)) &&
+                        match.startNumber == incoming.optLong("startNumber", match.startNumber) &&
+                        match.endNumber == incoming.optLong("endNumber", match.endNumber) &&
+                        match.totalLeaves == incoming.optInt("totalLeaves", match.totalLeaves)
+                ) {
+                    "بازیابی متوقف شد: مشخصات پایه دسته‌چک هم‌سری با اطلاعات دستگاه مقصد تعارض دارد."
+                }
+                val previousOwner = mappedBookTargets.put(match.id, incomingId)
+                require(previousOwner == null || previousOwner == incomingId) {
+                    "بازیابی متوقف شد: چند دسته‌چک فایل پشتیبان به یک دسته‌چک مقصد نگاشت می‌شوند."
+                }
+                if (incomingId != match.id) {
+                    bookIdMap[incomingId] = match.id
+                    incoming.put("id", match.id)
+                }
+            }
+        }
+
+        // Cheques refer to cheque books, and invoice payments refer to cheques.
+        // Remap the parent book IDs before matching cheque identities.
+        if (bookIdMap.isNotEmpty()) {
+            root.optJSONArray("cheques")?.let { array ->
+                for (index in 0 until array.length()) {
+                    val cheque = array.optJSONObject(index) ?: continue
+                    if (!cheque.has("chequeBookId") || cheque.isNull("chequeBookId")) continue
+                    val mapped = bookIdMap[cheque.optLong("chequeBookId", 0L)] ?: continue
+                    cheque.put("chequeBookId", mapped)
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val existingCheques = currentData["cheques"] as? List<Cheque> ?: emptyList()
+        val chequeIdMap = linkedMapOf<Long, Long>()
+        val mappedChequeTargets = mutableMapOf<Long, Long>()
+        root.optJSONArray("cheques")?.let { incomingCheques ->
+            for (index in 0 until incomingCheques.length()) {
+                val incoming = incomingCheques.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                if (incomingId <= 0L) continue
+                val number = norm(incoming.optString("chequeNumber"))
+                val bankName = norm(incoming.optString("bankName"))
+                if (number.isEmpty()) continue
+                val candidates = existingCheques.filter {
+                    norm(it.chequeNumber) == number && norm(it.bankName) == bankName
+                }
+                require(candidates.size <= 1) {
+                    "بازیابی متوقف شد: شماره و بانک چک در دستگاه مقصد به بیش از یک سابقه اشاره می‌کند."
+                }
+                val match = candidates.singleOrNull() ?: continue
+
+                fun incomingNullableId(key: String, current: Long?): Long? {
+                    if (!incoming.has(key)) return current
+                    if (incoming.isNull(key)) return null
+                    return incoming.optLong(key, 0L).takeIf { it > 0L }
+                }
+                val incomingCustomerId = incomingNullableId("customerId", match.customerId)
+                val incomingAccountId = incomingNullableId("depositedBankAccountId", match.depositedBankAccountId)
+                val incomingBookId = incomingNullableId("chequeBookId", match.chequeBookId)
+                val incomingInvoiceNumber = incoming.optString("invoiceNumber", match.invoiceNumber)
+                val incomingInvoiceId = incomingNullableId("invoiceId", match.invoiceId)
+                require(
+                    match.amount == incoming.optLong("amount", match.amount) &&
+                        match.type == incoming.optString("type", match.type) &&
+                        match.issueDateShamsi == incoming.optString("issueDateShamsi", match.issueDateShamsi) &&
+                        match.dueDateShamsi == incoming.optString("dueDateShamsi", match.dueDateShamsi) &&
+                        match.customerId == incomingCustomerId &&
+                        match.depositedBankAccountId == incomingAccountId &&
+                        match.chequeBookId == incomingBookId &&
+                        match.invoiceNumber == incomingInvoiceNumber &&
+                        (match.invoiceId == incomingInvoiceId ||
+                            (match.invoiceNumber.isNotBlank() && match.invoiceNumber == incomingInvoiceNumber))
+                ) {
+                    "بازیابی متوقف شد: شماره چک با سابقه‌ای دارای مالک، حساب یا مشخصات متفاوت در دستگاه مقصد تعارض دارد."
+                }
+                val previousOwner = mappedChequeTargets.put(match.id, incomingId)
+                require(previousOwner == null || previousOwner == incomingId) {
+                    "بازیابی متوقف شد: چند چک فایل پشتیبان به یک چک مقصد نگاشت می‌شوند."
+                }
+                if (incomingId != match.id) {
+                    chequeIdMap[incomingId] = match.id
+                    // Preserve the destination's status and lifecycle history by making
+                    // append-only restore recognize this as the already-existing cheque.
+                    incoming.put("id", match.id)
+                }
+            }
+        }
+
+        if (chequeIdMap.isNotEmpty()) {
+            // Every persisted reference to a cheque must follow the same identity map.
+            // Transfer history is append-only too; leaving its source cheque ID untouched
+            // would make a valid cross-device backup fail validation (or risk a stale link).
+            root.optJSONArray("payments")?.let { payments ->
+                for (index in 0 until payments.length()) {
+                    val payment = payments.optJSONObject(index) ?: continue
+                    if (!payment.has("chequeId") || payment.isNull("chequeId")) continue
+                    val mapped = chequeIdMap[payment.optLong("chequeId", 0L)] ?: continue
+                    payment.put("chequeId", mapped)
+                }
+            }
+            root.optJSONArray("cheque_transfers")?.let { transfers ->
+                for (index in 0 until transfers.length()) {
+                    val transfer = transfers.optJSONObject(index) ?: continue
+                    if (!transfer.has("chequeId") || transfer.isNull("chequeId")) continue
+                    val mapped = chequeIdMap[transfer.optLong("chequeId", 0L)] ?: continue
+                    transfer.put("chequeId", mapped)
+                }
+            }
+        }
+    }
+
+    private fun remapCustomerIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        val incomingCustomers = root.optJSONArray("customers") ?: return
+        @Suppress("UNCHECKED_CAST")
+        val existingCustomers = currentData["customers"] as? List<Customer> ?: emptyList()
+        if (existingCustomers.isEmpty()) return
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+        fun normCode(value: String): String =
+            PersianDateHelper.toEnglishDigits(value.trim()).uppercase(java.util.Locale.ROOT)
+        val idMap = linkedMapOf<Long, Long>()
+        val mappedTargets = mutableMapOf<Long, Long>()
+        for (index in 0 until incomingCustomers.length()) {
+            val incoming = incomingCustomers.optJSONObject(index) ?: continue
+            val incomingId = incoming.optLong("id", 0L)
+            if (incomingId <= 0L) continue
+            val code = normCode(incoming.optString("code"))
+            val phone = norm(incoming.optString("phone"))
+            val name = norm(incoming.optString("name"))
+            val incomingType = if (incoming.has("type")) incoming.optString("type") else null
+            val candidates = if (code.isNotEmpty()) {
+                existingCustomers.filter { normCode(it.code) == code }
+            } else if (phone.isNotEmpty() && name.isNotEmpty()) {
+                existingCustomers.filter {
+                    norm(it.phone) == phone && norm(it.name) == name &&
+                        (incomingType == null || it.type == incomingType)
+                }
+            } else emptyList()
+            require(candidates.size <= 1) {
+                "بازیابی متوقف شد: هویت طرف‌حساب در دستگاه مقصد یکتا نیست؛ بازیابی انجام نشد."
+            }
+            val match = candidates.singleOrNull() ?: continue
+            require(incomingType == null || match.type == incomingType) {
+                "بازیابی متوقف شد: نوع طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد متفاوت است."
+            }
+            require(phone.isEmpty() || norm(match.phone).isEmpty() || norm(match.phone) == phone) {
+                "بازیابی متوقف شد: شماره تماس طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            val previousOwner = mappedTargets.put(match.id, incomingId)
+            require(previousOwner == null || previousOwner == incomingId) {
+                "بازیابی متوقف شد: چند طرف‌حساب فایل پشتیبان به یک طرف‌حساب مقصد نگاشت می‌شوند."
+            }
+            if (incomingId != match.id) {
+                idMap[incomingId] = match.id
+                // Keep the destination's identity authoritative; never import its balance.
+                incoming.put("id", match.id)
+                incoming.put("name", match.name)
+                incoming.put("phone", match.phone)
+                incoming.put("code", match.code)
+                incoming.put("type", match.type)
+            }
+        }
+        if (idMap.isEmpty()) return
+        listOf("invoices", "transactions", "cheques").forEach { key ->
+            val array = root.optJSONArray(key) ?: return@forEach
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                if (!record.has("customerId") || record.isNull("customerId")) continue
+                val targetId = idMap[record.optLong("customerId", 0L)] ?: continue
+                record.put("customerId", targetId)
+            }
+        }
+        // Audit entries identify parties through a typed generic entityId rather
+        // than customerId. Keep those historical links aligned with the remapped party.
+        root.optJSONArray("audit_logs")?.let { array ->
+            for (index in 0 until array.length()) {
+                val record = array.optJSONObject(index) ?: continue
+                if (record.optString("entityType") != "طرف حساب" ||
+                    !record.has("entityId") || record.isNull("entityId")) continue
+                val targetId = idMap[record.optLong("entityId", 0L)] ?: continue
+                record.put("entityId", targetId)
+            }
+        }
+    }
+
+    /**
+     * A backup is merged into the current database. Room's REPLACE strategy can
+     * delete an existing row when a primary-key collision occurs. Refuse obvious
+     * cross-record ID collisions before any restore writes are made.
+     */
+    private fun rejectIdentityConflicts(root: JSONObject, currentData: Map<String, Any>) {
+        // REPLACE inserts can silently discard an earlier item when a malformed backup
+        // repeats a primary key inside the same JSON array. Validate the incoming file
+        // itself before checking collisions against the current database.
+        val identityArrays = listOf(
+            "accounts", "customers", "products", "invoices", "invoice_items", "payments",
+            "stock_movements", "transactions", "cheques", "cheque_books", "notes",
+            "loans", "loan_installments", "audit_logs"
+        )
+        identityArrays.forEach { key ->
+            val array = root.optJSONArray(key) ?: return@forEach
+            val seenIds = HashSet<Long>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optLong("id", 0L)
+                // Room auto-generates only zero IDs. Negative primary keys are not
+                // generated IDs and must never be accepted as ordinary backup records.
+                require(id >= 0L) {
+                    "بازیابی متوقف شد: شناسهٔ منفی در بخش «$key» معتبر نیست. هیچ اطلاعاتی تغییر نکرد."
+                }
+                if (id > 0L) {
+                    require(seenIds.add(id)) {
+                        "بازیابی متوقف شد: در فایل پشتیبان شناسهٔ تکراری در بخش «$key» وجود دارد. هیچ اطلاعاتی تغییر نکرد."
+                    }
+                }
+            }
+        }
+
+        // A product with ID zero is inserted with a newly generated local ID. Since
+        // this restore path intentionally does not remap product references, reject
+        // any backup where child rows point at that unstable ID rather than silently
+        // leaving invoice, stock, or costing history attached to productId=0.
+        val unstableProductIds = root.optJSONArray("products")?.let { array ->
+            buildSet {
+                for (index in 0 until array.length()) {
+                    val product = array.optJSONObject(index) ?: continue
+                    val productId = product.optLong("id", 0L)
+                    if (productId <= 0L) add(productId)
+                }
+            }
+        } ?: emptySet()
+        if (unstableProductIds.isNotEmpty()) {
+            listOf(
+                "invoice_items", "stock_movements",
+                "inventory_cost_balances", "inventory_cost_movements"
+            ).forEach { key ->
+                root.optJSONArray(key)?.let { array ->
+                    for (index in 0 until array.length()) {
+                        val row = array.optJSONObject(index) ?: continue
+                        require(row.optLong("productId", 0L) !in unstableProductIds) {
+                            "بازیابی متوقف شد: رکورد وابسته به کالایی با شناسهٔ نامعتبر اشاره می‌کند. برای جلوگیری از قطع ارتباط سوابق کالا، هیچ اطلاعاتی تغییر نکرد."
+                        }
+                    }
+                }
+            }
+        }
+
+        root.optJSONArray("invoices")?.let { array ->
+            val seenNumbers = HashSet<String>()
+            for (index in 0 until array.length()) {
+                val invoice = array.optJSONObject(index) ?: continue
+                val number = invoice.optString("invoiceNumber").trim()
+                if (number.isNotEmpty()) {
+                    require(seenNumbers.add(number)) {
+                        "بازیابی متوقف شد: شمارهٔ یک فاکتور در خود فایل پشتیبان تکرار شده است. هیچ اطلاعاتی تغییر نکرد."
+                    }
+                }
+            }
+        }
+        fun <T> check(
+            key: String,
+            existing: List<T>,
+            existingId: (T) -> Long,
+            incomingId: (JSONObject) -> Long,
+            conflicts: (T, JSONObject) -> Boolean
+        ) {
+            if (!root.has(key)) return
+            val array = root.optJSONArray(key) ?: return
+            val byId = existing.associateBy(existingId)
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val id = incomingId(incoming)
+                if (id <= 0L) continue
+                val current = byId[id] ?: continue
+                require(!conflicts(current, incoming)) {
+                    "بازیابی متوقف شد: شناسهٔ یکی از رکوردهای «$key» با اطلاعات متفاوتی در دستگاه وجود دارد. اطلاعات فعلی حفظ شد."
+                }
+            }
+        }
+
+        // Validate child-to-parent links before opening the restore transaction.
+        // This turns malformed/incomplete backups into a clear refusal instead of a
+        // late SQLite foreign-key failure after several tables have been processed.
+        fun validateParentReferences(
+            childKey: String,
+            parentKey: String,
+            foreignKey: String,
+            existingParentIds: Set<Long>
+        ) {
+            if (!root.has(childKey)) return
+            val children = root.optJSONArray(childKey)
+                ?: throw IllegalArgumentException("بازیابی متوقف شد: ساختار بخش «$childKey» معتبر نیست.")
+            val availableParentIds = existingParentIds.toMutableSet()
+            val incomingParents = root.optJSONArray(parentKey)
+            if (incomingParents != null) {
+                for (index in 0 until incomingParents.length()) {
+                    val parent = incomingParents.optJSONObject(index) ?: continue
+                    val parentId = parent.optLong("id", 0L)
+                    if (parentId > 0L) availableParentIds.add(parentId)
+                }
+            }
+            for (index in 0 until children.length()) {
+                val child = children.optJSONObject(index)
+                    ?: throw IllegalArgumentException("بازیابی متوقف شد: یک رکورد در بخش «$childKey» معتبر نیست.")
+                val parentId = child.optLong(foreignKey, 0L)
+                require(parentId > 0L && parentId in availableParentIds) {
+                    "بازیابی متوقف شد: رکوردی در بخش «$childKey» به رکورد والد معتبری در «$parentKey» متصل نیست. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "invoice_items",
+            parentKey = "invoices",
+            foreignKey = "invoiceId",
+            existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "payments",
+            parentKey = "invoices",
+            foreignKey = "invoiceId",
+            existingParentIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+        @Suppress("UNCHECKED_CAST")
+        validateParentReferences(
+            childKey = "loan_installments",
+            parentKey = "loans",
+            foreignKey = "loanId",
+            existingParentIds = (currentData["loans"] as? List<Loan> ?: emptyList())
+                .mapTo(HashSet()) { it.id }
+        )
+
+        // Cheque, cheque-book, payment and financial-transaction links are nullable
+        // logical references, not Room foreign keys. Older releases allowed deleting
+        // customers/accounts while retaining historical cheque/transaction snapshots.
+        // Keep these IDs and their stored display names intact during restore rather
+        // than rejecting otherwise valid legacy backups with dangling historical links.
+
+        // invoicePaymentId is a historical trace and can intentionally point to an
+        // earlier payment row after a finalized invoice edit preserves a cleared cheque.
+        // Do not treat that legacy/audit reference as a live parent foreign key.
+
+        @Suppress("UNCHECKED_CAST")
+        check("accounts", currentData["accounts"] as? List<BankAccount> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.title != incoming.optString("title", old.title) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.accountNumber != incoming.optString("accountNumber", old.accountNumber) ||
+                old.cardNumber != incoming.optString("cardNumber", old.cardNumber) ||
+                old.bankName != incoming.optString("bankName", old.bankName)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("customers", currentData["customers"] as? List<Customer> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.name != incoming.optString("name", old.name) ||
+                old.phone != incoming.optString("phone", old.phone) ||
+                old.code != incoming.optString("code", old.code) ||
+                // A party cannot silently change from customer to supplier (or vice versa).
+                // Older backups without this field retain the current legacy identity.
+                old.type != incoming.optString("type", old.type)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("products", currentData["products"] as? List<Product> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.name != incoming.optString("name") ||
+                old.code != incoming.optString("code") ||
+                old.barcode != incoming.optString("barcode") ||
+                // Unit and service-vs-stock classification are inventory invariants.
+                // Legacy backups without these fields retain the destination values.
+                old.unit != incoming.optString("unit", old.unit) ||
+                old.isService != incoming.optBoolean("isService", old.isService)
+        }
+
+        // A product with a different primary key but an already-used business identifier
+        // is not safe to import as a second product. Product-ID remapping is deliberately
+        // not attempted here because invoice lines, stock movements and costing events
+        // all carry product IDs and must be remapped as one atomic operation.
+        @Suppress("UNCHECKED_CAST")
+        val existingProducts = currentData["products"] as? List<Product> ?: emptyList()
+        fun normalizedProductIdentity(value: String): String = value.trim().uppercase()
+        val existingProductCodes = existingProducts
+            .mapNotNull { product ->
+                normalizedProductIdentity(product.code).takeIf { it.isNotEmpty() }?.let { it to product.id }
+            }
+            .groupBy({ it.first }, { it.second })
+        val existingProductBarcodes = existingProducts
+            .mapNotNull { product ->
+                normalizedProductIdentity(product.barcode).takeIf { it.isNotEmpty() }?.let { it to product.id }
+            }
+            .groupBy({ it.first }, { it.second })
+        root.optJSONArray("products")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                // A missing/non-positive ID cannot prove that a matching code or barcode
+                // belongs to the same product. Refuse the ambiguous import rather than
+                // creating a duplicate with a newly generated database ID.
+                val code = normalizedProductIdentity(incoming.optString("code"))
+                val barcode = normalizedProductIdentity(incoming.optString("barcode"))
+                val conflictingCodeIds = existingProductCodes[code].orEmpty().filter { it != incomingId }
+                val conflictingBarcodeIds = existingProductBarcodes[barcode].orEmpty().filter { it != incomingId }
+                require(conflictingCodeIds.isEmpty() && conflictingBarcodeIds.isEmpty()) {
+                    "بازیابی متوقف شد: کد یا بارکد یکی از کالاها در دستگاه مقصد با شناسهٔ دیگری ثبت شده است. برای جلوگیری از ایجاد کالای تکراری، بازیابی انجام نشد."
+                }
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("cheques", currentData["cheques"] as? List<Cheque> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            fun incomingNullableId(key: String, current: Long?): Long? {
+                if (!incoming.has(key)) return current
+                if (incoming.isNull(key)) return null
+                return incoming.optLong(key, 0L).takeIf { it > 0L }
+            }
+            val incomingCustomerId = incomingNullableId("customerId", old.customerId)
+            val incomingDepositedAccountId =
+                incomingNullableId("depositedBankAccountId", old.depositedBankAccountId)
+            val incomingChequeBookId = incomingNullableId("chequeBookId", old.chequeBookId)
+            val incomingInvoiceNumber = incoming.optString("invoiceNumber", old.invoiceNumber)
+            val incomingInvoiceId = incomingNullableId("invoiceId", old.invoiceId)
+            old.chequeNumber != incoming.optString("chequeNumber", old.chequeNumber) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.type != incoming.optString("type", old.type) ||
+                old.issueDateShamsi != incoming.optString("issueDateShamsi", old.issueDateShamsi) ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi", old.dueDateShamsi) ||
+                old.customerId != incomingCustomerId ||
+                old.depositedBankAccountId != incomingDepositedAccountId ||
+                old.chequeBookId != incomingChequeBookId ||
+                old.invoiceNumber != incomingInvoiceNumber ||
+                (old.invoiceId != incomingInvoiceId &&
+                    !(old.invoiceNumber.isNotBlank() && old.invoiceNumber == incomingInvoiceNumber))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("cheque_books", currentData["cheque_books"] as? List<ChequeBook> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
+            old.seriesNumber != incoming.optString("seriesNumber") ||
+                old.bankTitle != incoming.optString("bankTitle") ||
+                old.bankAccountId != incomingBankAccountId ||
+                old.startNumber != incoming.optLong("startNumber", old.startNumber) ||
+                old.endNumber != incoming.optLong("endNumber", old.endNumber) ||
+                old.totalLeaves != incoming.optInt("totalLeaves", old.totalLeaves)
+        }
+
+        // A series identifies one cheque book within a bank account. Validate the
+        // merged backup before writes because restore inserts books directly and
+        // must not bypass the same uniqueness rule as normal book creation.
+        fun normalizedChequeBookSeries(value: String): String =
+            PersianDateHelper.toEnglishDigits(value.trim()).uppercase(java.util.Locale.ROOT)
+        val existingChequeBooks = currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+        val incomingChequeBookSeries = HashSet<Pair<Long?, String>>()
+        root.optJSONArray("cheque_books")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                val incomingBankAccountId = if (
+                    incoming.has("bankAccountId") && !incoming.isNull("bankAccountId")
+                ) incoming.optLong("bankAccountId", 0L).takeIf { it > 0L } else null
+                val series = normalizedChequeBookSeries(incoming.optString("seriesNumber"))
+                require(series.isNotEmpty()) {
+                    "بازیابی متوقف شد: شناسه سری یکی از دسته‌چک‌ها خالی است. هیچ اطلاعاتی تغییر نکرد."
+                }
+                require(incomingChequeBookSeries.add(incomingBankAccountId to series)) {
+                    "بازیابی متوقف شد: یک شناسه سری دسته‌چک برای یک حساب بانکی در فایل پشتیبان تکرار شده است. هیچ اطلاعاتی تغییر نکرد."
+                }
+                val conflictsWithExisting = existingChequeBooks.any { existing ->
+                    existing.id != incomingId &&
+                        existing.bankAccountId == incomingBankAccountId &&
+                        normalizedChequeBookSeries(existing.seriesNumber) == series
+                }
+                require(!conflictsWithExisting) {
+                    "بازیابی متوقف شد: شناسه سری دسته‌چک در دستگاه مقصد برای همین حساب بانکی به دسته‌چک دیگری تعلق دارد. هیچ اطلاعاتی تغییر نکرد."
+                }
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("loans", currentData["loans"] as? List<Loan> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.loanName != incoming.optString("loanName") ||
+                old.bankName != incoming.optString("bankName") ||
+                old.totalAmount != incoming.optLong("totalAmount", 0L)
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        val existingInvoices = currentData["invoices"] as? List<Invoice> ?: emptyList()
+        val existingInvoicesById = existingInvoices.associateBy { it.id }
+        val existingInvoiceIdsByNumber = existingInvoices.associate { it.invoiceNumber to it.id }
+        root.optJSONArray("invoices")?.let { array ->
+            for (index in 0 until array.length()) {
+                val incoming = array.optJSONObject(index) ?: continue
+                val incomingId = incoming.optLong("id", 0L)
+                val incomingNumber = incoming.optString("invoiceNumber")
+                val sameId = existingInvoicesById[incomingId]
+                require(sameId == null || sameId.invoiceNumber == incomingNumber) {
+                    "بازیابی متوقف شد: شناسهٔ فاکتور با شماره فاکتور دیگری در دستگاه تداخل دارد. اطلاعات فعلی حفظ شد."
+                }
+                // A matching invoice number may have a different local ID on another device,
+                // but it must still identify the same invoice kind. Otherwise a purchase
+                // could be incorrectly treated as an existing sales invoice (or vice versa).
+                val sameNumberId = existingInvoiceIdsByNumber[incomingNumber]
+                val sameNumberInvoice = sameNumberId?.let(existingInvoicesById::get)
+                val incomingType = incoming.optString("type")
+                require(sameNumberInvoice == null || incomingType.isBlank() ||
+                    sameNumberInvoice.type == incomingType) {
+                    "بازیابی متوقف شد: شمارهٔ فاکتور در دستگاه برای نوع دیگری از فاکتور استفاده شده است. اطلاعات فعلی حفظ شد."
+                }
+                // upsertInvoicesDirect maps a valid cross-device source ID to the existing
+                // local invoice. An incoming ID already owned by another invoice is rejected above.
+            }
+        }
+        val existingInvoiceNumbers = existingInvoices.associate { it.id to it.invoiceNumber }
+        val incomingInvoiceNumbers = mutableMapOf<Long, String>()
+        root.optJSONArray("invoices")?.let { array ->
+            for (index in 0 until array.length()) {
+                val invoice = array.optJSONObject(index) ?: continue
+                incomingInvoiceNumbers[invoice.optLong("id", 0L)] = invoice.optString("invoiceNumber")
+            }
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("invoice_items", currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val oldNumber = existingInvoiceNumbers[old.invoiceId]
+            val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
+            val incomingPurchaseCost = if (!incoming.has("purchaseUnitCost")) {
+                old.purchaseUnitCost
+            } else if (incoming.isNull("purchaseUnitCost")) {
+                null
+            } else {
+                incoming.optLong("purchaseUnitCost", 0L)
+            }
+            val incomingRecognizedCost = if (!incoming.has("recognizedCost")) {
+                old.recognizedCost
+            } else if (incoming.isNull("recognizedCost")) {
+                null
+            } else {
+                incoming.optLong("recognizedCost", 0L)
+            }
+            val incomingRecognizedCostKnown =
+                incoming.optBoolean("recognizedCostKnown", old.recognizedCostKnown)
+            (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
+                old.productId != incoming.optLong("productId", old.productId) ||
+                old.productName != incoming.optString("productName", old.productName) ||
+                old.unit != incoming.optString("unit", old.unit) ||
+                old.quantity != incoming.optDouble("quantity", old.quantity) ||
+                old.unitPrice != incoming.optLong("unitPrice", old.unitPrice) ||
+                old.purchaseUnitCost != incomingPurchaseCost ||
+                old.recognizedCost != incomingRecognizedCost ||
+                old.recognizedCostKnown != incomingRecognizedCostKnown ||
+                old.discount != incoming.optLong("discount", old.discount) ||
+                old.totalPrice != incoming.optLong("totalPrice", old.totalPrice)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("payments", currentData["payments"] as? List<InvoicePayment> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val oldNumber = existingInvoiceNumbers[old.invoiceId]
+            val newNumber = incomingInvoiceNumbers[incoming.optLong("invoiceId", 0L)]
+            val incomingChequeId = if (!incoming.has("chequeId")) {
+                old.chequeId
+            } else if (incoming.isNull("chequeId")) {
+                null
+            } else {
+                incoming.optLong("chequeId", 0L).takeIf { it > 0L }
+            }
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
+            (oldNumber != null && newNumber != null && oldNumber != newNumber) ||
+                (incoming.has("amount") && old.amount != incoming.optLong("amount", old.amount)) ||
+                (incoming.has("method") && old.method != incoming.optString("method", old.method)) ||
+                (incoming.has("trackingNumber") && old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber)) ||
+                (incoming.has("chequeId") && old.chequeId != incomingChequeId) ||
+                (incoming.has("bankAccountId") && old.bankAccountId != incomingBankAccountId) ||
+                (incoming.optString("invoiceNumber").isNotBlank() &&
+                    old.invoiceNumber.isNotBlank() &&
+                    old.invoiceNumber != incoming.optString("invoiceNumber"))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("transactions", currentData["transactions"] as? List<FinancialTransaction> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val incomingPaymentId = if (!incoming.has("invoicePaymentId")) {
+                old.invoicePaymentId
+            } else if (incoming.isNull("invoicePaymentId")) {
+                null
+            } else {
+                incoming.optLong("invoicePaymentId", 0L).takeIf { it > 0L }
+            }
+            val incomingCustomerId = if (!incoming.has("customerId")) {
+                old.customerId
+            } else if (incoming.isNull("customerId")) {
+                null
+            } else {
+                incoming.optLong("customerId", 0L).takeIf { it > 0L }
+            }
+            val incomingBankAccountId = if (!incoming.has("bankAccountId")) {
+                old.bankAccountId
+            } else if (incoming.isNull("bankAccountId")) {
+                null
+            } else {
+                incoming.optLong("bankAccountId", 0L).takeIf { it > 0L }
+            }
+            val incomingToAccountId = if (!incoming.has("toBankAccountId")) {
+                old.toBankAccountId
+            } else if (incoming.isNull("toBankAccountId")) {
+                null
+            } else {
+                incoming.optLong("toBankAccountId", 0L).takeIf { it > 0L }
+            }
+            old.type != incoming.optString("type", old.type) ||
+                old.amount != incoming.optLong("amount", old.amount) ||
+                old.customerId != incomingCustomerId ||
+                old.customerName != incoming.optString("customerName", old.customerName) ||
+                old.bankAccountId != incomingBankAccountId ||
+                old.bankAccountName != incoming.optString("bankAccountName", old.bankAccountName) ||
+                old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber) ||
+                old.paymentMethod != incoming.optString("paymentMethod", old.paymentMethod) ||
+                old.trackingNumber != incoming.optString("trackingNumber", old.trackingNumber) ||
+                old.invoicePaymentId != incomingPaymentId ||
+                old.toBankAccountId != incomingToAccountId ||
+                old.category != incoming.optString("category", old.category) ||
+                old.description != incoming.optString("description", old.description) ||
+                (incoming.has("timestamp") && old.timestamp != incoming.optLong("timestamp", old.timestamp)) ||
+                (incoming.has("dateShamsi") && old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("stock_movements", currentData["stock_movements"] as? List<StockMovement> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            // Stock-movement IDs are also referenced by manual-stock costing events.
+            // Treat a reused ID with different movement details as a hard conflict;
+            // otherwise append-only restore could skip the movement but still import
+            // its costing event, leaving the audit trail detached.
+            old.productId != incoming.optLong("productId", old.productId) ||
+                (incoming.has("productName") && old.productName != incoming.optString("productName", old.productName)) ||
+                (incoming.has("type") && old.type != incoming.optString("type", old.type)) ||
+                (incoming.has("quantity") && old.quantity != incoming.optDouble("quantity", old.quantity)) ||
+                (incoming.has("previousStock") && old.previousStock != incoming.optDouble("previousStock", old.previousStock)) ||
+                (incoming.has("newStock") && old.newStock != incoming.optDouble("newStock", old.newStock)) ||
+                (incoming.has("unitPrice") && old.unitPrice != incoming.optLong("unitPrice", old.unitPrice)) ||
+                (incoming.has("referenceInvoiceNumber") && old.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber", old.referenceInvoiceNumber)) ||
+                (incoming.has("reason") && old.reason != incoming.optString("reason", old.reason)) ||
+                (incoming.has("timestamp") && old.timestamp != incoming.optLong("timestamp", old.timestamp)) ||
+                (incoming.has("dateShamsi") && old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi))
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            old.loanId != incoming.optLong("loanId", 0L) ||
+                old.dueDateShamsi != incoming.optString("dueDateShamsi") ||
+                old.amount != incoming.optLong("amount", 0L)
+        }
+        @Suppress("UNCHECKED_CAST")
+        check("audit_logs", currentData["audit_logs"] as? List<AuditLog> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            val incomingEntityId = if (!incoming.has("entityId")) {
+                old.entityId
+            } else if (incoming.isNull("entityId")) {
+                null
+            } else {
+                incoming.optLong("entityId")
+            }
+            old.action != incoming.optString("action", old.action) ||
+                old.entityType != incoming.optString("entityType", old.entityType) ||
+                old.entityId != incomingEntityId ||
+                old.description != incoming.optString("description", old.description) ||
+                old.timestamp != incoming.optLong("timestamp", old.timestamp) ||
+                old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi)
+        }
+    }
+
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
 
-            // Execute all insertions inside an atomic transaction to ensure ACID guarantees.
-            // If any error occurs, all changes will be rolled back cleanly.
+            // Keep the preflight snapshot, identity-conflict checks, and every restore
+            // write in one transaction so concurrent changes cannot invalidate the
+            // assumptions used to decide which records are safe to append.
             repository.runInTransaction {
+                val currentData = repository.getAllDataForBackup()
+                remapCustomerIdsForRestore(root, currentData)
+                remapBankAccountIdsForRestore(root, currentData)
+                remapChequeBookAndChequeIdsForRestore(root, currentData)
+                rejectIdentityConflicts(root, currentData)
+
+                // Restore is append-only for existing records: an older backup must never
+                // replace current balances, stock, cheque status, invoice settlements or history.
+                fun <T> onlyNewRecords(items: List<T>, existing: List<T>, idOf: (T) -> Long): List<T> {
+                    val existingIds = existing.mapTo(HashSet(), idOf)
+                    return items.filter { idOf(it) <= 0L || idOf(it) !in existingIds }
+                }
 
                 // Step 1: Settings (Preserve device security settings from current device)
                 if (root.has("settings")) {
@@ -403,7 +1307,7 @@ object BackupHelper {
                         )
                     }
                     if (accountsList.isNotEmpty()) {
-                        repository.insertAccountsDirect(accountsList)
+                        repository.insertAccountsDirect(onlyNewRecords(accountsList, currentData["accounts"] as? List<BankAccount> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -431,7 +1335,7 @@ object BackupHelper {
                         )
                     }
                     if (customersList.isNotEmpty()) {
-                        repository.insertCustomersDirect(customersList)
+                        repository.insertCustomersDirect(onlyNewRecords(customersList, currentData["customers"] as? List<Customer> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -460,7 +1364,7 @@ object BackupHelper {
                         )
                     }
                     if (productsList.isNotEmpty()) {
-                        repository.insertProductsDirect(productsList)
+                        repository.insertProductsDirect(onlyNewRecords(productsList, currentData["products"] as? List<Product> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -488,13 +1392,18 @@ object BackupHelper {
                                 subtotal = obj.optLong("subtotal", 0L),
                                 discountAmount = obj.optLong("discountAmount", 0L),
                                 taxAmount = obj.optLong("taxAmount", 0L),
+                                taxPercent = obj.optDouble("taxPercent", 0.0),
+                                purchaseTaxRecoverable = if (obj.has("purchaseTaxRecoverable") && !obj.isNull("purchaseTaxRecoverable")) obj.optBoolean("purchaseTaxRecoverable") else null,
                                 finalTotal = obj.optLong("finalTotal", 0L),
                                 paidAmount = obj.optLong("paidAmount", 0L),
                                 remainingBalance = obj.optLong("remainingBalance", 0L),
                                 paymentMethod = obj.optString("paymentMethod", "نقدی"),
                                 bankAccountId = if (obj.has("bankAccountId") && !obj.isNull("bankAccountId") && obj.getLong("bankAccountId") > 0) obj.getLong("bankAccountId") else null,
                                 status = obj.optString("status", "قطعی"),
-                                notes = obj.optString("notes")
+                                notes = obj.optString("notes"),
+                                sourceInvoiceId = if (obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId")) {
+                                    obj.optLong("sourceInvoiceId", 0L).takeIf { it > 0L }?.let { invoiceIdMap[it] ?: it }
+                                } else null
                             )
                         )
                     }
@@ -509,6 +1418,56 @@ object BackupHelper {
                 }
 
                 // Step 6: Invoice Items (Foreign Key -> invoices.id)
+                // Existing invoices are append-only during restore: never import their old line items or payments.
+                // This also covers legacy backups whose child rows have id=0.
+                @Suppress("UNCHECKED_CAST")
+                val existingInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                    .mapTo(HashSet()) { it.id }
+                val sourceInvoiceItemIdMap = mutableMapOf<Long, Long>()
+                if (hasInvoiceItems) {
+                    val incomingItems = root.getJSONArray("invoice_items")
+                    val referencedSourceItemIds = buildSet<Long> {
+                        for (index in 0 until incomingItems.length()) {
+                            val incomingItem = incomingItems.optJSONObject(index) ?: continue
+                            val sourceItemId = incomingItem.optLong("sourceInvoiceItemId", 0L)
+                            if (sourceItemId > 0L) add(sourceItemId)
+                        }
+                    }
+                    val localItems = currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()
+                    for (index in 0 until incomingItems.length()) {
+                        val sourceItem = incomingItems.optJSONObject(index) ?: continue
+                        val sourceItemId = sourceItem.optLong("id", 0L)
+                        if (sourceItemId <= 0L) continue
+                        val rawInvoiceId = sourceItem.optLong("invoiceId", 0L)
+                        val mappedInvoiceId = invoiceIdMap[rawInvoiceId] ?: rawInvoiceId
+                        if (mappedInvoiceId !in existingInvoiceIds) continue
+                        val candidates = localItems.filter { local ->
+                            local.invoiceId == mappedInvoiceId &&
+                                local.productId == sourceItem.optLong("productId", local.productId) &&
+                                local.productName == sourceItem.optString("productName", local.productName) &&
+                                local.unit == sourceItem.optString("unit", local.unit) &&
+                                local.quantity == sourceItem.optDouble("quantity", local.quantity) &&
+                                local.unitPrice == sourceItem.optLong("unitPrice", local.unitPrice) &&
+                                (!sourceItem.has("purchaseUnitCost") ||
+                                    local.purchaseUnitCost == if (sourceItem.isNull("purchaseUnitCost")) null
+                                    else sourceItem.optLong("purchaseUnitCost", 0L)) &&
+                                (!sourceItem.has("recognizedCost") ||
+                                    local.recognizedCost == if (sourceItem.isNull("recognizedCost")) null
+                                    else sourceItem.optLong("recognizedCost", 0L)) &&
+                                (!sourceItem.has("recognizedCostKnown") ||
+                                    local.recognizedCostKnown == sourceItem.optBoolean("recognizedCostKnown")) &&
+                                local.discount == sourceItem.optLong("discount", local.discount) &&
+                                local.totalPrice == sourceItem.optLong("totalPrice", local.totalPrice)
+                        }
+                        if (candidates.size == 1) {
+                            sourceInvoiceItemIdMap[sourceItemId] = candidates.single().id
+                        } else if (sourceItemId in referencedSourceItemIds) {
+                            throw IllegalArgumentException(
+                                "بازیابی متوقف شد: ردیف فاکتور اصلی برای اتصال برگشت به‌صورت یکتا پیدا نشد."
+                            )
+                        }
+                    }
+                }
                 // If invoice_items key is absent in JSON, current database items are safely preserved.
                 if (hasInvoiceItems) {
                     val itemArray = root.getJSONArray("invoice_items")
@@ -527,13 +1486,32 @@ object BackupHelper {
                                 unit = obj.optString("unit", "عدد"),
                                 quantity = obj.optDouble("quantity", 1.0),
                                 unitPrice = obj.optLong("unitPrice", 0L),
+                                purchaseUnitCost = if (obj.has("purchaseUnitCost") && !obj.isNull("purchaseUnitCost")) {
+                                    obj.optLong("purchaseUnitCost", 0L)
+                                } else null,
+                                sourceInvoiceItemId = if (obj.has("sourceInvoiceItemId") && !obj.isNull("sourceInvoiceItemId")) {
+                                    obj.optLong("sourceInvoiceItemId", 0L).takeIf { it > 0L }
+                                        ?.let { sourceInvoiceItemIdMap[it] ?: it }
+                                } else null,
+                                recognizedCost = if (obj.has("recognizedCost") && !obj.isNull("recognizedCost")) {
+                                    obj.optLong("recognizedCost", 0L)
+                                } else null,
+                                recognizedCostKnown = obj.optBoolean("recognizedCostKnown", false),
                                 discount = obj.optLong("discount", 0L),
                                 totalPrice = obj.optLong("totalPrice", 0L)
                             )
                         )
                     }
                     if (itemsList.isNotEmpty()) {
-                        repository.insertInvoiceItemsDirect(itemsList)
+                        val itemsForNewInvoices = itemsList.filter { it.invoiceId !in existingInvoiceIds }
+                        val localItemIds = (currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList())
+                            .mapTo(HashSet()) { it.id }
+                        require(itemsForNewInvoices.none { it.id > 0L && it.id in localItemIds }) {
+                            "بازیابی متوقف شد: شناسه یکی از ردیف‌های فاکتور با ردیف دیگری در دستگاه مقصد تداخل دارد."
+                        }
+                        repository.insertInvoiceItemsDirect(
+                            onlyNewRecords(itemsForNewInvoices, currentData["invoice_items"] as? List<InvoiceItem> ?: emptyList()) { it.id }
+                        )
                     }
                 }
 
@@ -563,7 +1541,12 @@ object BackupHelper {
                         )
                     }
                     if (paymentsList.isNotEmpty()) {
-                        repository.insertInvoicePayments(paymentsList)
+                        repository.insertInvoicePayments(
+                            onlyNewRecords(
+                                paymentsList.filter { it.invoiceId !in existingInvoiceIds },
+                                currentData["payments"] as? List<InvoicePayment> ?: emptyList()
+                            ) { it.id }
+                        )
                     }
                 }
 
@@ -592,7 +1575,7 @@ object BackupHelper {
                         )
                     }
                     if (movementsList.isNotEmpty()) {
-                        repository.insertStockMovementsDirect(movementsList)
+                        repository.insertStockMovementsDirect(onlyNewRecords(movementsList, currentData["stock_movements"] as? List<StockMovement> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -618,14 +1601,56 @@ object BackupHelper {
                                 trackingNumber = obj.optString("trackingNumber"),
                                 description = obj.optString("description"),
                                 timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-                                dateShamsi = obj.optString("dateShamsi")
+                                dateShamsi = obj.optString("dateShamsi"),
+                                invoicePaymentId = if (obj.has("invoicePaymentId") && !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) obj.optLong("invoicePaymentId") else null,
+                                toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
                             )
                         )
                     }
                     if (transactionsList.isNotEmpty()) {
-                        repository.insertTransactionsDirect(transactionsList)
+                        // When an incoming invoice is matched to an invoice already on this device
+                        // (usually by invoice number), its payment rows are intentionally not imported.
+                        // Do not import their linked ledger transactions either, or cross-device
+                        // restores can duplicate the same invoice settlement in financial reports.
+                        // Cheque lifecycle events without invoicePaymentId remain restorable even
+                        // when they reference that invoice; they represent separate real-world events.
+                        // Only IDs carried by incoming payments that map to an already-existing
+                        // invoice are safe identity matches. Including every local payment ID here
+                        // can drop a valid transaction from a different invoice when two devices
+                        // independently generated the same numeric payment ID.
+                        val paymentIdsForExistingInvoices = buildSet<Long> {
+                            root.optJSONArray("payments")?.let { incomingPayments ->
+                                for (index in 0 until incomingPayments.length()) {
+                                    val payment = incomingPayments.optJSONObject(index) ?: continue
+                                    val paymentId = payment.optLong("id", 0L)
+                                    val rawInvoiceId = payment.optLong("invoiceId", 0L)
+                                    val mappedInvoiceId = invoiceIdMap[rawInvoiceId] ?: rawInvoiceId
+                                    if (paymentId > 0L && mappedInvoiceId in existingInvoiceIds) {
+                                        add(paymentId)
+                                    }
+                                }
+                            }
+                        }
+                        val existingInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                            .mapTo(HashSet()) { it.invoiceNumber }
+                        val transactionsToRestore = transactionsList.filterNot { transaction ->
+                            transaction.invoicePaymentId != null &&
+                                (transaction.invoicePaymentId in paymentIdsForExistingInvoices ||
+                                    transaction.referenceInvoiceNumber in existingInvoiceNumbers)
+                        }
+                        repository.insertTransactionsDirect(
+                            onlyNewRecords(
+                                transactionsToRestore,
+                                currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
+                            ) { it.id }
+                        )
                     }
                 }
+
+                // Validate every cheque book touched by newly restored cheque records.
+                // This remains inside the restore transaction so any mismatch rolls back
+                // the entire append instead of leaving a partially restored cheque ledger.
+                val chequeBookIdsToValidate = linkedSetOf<Long>()
 
                 // Step 10: Cheques
                 if (root.has("cheques")) {
@@ -666,7 +1691,14 @@ object BackupHelper {
                         )
                     }
                     if (chequesList.isNotEmpty()) {
-                        repository.insertChequesDirect(chequesList)
+                        val newCheques = onlyNewRecords(
+                            chequesList,
+                            currentData["cheques"] as? List<Cheque> ?: emptyList()
+                        ) { it.id }
+                        // Legacy backups may intentionally retain a chequeBookId whose
+                        // cheque book was deleted in an older app version. Preserve that
+                        // historical reference; only validate complete books restored below.
+                        repository.insertChequesDirect(newCheques)
                     }
                 }
 
@@ -688,13 +1720,76 @@ object BackupHelper {
                                 usedLeaves = obj.optInt("usedLeaves", 0),
                                 issueDateShamsi = obj.optString("issueDateShamsi"),
                                 notes = obj.optString("notes"),
-                                isActive = obj.optBoolean("isActive", true)
+                                isActive = obj.optBoolean("isActive", true),
+                                voidedLeafNumbers = obj.optString("voidedLeafNumbers", "")
                             )
                         )
                     }
                     if (booksList.isNotEmpty()) {
-                        repository.insertChequeBooksDirect(booksList)
+                        val newBooks = onlyNewRecords(
+                            booksList,
+                            currentData["cheque_books"] as? List<ChequeBook> ?: emptyList()
+                        ) { it.id }
+                        require(newBooks.all { it.id > 0L }) {
+                            "شناسه دسته‌چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد."
+                        }
+                        repository.insertChequeBooksDirect(newBooks)
+                        chequeBookIdsToValidate.addAll(newBooks.map { it.id })
                     }
+                }
+
+                if (chequeBookIdsToValidate.isNotEmpty()) {
+                    repository.validateChequeBookLedgersForRestore(chequeBookIdsToValidate)
+                }
+
+                // Step 11a: Cheque transfer ledger. Restore only when every link resolves.
+                if (root.has("cheque_transfers")) {
+                    val transferArray = root.getJSONArray("cheque_transfers")
+                    val transfers = mutableListOf<ChequeTransferRecord>()
+                    val knownChequeIds = (currentData["cheques"] as? List<Cheque> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("cheques")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("invoices")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownPaymentIds = (currentData["payments"] as? List<InvoicePayment> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("payments")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownTransactionIds = (currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("transactions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    for (i in 0 until transferArray.length()) {
+                        val obj = transferArray.getJSONObject(i)
+                        val chequeId = obj.optLong("chequeId", 0L)
+                        val sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L).takeIf { obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId") }
+                        val sourcePaymentId = obj.optLong("sourceInvoicePaymentId", 0L).takeIf { obj.has("sourceInvoicePaymentId") && !obj.isNull("sourceInvoicePaymentId") }
+                        val destinationInvoiceId = obj.optLong("destinationInvoiceId", 0L).takeIf { obj.has("destinationInvoiceId") && !obj.isNull("destinationInvoiceId") }
+                        val destinationPaymentId = obj.optLong("destinationInvoicePaymentId", 0L).takeIf { obj.has("destinationInvoicePaymentId") && !obj.isNull("destinationInvoicePaymentId") }
+                        val destinationTransactionId = obj.optLong("destinationFinancialTransactionId", 0L).takeIf { obj.has("destinationFinancialTransactionId") && !obj.isNull("destinationFinancialTransactionId") }
+                        val reversalTransactionId = obj.optLong("reversalFinancialTransactionId", 0L).takeIf { obj.has("reversalFinancialTransactionId") && !obj.isNull("reversalFinancialTransactionId") }
+                        require(chequeId in knownChequeIds &&
+                            (sourceInvoiceId == null || sourceInvoiceId in knownInvoiceIds) &&
+                            (sourcePaymentId == null || sourcePaymentId in knownPaymentIds) &&
+                            (destinationInvoiceId == null || destinationInvoiceId in knownInvoiceIds) &&
+                            (destinationPaymentId == null || destinationPaymentId in knownPaymentIds) &&
+                            (destinationTransactionId == null || destinationTransactionId in knownTransactionIds) &&
+                            (reversalTransactionId == null || reversalTransactionId in knownTransactionIds)) {
+                            "شناسه‌های مرتبط با گردش چک در فایل پشتیبان قابل تطبیق نیستند؛ بازیابی برای جلوگیری از اتصال اشتباه متوقف شد."
+                        }
+                        transfers.add(ChequeTransferRecord(
+                            id = obj.optLong("id", 0L), chequeId = chequeId,
+                            sourceInvoiceId = sourceInvoiceId, sourceInvoicePaymentId = sourcePaymentId,
+                            destinationType = obj.optString("destinationType"),
+                            destinationInvoiceId = destinationInvoiceId,
+                            destinationInvoicePaymentId = destinationPaymentId,
+                            destinationFinancialTransactionId = destinationTransactionId,
+                            recipientName = obj.optString("recipientName"), amount = obj.optLong("amount", 0L),
+                            transferredDateShamsi = obj.optString("transferredDateShamsi"),
+                            notes = obj.optString("notes"), status = obj.optString("status", ChequeTransferStatus.ACTIVE),
+                            returnedDateShamsi = obj.optString("returnedDateShamsi"),
+                            reversalFinancialTransactionId = reversalTransactionId,
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        ))
+                    }
+                    val newTransfers = onlyNewRecords(transfers, currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()) { it.id }
+                    require(newTransfers.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
+                    if (newTransfers.isNotEmpty()) repository.insertChequeTransfersDirect(newTransfers)
                 }
 
                 // Step 12: Notes (دفتر یادداشت)
@@ -719,7 +1814,7 @@ object BackupHelper {
                         )
                     }
                     if (notesList.isNotEmpty()) {
-                        repository.insertNotesDirect(notesList)
+                        repository.insertNotesDirect(onlyNewRecords(notesList, currentData["notes"] as? List<Note> ?: emptyList()) { it.id })
                     }
                 }
 
@@ -731,7 +1826,7 @@ object BackupHelper {
                         val o = array.getJSONObject(i)
                         list.add(Loan(id=o.optLong("id"), loanName=o.optString("loanName"), bankName=o.optString("bankName"), totalAmount=o.optLong("totalAmount"), notes=o.optString("notes"), createdAt=o.optLong("createdAt", System.currentTimeMillis()), createdDateShamsi=o.optString("createdDateShamsi")))
                     }
-                    if (list.isNotEmpty()) repository.insertLoansDirect(list)
+                    if (list.isNotEmpty()) repository.insertLoansDirect(onlyNewRecords(list, currentData["loans"] as? List<Loan> ?: emptyList()) { it.id })
                 }
                 if (root.has("loan_installments")) {
                     val array = root.getJSONArray("loan_installments")
@@ -741,7 +1836,7 @@ object BackupHelper {
                         val paidAt = if (o.isNull("paidAt")) null else o.optLong("paidAt")
                         list.add(LoanInstallment(id=o.optLong("id"), loanId=o.optLong("loanId"), dueDateShamsi=o.optString("dueDateShamsi"), amount=o.optLong("amount"), isPaid=o.optBoolean("isPaid", false), paidAt=paidAt, notes=o.optString("notes")))
                     }
-                    if (list.isNotEmpty()) repository.insertLoanInstallmentsDirect(list)
+                    if (list.isNotEmpty()) repository.insertLoanInstallmentsDirect(onlyNewRecords(list, currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList()) { it.id })
                 }
                 if (root.has("audit_logs")) {
                     val array = root.getJSONArray("audit_logs")
@@ -751,8 +1846,157 @@ object BackupHelper {
                         val entityId = if (o.isNull("entityId")) null else o.optLong("entityId")
                         list.add(AuditLog(id=o.optLong("id"), action=o.optString("action"), entityType=o.optString("entityType"), entityId=entityId, description=o.optString("description"), timestamp=o.optLong("timestamp", System.currentTimeMillis()), dateShamsi=o.optString("dateShamsi")))
                     }
-                    if (list.isNotEmpty()) repository.insertAuditLogsDirect(list)
+                    if (list.isNotEmpty()) repository.insertAuditLogsDirect(onlyNewRecords(list, currentData["audit_logs"] as? List<AuditLog> ?: emptyList()) { it.id })
                 }
+
+                // Step 14: Restore the costing ledger only after products are present.
+                // Replaying the events validates every persisted calculation; an existing
+                // local ledger is never overwritten or partially merged.
+                if (root.has("inventory_cost_balances") || root.has("inventory_cost_movements")) {
+                    val balanceArray = root.optJSONArray("inventory_cost_balances")
+                        ?: throw IllegalArgumentException("بخش مانده‌های بهای موجودی در فایل پشتیبان معتبر نیست.")
+                    val movementArray = root.optJSONArray("inventory_cost_movements")
+                        ?: throw IllegalArgumentException("بخش رویدادهای بهای موجودی در فایل پشتیبان معتبر نیست.")
+                    val balances = buildList {
+                        for (index in 0 until balanceArray.length()) {
+                            val obj = balanceArray.getJSONObject(index)
+                            add(InventoryCostBalance(
+                                productId = obj.getLong("productId"),
+                                quantity = obj.getDouble("quantity"),
+                                inventoryValue = obj.getLong("inventoryValue"),
+                                averageUnitCost = obj.getLong("averageUnitCost"),
+                                lastKnownUnitCost = obj.getLong("lastKnownUnitCost"),
+                                hasKnownUnitCost = obj.getBoolean("hasKnownUnitCost"),
+                                updatedAt = obj.getLong("updatedAt"),
+                                knownQuantity = obj.getDouble("knownQuantity"),
+                                unknownQuantity = obj.getDouble("unknownQuantity"),
+                                shortageQuantity = obj.getDouble("shortageQuantity"),
+                                knownInventoryValue = obj.getLong("knownInventoryValue"),
+                                shortageProvisionalValue = obj.getLong("shortageProvisionalValue")
+                            ))
+                        }
+                    }
+                    val movements = buildList {
+                        for (index in 0 until movementArray.length()) {
+                            val obj = movementArray.getJSONObject(index)
+                            val rawSourceKey = obj.getString("sourceKey")
+                            val rawSourceId = obj.getLong("sourceId")
+                            val rawSourceLineId = obj.getLong("sourceLineId")
+                            val invoiceSource = Regex("^invoice:(\\d+):line:(\\d+)$").matchEntire(rawSourceKey)
+                            val manualStockSource = Regex("^manual-stock:(\\d+)$").matchEntire(rawSourceKey)
+                            if (rawSourceKey.startsWith("manual-stock:")) {
+                                require(manualStockSource != null) {
+                                    "شناسه منبع اصلاح دستی موجودی در دفتر بهای موجودی معتبر نیست."
+                                }
+                                val stockMovementId = manualStockSource.groupValues[1].toLong()
+                                require(stockMovementId == rawSourceId && rawSourceLineId == 0L) {
+                                    "ارتباط شناسه گردش انبار و رویداد اصلاح دستی موجودی ناسازگار است."
+                                }
+                                val stockArray = root.optJSONArray("stock_movements")
+                                    ?: throw IllegalArgumentException("گردش انبار مرتبط با اصلاح دستی در فایل پشتیبان وجود ندارد.")
+                                val matchingStockMovement = (0 until stockArray.length())
+                                    .asSequence()
+                                    .mapNotNull { stockArray.optJSONObject(it) }
+                                    .firstOrNull { movement ->
+                                        movement.optLong("id", 0L) == stockMovementId &&
+                                            movement.optLong("productId", 0L) == obj.getLong("productId")
+                                    }
+                                require(matchingStockMovement != null) {
+                                    "سند گردش انبار متناظر با رویداد اصلاح دستی موجودی پیدا نشد."
+                                }
+                                val stockQuantity = matchingStockMovement.optDouble("quantity", Double.NaN)
+                                val previousStock = matchingStockMovement.optDouble("previousStock", Double.NaN)
+                                val newStock = matchingStockMovement.optDouble("newStock", Double.NaN)
+                                val eventQuantity = obj.getDouble("quantityDelta")
+                                val movementType = matchingStockMovement.optString("type")
+                                val expectedSourceType = if (stockQuantity > 0.0) {
+                                    MovingAverageCosting.EventKind.RECEIPT.name
+                                } else {
+                                    MovingAverageCosting.EventKind.ISSUE.name
+                                }
+                                val movementTypeMatches = when {
+                                    movementType == "اصلاح_موجودی" -> true
+                                    stockQuantity > 0.0 -> movementType == "ورود_دستی"
+                                    stockQuantity < 0.0 -> movementType in setOf("خروج_دستی", "ضایعات")
+                                    else -> false
+                                }
+                                val stockTolerance = 1e-8 * maxOf(
+                                    1.0,
+                                    kotlin.math.abs(previousStock),
+                                    kotlin.math.abs(newStock),
+                                    kotlin.math.abs(stockQuantity)
+                                )
+                                require(
+                                    stockQuantity.isFinite() && stockQuantity != 0.0 &&
+                                        previousStock.isFinite() && newStock.isFinite() &&
+                                        kotlin.math.abs((newStock - previousStock) - stockQuantity) <= stockTolerance &&
+                                        movementTypeMatches &&
+                                        stockQuantity == eventQuantity &&
+                                        obj.getString("sourceType") == expectedSourceType
+                                ) {
+                                    "مقدار، نوع یا مانده قبل و بعد سند اصلاح دستی با رویداد بهای موجودی سازگار نیست."
+                                }
+                            }
+                            val mappedSourceId: Long
+                            val mappedSourceLineId: Long
+                            val mappedSourceKey: String
+                            if (rawSourceKey.startsWith("invoice:")) {
+                                require(invoiceSource != null) {
+                                    "شناسه منبع یکی از رویدادهای فاکتور در دفتر بهای موجودی معتبر نیست."
+                                }
+                                val keyInvoiceId = invoiceSource.groupValues[1].toLong()
+                                val keyLineId = invoiceSource.groupValues[2].toLong()
+                                require(keyInvoiceId == rawSourceId && keyLineId == rawSourceLineId) {
+                                    "ارتباط شناسه فاکتور و ردیف در رویداد بهای موجودی ناسازگار است."
+                                }
+                                mappedSourceId = invoiceIdMap[rawSourceId] ?: rawSourceId
+                                mappedSourceLineId = sourceInvoiceItemIdMap[rawSourceLineId] ?: rawSourceLineId
+                                if (mappedSourceId in existingInvoiceIds && rawSourceLineId > 0L) {
+                                    require(sourceInvoiceItemIdMap.containsKey(rawSourceLineId)) {
+                                        "ردیف فاکتور مقصد برای اتصال رویداد بهای موجودی به‌صورت یکتا پیدا نشد."
+                                    }
+                                }
+                                mappedSourceKey = "invoice:$mappedSourceId:line:$mappedSourceLineId"
+                            } else {
+                                // Manual stock events use StockMovement IDs; opening events use zero.
+                                // Their source IDs must never be interpreted as invoice IDs.
+                                mappedSourceId = rawSourceId
+                                mappedSourceLineId = rawSourceLineId
+                                mappedSourceKey = rawSourceKey
+                            }
+                            add(InventoryCostMovement(
+                                id = 0L,
+                                productId = obj.getLong("productId"),
+                                sourceKey = mappedSourceKey,
+                                sourceType = obj.getString("sourceType"),
+                                sourceId = mappedSourceId,
+                                sourceLineId = mappedSourceLineId,
+                                occurredAt = obj.getLong("occurredAt"),
+                                sequence = obj.getLong("sequence"),
+                                quantityDelta = obj.getDouble("quantityDelta"),
+                                unitCost = obj.getLong("unitCost"),
+                                totalCost = if (obj.has("totalCost") && !obj.isNull("totalCost")) obj.getLong("totalCost") else null,
+                                recognizedCost = obj.getLong("recognizedCost"),
+                                costVariance = obj.getLong("costVariance"),
+                                unitCostKnown = obj.getBoolean("unitCostKnown"),
+                                recognizedCostKnown = obj.getBoolean("recognizedCostKnown"),
+                                costVarianceKnown = obj.getBoolean("costVarianceKnown"),
+                                resultingQuantity = obj.getDouble("resultingQuantity"),
+                                resultingInventoryValue = obj.getLong("resultingInventoryValue"),
+                                averageUnitCost = obj.getLong("averageUnitCost"),
+                                lastKnownUnitCost = obj.getLong("lastKnownUnitCost"),
+                                resultingKnownQuantity = obj.getDouble("resultingKnownQuantity"),
+                                resultingUnknownQuantity = obj.getDouble("resultingUnknownQuantity"),
+                                resultingShortageQuantity = obj.getDouble("resultingShortageQuantity"),
+                                resultingKnownInventoryValue = obj.getLong("resultingKnownInventoryValue"),
+                                resultingShortageProvisionalValue = obj.getLong("resultingShortageProvisionalValue"),
+                                resultingHasKnownUnitCost = obj.getBoolean("resultingHasKnownUnitCost")
+                            ))
+                        }
+                    }
+                    repository.restoreInventoryCostLedger(balances, movements)
+                }
+
             }
 
             true

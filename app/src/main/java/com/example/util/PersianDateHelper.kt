@@ -5,6 +5,97 @@ import java.util.Date
 
 object PersianDateHelper {
 
+    /**
+     * Validates Solar Hijri dates with the Jalali calendar's 33-year break
+     * calculation. This avoids relying on a non-existent Android ICU PersianCalendar.
+     */
+    fun isValidPersianDate(year: Int, month: Int, day: Int): Boolean {
+        if (year !in 1..3000 || month !in 1..12 || day < 1) return false
+        val maxDay = when (month) {
+            in 1..6 -> 31
+            in 7..11 -> 30
+            12 -> if (isJalaliLeapYear(year)) 30 else 29
+            else -> return false
+        }
+        return day <= maxDay
+    }
+
+    /** Adds date separators automatically while the user enters up to 8 digits. */
+    fun formatDateInput(raw: String): String {
+        val digits = toEnglishDigits(raw).filter(Char::isDigit).take(8)
+        val formatted = buildString {
+            append(digits.take(4))
+            if (digits.length > 4) {
+                append('/')
+                append(digits.substring(4, minOf(6, digits.length)))
+            }
+            if (digits.length > 6) {
+                append('/')
+                append(digits.substring(6))
+            }
+        }
+        return toPersianDigits(formatted)
+    }
+
+    /** Returns a canonical YYYY/MM/DD date or rejects an invalid Solar Hijri date. */
+    fun normalizeAndValidateDate(value: String): String {
+        val digits = toEnglishDigits(value.trim()).replace('-', '/').replace('.', '/')
+        val parts = when {
+            digits.contains('/') -> digits.split('/')
+            digits.length == 8 && digits.all(Char::isDigit) ->
+                listOf(digits.substring(0, 4), digits.substring(4, 6), digits.substring(6, 8))
+            else -> emptyList()
+        }
+        require(parts.size == 3 && parts.all { it.isNotBlank() }) {
+            "تاریخ را به شکل سال/ماه/روز کامل وارد کنید."
+        }
+        val year = parts[0].toIntOrNull() ?: throw IllegalArgumentException("سال تاریخ معتبر نیست.")
+        val month = parts[1].toIntOrNull() ?: throw IllegalArgumentException("ماه تاریخ معتبر نیست.")
+        val day = parts[2].toIntOrNull() ?: throw IllegalArgumentException("روز تاریخ معتبر نیست.")
+        require(year in 1300..1500 && isValidPersianDate(year, month, day)) {
+            "تاریخ شمسی معتبر نیست؛ لطفاً تاریخ صحیح وارد کنید."
+        }
+        return String.format(java.util.Locale.US, "%04d/%02d/%02d", year, month, day)
+    }
+
+    private val JALALI_YEAR_BREAKS = intArrayOf(
+        -61, 9, 38, 199, 426, 686, 756, 818, 1111, 1181,
+        1210, 1635, 2060, 2097, 2192, 2262, 2324, 2394,
+        2456, 3178
+    )
+
+    private fun isJalaliLeapYear(year: Int): Boolean {
+        var leapJ = -14
+        var jp = JALALI_YEAR_BREAKS[0]
+        var jump = 0
+
+        for (index in 1 until JALALI_YEAR_BREAKS.size) {
+            val jm = JALALI_YEAR_BREAKS[index]
+            jump = jm - jp
+            if (year < jm) break
+            leapJ += (jump / 33) * 8 + (jump % 33) / 4
+            jp = jm
+        }
+
+        val n = year - jp
+        leapJ += (n / 33) * 8 + ((n % 33) + 3) / 4
+        if (jump % 33 == 4 && jump - n == 4) leapJ++
+
+        val gregorianYear = year + 621
+        val leapG = gregorianYear / 4 -
+            ((gregorianYear / 100 + 1) * 3) / 4 - 150
+        val marchDay = 20 + leapJ - leapG
+
+        var adjustedN = n
+        if (jump - adjustedN < 6) {
+            adjustedN = adjustedN - jump + ((jump + 4) / 33) * 33
+        }
+
+        var leap = (((adjustedN + 1) % 33) - 1) % 4
+        if (leap == -1) leap = 4
+        return leap == 0
+    }
+
     private val PERSIAN_MONTH_NAMES = arrayOf(
         "فروردین", "اردیبهشت", "خرداد",
         "تیر", "مرداد", "شهریور",

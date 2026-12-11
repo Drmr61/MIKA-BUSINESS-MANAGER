@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.*
 import com.example.data.repository.BusinessRepository
+import com.example.data.repository.MovingAverageCosting
 import com.example.util.BackupHelper
 import com.example.util.BiometricAvailability
 import com.example.util.PersianDateHelper
@@ -33,23 +34,229 @@ enum class DateFilter(val title: String) {
     THIS_WEEK("این هفته"),
     THIS_MONTH("این ماه"),
     THIS_YEAR("امسال"),
-    ALL("همه زمان‌ها")
+    ALL("همه زمان‌ها"),
+    CUSTOM("بازه دلخواه")
+}
+
+internal fun sumFinancialAmounts(amounts: Iterable<Long>): Long =
+    amounts.fold(0L, Math::addExact)
+
+internal fun dashboardMetricsSafely(calculate: () -> DashboardMetrics): DashboardMetrics = try {
+    calculate()
+} catch (_: ArithmeticException) {
+    DashboardMetrics(calculationError = "محدوده محاسبات مالی از ظرفیت عددی مجاز خارج شده است؛ اطلاعات مالی را بررسی کنید.")
+} catch (_: IllegalArgumentException) {
+    DashboardMetrics(calculationError = "یکی از مقادیر مالی یا موجودی نامعتبر است؛ اطلاعات ثبت‌شده را بررسی کنید.")
+}
+
+internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
+    val hasBreakdown = invoice.subtotal != 0L ||
+        invoice.discountAmount != 0L ||
+        invoice.taxAmount != 0L
+    return if (hasBreakdown) {
+        Math.subtractExact(invoice.subtotal, invoice.discountAmount).coerceAtLeast(0L)
+    } else {
+        // Older/manual records may not contain the subtotal breakdown.
+        invoice.finalTotal
+    }
+}
+
+internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
+    var netSales = 0L
+    var netPurchases = 0L
+    invoices.filter { it.status == "قطعی" }.forEach { invoice ->
+        val netAmount = invoiceNetAmountBeforeTax(invoice)
+        when (invoice.type) {
+            "فروش" -> netSales = Math.addExact(netSales, netAmount)
+            "برگشت_فروش" -> netSales = Math.subtractExact(netSales, netAmount)
+            "خرید" -> netPurchases = Math.addExact(netPurchases, netAmount)
+            "برگشت_خرید" -> netPurchases = Math.subtractExact(netPurchases, netAmount)
+        }
+    }
+    return netSales to netPurchases
+}
+
+internal data class ProductStockShortage(
+    val productName: String,
+    val unit: String,
+    val requestedQuantity: Double,
+    val availableQuantity: Double
+)
+
+internal fun calculateStockShortages(
+    invoiceItems: List<InvoiceItem>,
+    products: List<Product>,
+    previouslySavedItems: List<InvoiceItem> = emptyList()
+): List<ProductStockShortage> {
+    val productsById = products.associateBy { it.id }
+    val previousQuantities = previouslySavedItems.groupBy { it.productId }
+        .mapValues { (_, rows) -> MovingAverageCosting.sumQuantities(rows.map { it.quantity }) }
+
+    return invoiceItems.groupBy { it.productId }.mapNotNull { (productId, rows) ->
+        val product = productsById[productId] ?: return@mapNotNull null
+        if (product.isService) return@mapNotNull null
+        val requested = MovingAverageCosting.sumQuantities(rows.map { it.quantity })
+        val available = product.currentStock + (previousQuantities[productId] ?: 0.0)
+        require(available.isFinite()) { "محاسبه موجودی قابل دسترس از محدوده عددی معتبر خارج است." }
+        if (requested > available + 1e-9) {
+            ProductStockShortage(product.name, product.unit, requested, available)
+        } else null
+    }
+}
+
+internal fun calculateNetProfit(grossProfit: Long, totalExpenses: Long, otherIncome: Long): Long =
+    Math.subtractExact(Math.addExact(grossProfit, otherIncome), totalExpenses)
+
+internal fun calculateCostOfGoodsSold(totalSales: Long, grossProfit: Long): Long =
+    Math.subtractExact(totalSales, grossProfit)
+
+internal fun matchesCustomPersianDateRange(timestamp: Long, startDate: String, endDate: String): Boolean {
+    val start = runCatching { PersianDateHelper.normalizeAndValidateDate(startDate) }.getOrNull() ?: return false
+    val end = runCatching { PersianDateHelper.normalizeAndValidateDate(endDate) }.getOrNull() ?: return false
+    if (start > end) return false
+    val date = PersianDateHelper.formatTimestampToPersian(timestamp)
+    return date >= start && date <= end
+}
+
+internal data class InvoiceGrossProfit(
+    val invoiceId: Long,
+    val invoiceNumber: String,
+    val timestamp: Long,
+    val type: String,
+    /** Signed revenue: sales are positive and sales returns are negative. */
+    val netRevenue: Long,
+    /** Signed COGS: sales are positive and sales returns reverse the cost. Null means incomplete. */
+    val costOfGoodsSold: Long?,
+    /** Null means at least one line has no trustworthy historical cost. */
+    val grossProfit: Long?,
+    val unknownCostLineCount: Int
+)
+
+internal data class GrossProfitCalculation(
+    /** Sum of complete invoice margins only; not a final profit if any invoice is incomplete. */
+    val knownAmount: Long,
+    val isComplete: Boolean,
+    val unknownCostLineCount: Int
+)
+
+internal fun calculateInvoiceGrossProfits(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>
+): List<InvoiceGrossProfit> {
+    val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
+    return invoices.asSequence()
+        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .map { invoice ->
+            var knownCost = 0L
+            var unknownCostLineCount = 0
+            itemsByInvoice[invoice.id].orEmpty().forEach { item ->
+                // Prefer exact finalized COGS; legacy rows may use only their stored historical unit cost.
+                if (!item.quantity.isFinite() || item.quantity <= 0.0) {
+                    unknownCostLineCount++
+                } else if (item.recognizedCostKnown) {
+                    val recognizedCost = item.recognizedCost
+                    if (recognizedCost == null || recognizedCost < 0L) {
+                        unknownCostLineCount++
+                    } else {
+                        knownCost = Math.addExact(knownCost, recognizedCost)
+                    }
+                } else {
+                    val unitCost = item.purchaseUnitCost
+                    val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
+                    if (unitCost == null || unitCost < 0L || !extendedCost.isFinite() ||
+                        extendedCost >= Long.MAX_VALUE.toDouble()
+                    ) {
+                        unknownCostLineCount++
+                    } else {
+                        knownCost = Math.addExact(knownCost, extendedCost.toLong())
+                    }
+                }
+            }
+            val isReturn = invoice.type == "برگشت_فروش"
+            val signedRevenue = Math.multiplyExact(invoiceNetAmountBeforeTax(invoice), if (isReturn) -1L else 1L)
+            val signedCost = if (isReturn) -knownCost else knownCost
+            val complete = unknownCostLineCount == 0
+            InvoiceGrossProfit(
+                invoiceId = invoice.id,
+                invoiceNumber = invoice.invoiceNumber,
+                timestamp = invoice.timestamp,
+                type = invoice.type,
+                netRevenue = signedRevenue,
+                costOfGoodsSold = signedCost.takeIf { complete },
+                grossProfit = if (complete) Math.subtractExact(signedRevenue, signedCost) else null,
+                unknownCostLineCount = unknownCostLineCount
+            )
+        }
+        .sortedWith(compareByDescending<InvoiceGrossProfit> { it.timestamp }.thenByDescending { it.invoiceId })
+        .toList()
+}
+
+internal fun calculateGrossProfit(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>
+): GrossProfitCalculation {
+    val invoiceProfits = calculateInvoiceGrossProfits(invoices, invoiceItems)
+    val unknownCostLineCount = invoiceProfits.sumOf { it.unknownCostLineCount }
+    val knownProfit = invoiceProfits.fold(0L) { total, invoice ->
+        invoice.grossProfit?.let { Math.addExact(total, it) } ?: total
+    }
+    return GrossProfitCalculation(
+        knownAmount = knownProfit,
+        isComplete = unknownCostLineCount == 0,
+        unknownCostLineCount = unknownCostLineCount
+    )
+}
+internal data class InventoryValuation(
+    val netBookValue: Long,
+    val unknownCostProductCount: Int
+)
+
+internal fun calculateInventoryValuation(
+    products: List<Product>,
+    balances: List<InventoryCostBalance>
+): InventoryValuation {
+    val balancesByProduct = balances.associateBy { it.productId }
+    var netBookValue = 0L
+    var unknownCostProductCount = 0
+    products.filterNot { it.isService }.forEach { product ->
+        val balance = balancesByProduct[product.id]
+        if (balance == null) {
+            if (kotlin.math.abs(product.currentStock) > 1e-8) {
+                // Legacy stock without a cost ledger must remain unvalued, not priced
+                // using the mutable purchase-price field on the product card.
+                unknownCostProductCount++
+            }
+            return@forEach
+        }
+        netBookValue = Math.addExact(netBookValue, balance.inventoryValue)
+        if (balance.unknownQuantity > 1e-8 ||
+            (balance.shortageQuantity > 1e-8 && !balance.hasKnownUnitCost)
+        ) {
+            unknownCostProductCount++
+        }
+    }
+    return InventoryValuation(netBookValue, unknownCostProductCount)
 }
 
 data class DashboardMetrics(
     val totalSales: Long = 0L,
     val totalPurchases: Long = 0L,
     val totalExpenses: Long = 0L,
+    val totalOtherIncome: Long = 0L,
     val grossProfit: Long = 0L,
     val netProfit: Long = 0L,
+    val profitIsComplete: Boolean = true,
+    val unknownCostLineCount: Int = 0,
     val totalCashAndBank: Long = 0L,
     val totalReceivables: Long = 0L, // مطالبات از مشتریان
     val totalPayables: Long = 0L,    // بدهی به تأمین‌کنندگان
-    val inventoryValue: Long = 0L,   // ارزش انبار
+    val inventoryValue: Long = 0L,   // ارزش خالص دفتر بهای موجودی
+    val unknownCostProductCount: Int = 0,
     val lowStockCount: Int = 0,
     val unpaidInvoiceCount: Int = 0,
     val pendingChequeCount: Int = 0,
-    val pendingChequesAmount: Long = 0L
+    val pendingChequesAmount: Long = 0L,
+    val calculationError: String? = null
 )
 
 class BusinessViewModel(application: Application) : AndroidViewModel(application) {
@@ -72,6 +279,14 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun setDateFilter(filter: DateFilter) {
         _dateFilter.value = filter
     }
+
+    private val _customDateStart = MutableStateFlow(PersianDateHelper.getTodayPersianString())
+    val customDateStart: StateFlow<String> = _customDateStart.asStateFlow()
+    private val _customDateEnd = MutableStateFlow(PersianDateHelper.getTodayPersianString())
+    val customDateEnd: StateFlow<String> = _customDateEnd.asStateFlow()
+
+    fun setCustomDateStart(value: String) { _customDateStart.value = value }
+    fun setCustomDateEnd(value: String) { _customDateEnd.value = value }
 
     // App Security Lock
     private val _isUnlocked = MutableStateFlow(true)
@@ -137,8 +352,10 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Database Flows
     val customers = repository.allCustomers.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val products = repository.allProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val inventoryCostBalances = repository.allInventoryCostBalances.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val lowStockProducts = repository.lowStockProducts.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val invoices = repository.allInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+    val invoiceItems = repository.allInvoiceItems.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val recentInvoices = repository.recentInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val unpaidInvoices = repository.unpaidInvoices.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val transactions = repository.allTransactions.stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
@@ -207,8 +424,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val year = parts[0].toIntOrNull() ?: return false
         val month = parts[1].toIntOrNull() ?: return false
         val day = parts[2].toIntOrNull() ?: return false
-        val maxDay = when (month) { in 1..6 -> 31; in 7..11 -> 30; 12 -> 30; else -> return false }
-        return year in 1300..1500 && day in 1..maxDay
+        return year in 1300..1500 && PersianDateHelper.isValidPersianDate(year, month, day)
     }
 
     init {
@@ -349,11 +565,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Computed Dashboard Metrics based on DateFilter
     val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
         combine(invoices, transactions) { inv, tx -> Pair(inv, tx) },
-        combine(customers, products) { cust, prod -> Pair(cust, prod) },
+        combine(customers, products, repository.allInventoryCostBalances) { cust, prod, balances -> Triple(cust, prod, balances) },
         accounts,
         cheques,
-        dateFilter
-    ) { (invList, txList), (custList, prodList), accList, chList, filter ->
+        combine(repository.allInvoiceItems, combine(dateFilter, customDateStart, customDateEnd) { filter, start, end -> Triple(filter, start, end) }) { items, filterState -> items to filterState }
+    ) { (invList, txList), (custList, prodList, costBalances), accList, chList, (allItemList, filterState) ->
+        dashboardMetricsSafely {
+        val (filter, customStart, customEnd) = filterState
         val now = System.currentTimeMillis()
         val filteredInvoices = invList.filter { inv ->
             when (filter) {
@@ -362,6 +580,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(inv.timestamp)
                 DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(inv.timestamp)
                 DateFilter.ALL -> true
+                DateFilter.CUSTOM -> matchesCustomPersianDateRange(inv.timestamp, customStart, customEnd)
             }
         }
 
@@ -372,65 +591,64 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 DateFilter.THIS_MONTH -> PersianDateHelper.isThisMonth(tx.timestamp)
                 DateFilter.THIS_YEAR -> PersianDateHelper.isThisYear(tx.timestamp)
                 DateFilter.ALL -> true
+                DateFilter.CUSTOM -> matchesCustomPersianDateRange(tx.timestamp, customStart, customEnd)
             }
         }
 
-        var totalSales = 0L
-        var totalPurchases = 0L
-        var totalGrossProfit = 0L
-
-        for (inv in filteredInvoices) {
-            if (inv.status == "قطعی") {
-                if (inv.type == "فروش") {
-                    totalSales += inv.finalTotal
-                    // Rough gross margin estimate if cost available
-                    totalGrossProfit += (inv.finalTotal * 0.25).toLong()
-                } else if (inv.type == "خرید") {
-                    totalPurchases += inv.finalTotal
-                }
-            }
-        }
+        val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
+        val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
+        val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
+        val grossProfitCalculation = calculateGrossProfit(filteredInvoices, filteredItems)
+        val totalGrossProfit = grossProfitCalculation.knownAmount
 
         var totalExpenses = 0L
+        var totalOtherIncome = 0L
         for (tx in filteredTransactions) {
-            if (tx.type == "هزینه") {
-                totalExpenses += tx.amount
+            when (tx.type) {
+                "هزینه" -> totalExpenses = Math.addExact(totalExpenses, tx.amount)
+                "درآمد_متفرقه" -> totalOtherIncome = Math.addExact(totalOtherIncome, tx.amount)
             }
         }
 
-        val netProfit = totalGrossProfit - totalExpenses
-        val totalCashAndBank = accList.sumOf { it.currentBalance }
+        val netProfit = calculateNetProfit(totalGrossProfit, totalExpenses, totalOtherIncome)
+        val totalCashAndBank = sumFinancialAmounts(accList.map { it.currentBalance })
 
         // Receivables: sum of positive customer balance
-        val totalReceivables = custList.filter { it.currentBalance > 0 }.sumOf { it.currentBalance }
+        val totalReceivables = sumFinancialAmounts(custList.asSequence().map { it.currentBalance }.filter { it > 0L }.asIterable())
         // Payables: sum of negative customer balance
-        val totalPayables = custList.filter { it.currentBalance < 0 }.sumOf { -it.currentBalance }
+        val totalPayables = sumFinancialAmounts(custList.asSequence().map { it.currentBalance }.filter { it < 0L }.map { Math.negateExact(it) }.asIterable())
 
-        val inventoryValue = prodList.filter { !it.isService }
-            .sumOf { (it.currentStock * it.purchasePrice).toLong() }
+        val inventoryValuation = calculateInventoryValuation(prodList, costBalances)
 
         val lowStockCount = prodList.count { it.isLowStock }
         val unpaidCount = invList.count { it.status == "قطعی" && it.remainingBalance > 0 }
 
-        val pendingCh = chList.filter { it.status == "در_انتظار_وصول" }
+        val pendingCh = chList.filter {
+            it.type == ChequeType.RECEIVABLE && it.status == ChequeStatus.PENDING
+        }
         val pendingChequeCount = pendingCh.size
-        val pendingChequesAmount = pendingCh.sumOf { it.amount }
+        val pendingChequesAmount = sumFinancialAmounts(pendingCh.map { it.amount })
 
         DashboardMetrics(
             totalSales = totalSales,
             totalPurchases = totalPurchases,
             totalExpenses = totalExpenses,
+            totalOtherIncome = totalOtherIncome,
             grossProfit = totalGrossProfit,
             netProfit = netProfit,
+            profitIsComplete = grossProfitCalculation.isComplete,
+            unknownCostLineCount = grossProfitCalculation.unknownCostLineCount,
             totalCashAndBank = totalCashAndBank,
             totalReceivables = totalReceivables,
             totalPayables = totalPayables,
-            inventoryValue = inventoryValue,
+            inventoryValue = inventoryValuation.netBookValue,
+            unknownCostProductCount = inventoryValuation.unknownCostProductCount,
             lowStockCount = lowStockCount,
             unpaidInvoiceCount = unpaidCount,
             pendingChequeCount = pendingChequeCount,
             pendingChequesAmount = pendingChequesAmount
         )
+        }
     }.stateIn(viewModelScope, SharingStarted.Lazily, DashboardMetrics())
 
     fun recordAuditEvent(action: String, entityType: String, entityId: Long?, description: String) {
@@ -475,7 +693,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.cancelInvoice(invoice)
-                repository.recordAudit("ابطال", "فاکتور", invoice.id, "فاکتور شماره ${invoice.invoiceNumber} باطل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "فاکتور شماره ${invoice.invoiceNumber} با موفقیت باطل شد."
                 _previewInvoice.value = null
             } catch (e: Exception) {
@@ -495,8 +712,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveCustomer(customer: Customer) {
         viewModelScope.launch {
-            val savedId = repository.saveCustomer(customer)
-            repository.recordAudit(if (customer.id == 0L) "ایجاد" else "ویرایش", "طرف حساب", savedId, "اطلاعات طرف حساب ${customer.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveCustomer(customer)
             _statusMessage.value = "اطلاعات با موفقیت ذخیره شد."
             closeCustomerDialog()
         }
@@ -504,10 +720,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomer(customer: Customer) {
         viewModelScope.launch {
-            repository.deleteCustomer(customer)
-            repository.recordAudit("حذف", "طرف حساب", customer.id, "طرف حساب ${customer.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "طرف حساب حذف شد."
-            closeCustomerDialog()
+            try {
+                repository.deleteCustomer(customer)
+                _statusMessage.value = "طرف حساب حذف شد."
+                closeCustomerDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف طرف حساب انجام نشد."
+            }
         }
     }
 
@@ -522,19 +741,25 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveProduct(product: Product) {
         viewModelScope.launch {
-            val savedId = repository.saveProduct(product)
-            repository.recordAudit(if (product.id == 0L) "ایجاد" else "ویرایش", "کالا", savedId, "اطلاعات کالا ${product.name} ذخیره شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "اطلاعات کالا ذخیره شد."
-            closeProductDialog()
+            try {
+                repository.saveProduct(product)
+                _statusMessage.value = "اطلاعات کالا ذخیره شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "ذخیره اطلاعات کالا انجام نشد."
+            }
         }
     }
 
     fun deleteProduct(product: Product) {
         viewModelScope.launch {
-            repository.deleteProduct(product)
-            repository.recordAudit("حذف", "کالا", product.id, "کالا ${product.name} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "کالا حذف شد."
-            closeProductDialog()
+            try {
+                repository.deleteProduct(product)
+                _statusMessage.value = "کالا حذف شد."
+                closeProductDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف کالا انجام نشد."
+            }
         }
     }
 
@@ -551,7 +776,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         val prod = _stockAdjustProduct.value ?: return
         viewModelScope.launch {
             repository.recordManualStockAdjustment(prod.id, quantityDelta, type, reason)
-            repository.recordAudit("اصلاح موجودی", "انبار", prod.id, "اصلاح موجودی ${prod.name}: $reason", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "موجودی انبار به‌روزرسانی شد."
             closeStockAdjustDialog()
         }
@@ -571,7 +795,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.recordTransaction(tx)
-                repository.recordAudit("ثبت تراکنش", "تراکنش مالی", null, "${tx.type} به مبلغ ${tx.amount} ثبت شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "تراکنش مالی ثبت گردید."
                 closeTransactionDialog()
             } catch (e: Exception) {
@@ -593,7 +816,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.transferBetweenAccounts(fromId, toId, amount, description)
-                repository.recordAudit("انتقال وجه", "حساب بانکی", fromId, "انتقال مبلغ $amount به حساب دیگر: $description", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "انتقال وجه بین حساب‌ها با موفقیت انجام شد."
                 closeTransferDialog()
             } catch (e: Exception) {
@@ -620,12 +842,30 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveCheque(cheque: Cheque) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveCheque(cheque)
-                repository.recordAudit(if (cheque.id == 0L) "ثبت چک" else "ویرایش چک", "چک", savedId, "چک شماره ${cheque.chequeNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
+                repository.saveCheque(cheque)
                 _statusMessage.value = if (cheque.type == ChequeType.PAYABLE) "اطلاعات چک پرداختی ذخیره شد." else "اطلاعات چک دریافتی ذخیره شد."
                 closeChequeDialog()
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در ذخیره چک."
+            }
+        }
+    }
+
+    fun spendReceivableChequeForExpense(
+        cheque: Cheque,
+        category: String,
+        dateShamsi: String,
+        recipientName: String = "",
+        notes: String = ""
+    ) {
+        viewModelScope.launch {
+            try {
+                repository.spendReceivableChequeForExpense(
+                    cheque.id, category, dateShamsi, recipientName, notes
+                )
+                _statusMessage.value = "هزینه با چک دریافتی ثبت شد و چک در سوابق «خرج‌شده» قرار گرفت."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "ثبت هزینه با چک دریافتی انجام نشد."
             }
         }
     }
@@ -638,7 +878,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                     return@launch
                 }
                 repository.transferReceivableCheque(cheque.id, recipientName, dateShamsi, notes)
-                repository.recordAudit("واگذاری چک مشتری", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} به $recipientName واگذار شد", dateShamsi)
                 _statusMessage.value = "چک با موفقیت به $recipientName واگذار شد و در سوابق حفظ گردید."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "واگذاری چک انجام نشد."
@@ -650,7 +889,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteCheque(cheque)
-                repository.recordAudit("حذف چک", "چک", cheque.id, "چک شماره ${cheque.chequeNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک حذف شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "امکان حذف این چک وجود ندارد."
@@ -672,7 +910,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 val ch = _clearingCheque.value
                 val isPayable = ch?.type == ChequeType.PAYABLE
                 repository.clearCheque(chequeId, bankAccountId, clearDateShamsi)
-                repository.recordAudit("وصول چک", "چک", chequeId, "چک به حساب بانکی منتقل شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = if (isPayable) "چک پرداختی با موفقیت وصول و از حساب کسر شد." else "چک دریافتی با موفقیت وصول و به حساب واریز شد."
                 closeClearChequeDialog()
             } catch (e: Exception) {
@@ -693,7 +930,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.bounceCheque(chequeId, reason)
-                repository.recordAudit("برگشت چک", "چک", chequeId, "چک برگشت خورد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "وضعیت چک به برگشتی تغییر یافت."
                 closeBounceChequeDialog()
             } catch (e: Exception) {
@@ -706,10 +942,24 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.voidCheque(chequeId, reason)
-                repository.recordAudit("ابطال چک", "چک", chequeId, "چک باطل شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت باطل شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در ابطال چک."
+            }
+        }
+    }
+
+    fun voidChequeBookLeaf(chequeBookId: Long, leafNumber: Long) {
+        viewModelScope.launch {
+            try {
+                repository.voidChequeBookLeaf(
+                    chequeBookId = chequeBookId,
+                    leafNumber = leafNumber,
+                    reason = "ابطال برگ سفید از بخش گردش چک‌ها"
+                )
+                _statusMessage.value = "برگ شماره ${PersianDateHelper.toPersianDigits(leafNumber.toString())} باطل شد؛ موجودی حساب‌ها تغییری نکرد."
+            } catch (e: Exception) {
+                _statusMessage.value = e.message ?: "خطا در ابطال برگ دسته‌چک."
             }
         }
     }
@@ -718,7 +968,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.refundCheque(chequeId, reason)
-                repository.recordAudit("استرداد چک", "چک", chequeId, "چک مسترد شد: $reason", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "چک با موفقیت مسترد شد."
             } catch (e: Exception) {
                 _statusMessage.value = e.message ?: "خطا در استرداد چک."
@@ -737,8 +986,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun saveAccount(account: BankAccount) {
         viewModelScope.launch {
-            val savedId = repository.saveAccount(account)
-            repository.recordAudit(if (account.id == 0L) "ایجاد حساب" else "ویرایش حساب", "حساب بانکی", savedId, "حساب ${account.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveAccount(account)
             _statusMessage.value = "حساب بانکی / صندوق ذخیره شد."
             closeAccountDialog()
         }
@@ -746,10 +994,13 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteAccount(account: BankAccount) {
         viewModelScope.launch {
-            repository.deleteAccount(account)
-            repository.recordAudit("حذف حساب", "حساب بانکی", account.id, "حساب ${account.title} حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "حساب حذف گردید."
-            closeAccountDialog()
+            try {
+                repository.deleteAccount(account)
+                _statusMessage.value = "حساب حذف گردید."
+                closeAccountDialog()
+            } catch (error: Exception) {
+                _statusMessage.value = error.message ?: "حذف حساب انجام نشد."
+            }
         }
     }
 
@@ -771,7 +1022,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun updateSettings(newSettings: BusinessSettings) {
         viewModelScope.launch {
             repository.updateSettings(newSettings)
-            repository.recordAudit("ویرایش تنظیمات", "تنظیمات", newSettings.id.toLong(), "تنظیمات کسب‌وکار تغییر کرد", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "تنظیمات کسب‌وکار ذخیره شد."
         }
     }
@@ -817,8 +1067,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun saveChequeBook(book: ChequeBook) {
         viewModelScope.launch {
             try {
-                val savedId = repository.saveChequeBook(book)
-                repository.recordAudit(if (book.id == 0L) "ثبت دسته‌چک" else "ویرایش دسته‌چک", "دسته‌چک", savedId, "دسته‌چک ${book.seriesNumber} ذخیره شد", PersianDateHelper.getTodayPersianString())
+                repository.saveChequeBook(book)
                 _statusMessage.value = "اطلاعات دسته‌چک با موفقیت ذخیره شد."
                 closeChequeBookDialog()
             } catch (e: Exception) {
@@ -831,7 +1080,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             try {
                 repository.deleteChequeBook(book)
-                repository.recordAudit("حذف دسته‌چک", "دسته‌چک", book.id, "دسته‌چک ${book.seriesNumber} حذف شد", PersianDateHelper.getTodayPersianString())
                 _statusMessage.value = "دسته‌چک حذف شد."
                 closeChequeBookDialog()
             } catch (e: IllegalArgumentException) {
@@ -845,49 +1093,75 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     // Loan management and auditable operations
     fun saveLoan(loan: Loan) {
         viewModelScope.launch {
-            val id = repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
-            repository.recordAudit(if (loan.id == 0L) "ایجاد" else "ویرایش", "وام", id, "وام ${loan.loanName} ذخیره شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "اطلاعات وام ذخیره شد."
+            runCatching {
+                repository.saveLoan(loan.copy(createdDateShamsi = loan.createdDateShamsi.ifBlank { PersianDateHelper.getTodayPersianString() }))
+            }.onSuccess {
+                _statusMessage.value = "اطلاعات وام ذخیره شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ذخیره اطلاعات وام انجام نشد."
+            }
         }
     }
 
     fun deleteLoan(loan: Loan) {
         viewModelScope.launch {
-            repository.deleteLoan(loan)
-            repository.recordAudit("حذف", "وام", loan.id, "وام ${loan.loanName} و اقساط آن حذف شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "وام حذف شد."
+            runCatching {
+                repository.deleteLoan(loan)
+            }.onSuccess {
+                _statusMessage.value = "وام حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف وام انجام نشد؛ سوابق مالی حفظ شدند."
+            }
         }
     }
 
     fun addLoanInstallment(loanId: Long, dueDateShamsi: String, amount: Long, notes: String = "") {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(dueDateShamsi) || amount <= 0L) { _statusMessage.value = "تاریخ شمسی را به شکل سال/ماه/روز و مبلغ معتبر وارد کنید."; return@launch }
-            val id = repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
-            repository.recordAudit("ثبت قسط", "قسط وام", id, "قسط وام به مبلغ $amount برای تاریخ $dueDateShamsi ثبت شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "قسط ثبت شد."
+            runCatching {
+                repository.addLoanInstallment(LoanInstallment(loanId = loanId, dueDateShamsi = dueDateShamsi.trim(), amount = amount, notes = notes.trim()))
+            }.onSuccess {
+                _statusMessage.value = "قسط ثبت شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ثبت قسط انجام نشد."
+            }
         }
     }
 
     fun saveLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
             if (!isValidShamsiReminderDate(item.dueDateShamsi) || item.amount <= 0L) { _statusMessage.value = "تاریخ شمسی و مبلغ قسط معتبر نیست."; return@launch }
-            repository.updateLoanInstallment(item)
-            repository.recordAudit("ویرایش قسط", "قسط وام", item.id, "قسط با تاریخ ${item.dueDateShamsi} و مبلغ ${item.amount} ویرایش شد", PersianDateHelper.getTodayPersianString())
-            _statusMessage.value = "قسط ویرایش شد."
+            runCatching {
+                repository.updateLoanInstallment(item)
+            }.onSuccess {
+                _statusMessage.value = "قسط ویرایش شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "ویرایش قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
     fun setLoanInstallmentPaid(item: LoanInstallment, paid: Boolean) {
         viewModelScope.launch {
-            repository.setLoanInstallmentPaid(item, paid)
-            repository.recordAudit(if (paid) "پرداخت قسط" else "بازگشت وضعیت قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} به مبلغ ${item.amount}", PersianDateHelper.getTodayPersianString())
+            runCatching {
+                repository.setLoanInstallmentPaid(item, paid)
+            }.onSuccess {
+                _statusMessage.value = if (paid) "قسط به‌عنوان پرداخت‌شده ثبت شد." else "وضعیت پرداخت قسط اصلاح شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "تغییر وضعیت پرداخت قسط انجام نشد."
+            }
         }
     }
 
     fun deleteLoanInstallment(item: LoanInstallment) {
         viewModelScope.launch {
-            repository.deleteLoanInstallment(item.id)
-            repository.recordAudit("حذف قسط", "قسط وام", item.id, "قسط ${item.dueDateShamsi} حذف شد", PersianDateHelper.getTodayPersianString())
+            runCatching {
+                repository.deleteLoanInstallment(item.id)
+            }.onSuccess {
+                _statusMessage.value = "قسط حذف شد."
+            }.onFailure { error ->
+                _statusMessage.value = error.message ?: "حذف قسط انجام نشد؛ سابقه پرداخت حفظ شد."
+            }
         }
     }
 
@@ -898,8 +1172,7 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
                 _statusMessage.value = "تاریخ یادآوری باید به شکل شمسی سال/ماه/روز معتبر باشد."
                 return@launch
             }
-            val id = repository.saveNote(note)
-            repository.recordAudit(if (note.id == 0L) "ایجاد" else "ویرایش", "یادداشت", id, if (note.isPrivateReminder) "یادداشت خصوصی ذخیره شد" else "یادداشت ${note.title} ذخیره شد", PersianDateHelper.getTodayPersianString())
+            repository.saveNote(note)
             _statusMessage.value = "یادداشت با موفقیت ذخیره شد."
         }
     }
@@ -907,7 +1180,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun deleteNote(note: Note) {
         viewModelScope.launch {
             repository.deleteNote(note)
-            repository.recordAudit("حذف", "یادداشت", note.id, "یادداشت حذف شد", PersianDateHelper.getTodayPersianString())
             _statusMessage.value = "یادداشت حذف شد."
         }
     }
@@ -915,7 +1187,6 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
     fun toggleNoteStatus(note: Note) {
         viewModelScope.launch {
             repository.setNoteStatus(note.id, !note.isDone)
-            repository.recordAudit(if (!note.isDone) "تکمیل یادداشت" else "بازگشایی یادداشت", "یادداشت", note.id, "وضعیت یادداشت تغییر کرد", PersianDateHelper.getTodayPersianString())
         }
     }
 

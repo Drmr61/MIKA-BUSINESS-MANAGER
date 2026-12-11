@@ -26,7 +26,7 @@ data class BusinessSettings(
     val mobileNumber: String = "۰۹۱۲۰۰۰۰۰۰۰",
     val address: String = "تهران، خیابان ولیعصر",
     val nationalId: String = "",
-    val taxPercent: Double = 10.0,
+    val taxPercent: Double = 0.0,
     val currency: String = "تومان", // تومان, ریال
     val preventNegativeStock: Boolean = true,
     val isPinLockEnabled: Boolean = false,

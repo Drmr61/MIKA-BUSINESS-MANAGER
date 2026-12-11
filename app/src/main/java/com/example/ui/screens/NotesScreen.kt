@@ -20,6 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -353,6 +355,7 @@ fun NoteEditDialog(
 ) {
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var content by remember { mutableStateOf(initialNote?.content ?: "") }
+    var noteDateShamsi by remember { mutableStateOf(PersianDateHelper.toPersianDigits(initialNote?.dateShamsi ?: PersianDateHelper.getTodayPersianString())) }
     var dueDateShamsi by remember { mutableStateOf(initialNote?.dueDateShamsi ?: "") }
     var priority by remember { mutableStateOf(initialNote?.priority ?: "عادی") }
     var isPinned by remember { mutableStateOf(initialNote?.isPinned ?: false) }
@@ -392,15 +395,34 @@ fun NoteEditDialog(
                 )
 
                 OutlinedTextField(
+                    value = noteDateShamsi,
+                    onValueChange = {
+                        noteDateShamsi = PersianDateHelper.formatDateInput(it)
+                        errorMessage = null
+                    },
+                    label = { Text("تاریخ ثبت یادداشت شمسی *") },
+                    modifier = Modifier.fillMaxWidth().testTag("note_date_input"),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
+                    trailingIcon = {
+                        TextButton(onClick = {
+                            noteDateShamsi = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString())
+                        }) { Text("امروز") }
+                    }
+                )
+
+                OutlinedTextField(
                     value = dueDateShamsi,
-                    onValueChange = { dueDateShamsi = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } },
+                    onValueChange = { dueDateShamsi = PersianDateHelper.formatDateInput(it) },
                     label = { Text("تاریخ سررسید یا یادآوری شمسی (سال/ماه/روز)") },
                     modifier = Modifier.fillMaxWidth().testTag("note_reminder_date"),
                     singleLine = true,
-                    placeholder = { Text(PersianDateHelper.getTodayPersianString()) },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
                     trailingIcon = {
                         Row {
-                            TextButton(onClick = { dueDateShamsi = PersianDateHelper.getTodayPersianString() }) { Text("امروز") }
+                            TextButton(onClick = { dueDateShamsi = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString()) }) { Text("امروز") }
                             TextButton(onClick = { dueDateShamsi = "" }) { Text("پاک") }
                         }
                     }
@@ -462,19 +484,27 @@ fun NoteEditDialog(
                         errorMessage = "عنوان یادداشت الزامی است."
                         return@Button
                     }
-                    val normalizedReminderDate = PersianDateHelper.toEnglishDigits(dueDateShamsi.trim()).replace('-', '/').replace('.', '/')
-                    if (dueDateShamsi.isNotBlank() && !normalizedReminderDate.matches(Regex("\\d{4}/\\d{1,2}/\\d{1,2}"))) {
-                        errorMessage = "تاریخ یادآوری را به شکل سال/ماه/روز وارد کنید."
+                    val normalizedNoteDate = runCatching {
+                        PersianDateHelper.normalizeAndValidateDate(noteDateShamsi)
+                    }.getOrElse {
+                        errorMessage = "تاریخ ثبت یادداشت معتبر نیست؛ سال، ماه و روز را بررسی کنید."
                         return@Button
+                    }
+                    val normalizedReminderDate = if (dueDateShamsi.isBlank()) "" else {
+                        runCatching { PersianDateHelper.normalizeAndValidateDate(dueDateShamsi) }.getOrElse {
+                            errorMessage = "تاریخ یادآوری معتبر نیست؛ سال، ماه و روز را بررسی کنید."
+                            return@Button
+                        }
                     }
                     val note = (initialNote ?: Note(
                         title = "",
                         content = "",
-                        dateShamsi = PersianDateHelper.getTodayPersianString()
+                        dateShamsi = normalizedNoteDate
                     )).copy(
                         title = title.trim(),
                         content = content.trim(),
-                        dueDateShamsi = dueDateShamsi.trim(),
+                        dateShamsi = normalizedNoteDate,
+                        dueDateShamsi = normalizedReminderDate,
                         priority = priority,
                         isPinned = isPinned,
                         isPrivateReminder = isPrivateReminder

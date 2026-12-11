@@ -41,6 +41,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
 
     val editingCustomer by viewModel.editingCustomer.collectAsStateWithLifecycle()
     var viewLedgerCustomer by remember { mutableStateOf<Customer?>(null) }
+    var customerPendingDelete by remember { mutableStateOf<Customer?>(null) }
 
     val filteredCustomers = remember(customers, searchQuery, selectedFilter) {
         customers.filter { c ->
@@ -199,7 +200,7 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
                             },
                             onViewLedger = { viewLedgerCustomer = customer },
                             onEdit = { viewModel.openCustomerDialog(customer) },
-                            onDelete = { viewModel.deleteCustomer(customer) }
+                            onDelete = { customerPendingDelete = customer }
                         )
                     }
                 }
@@ -213,6 +214,28 @@ fun CustomersScreen(viewModel: BusinessViewModel) {
             initialCustomer = editingCustomer!!,
             onDismiss = { viewModel.closeCustomerDialog() },
             onSave = { updated -> viewModel.saveCustomer(updated) }
+        )
+    }
+
+    // Confirm before deleting a customer; historical invoices retain their saved customer name.
+    customerPendingDelete?.let { customer ->
+        AlertDialog(
+            onDismissRequest = { customerPendingDelete = null },
+            title = { Text("تأیید حذف طرف حساب") },
+            text = {
+                Text("آیا مطمئن هستید «${customer.name}» حذف شود؟ اگر مانده یا سابقه فاکتور، تراکنش یا چک داشته باشد، حذف برای حفظ سوابق مالی انجام نمی‌شود.")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteCustomer(customer)
+                        customerPendingDelete = null
+                    }
+                ) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { customerPendingDelete = null }) { Text("انصراف") }
+            }
         )
     }
 
@@ -370,7 +393,7 @@ fun CustomerEditDialog(
     var altPhone by remember { mutableStateOf(initialCustomer.altPhone) }
     var address by remember { mutableStateOf(initialCustomer.address) }
     var type by remember { mutableStateOf(initialCustomer.type) } // مشتری, تأمین‌کننده, هر دو
-    var creditLimit by remember { mutableStateOf(initialCustomer.creditLimit.toString()) }
+    var creditLimit by remember { mutableStateOf(CurrencyFormatter.formatInput(initialCustomer.creditLimit.toString())) }
     var notes by remember { mutableStateOf(initialCustomer.notes) }
 
     AlertDialog(
@@ -489,6 +512,12 @@ fun CustomerEditDialog(
 private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewModel: BusinessViewModel) {
     val items by remember(invoice.id) { viewModel.repository.getItemsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
     val payments by remember(invoice.id) { viewModel.repository.getPaymentsForInvoice(invoice.id) }.collectAsState(initial = emptyList())
+    val invoiceTransactions by remember(invoice.id, invoice.invoiceNumber) {
+        viewModel.repository.getTransactionsForInvoice(invoice.invoiceNumber)
+    }.collectAsState(initial = emptyList())
+    val chequeHistory = remember(invoiceTransactions) {
+        BusinessRepository.filterInvoiceChequeHistoryTransactions(invoiceTransactions)
+    }
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant), modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -539,6 +568,35 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("تسویه (${invoice.paymentMethod})", fontSize = 10.sp, modifier = Modifier.weight(1f))
                     Text(CurrencyFormatter.formatAmount(invoice.paidAmount, currency), fontSize = 10.sp, color = EmeraldSuccess)
+                }
+            }
+            if (chequeHistory.isNotEmpty()) {
+                Divider()
+                Text(
+                    "تاریخچه وصول و برگشت چک‌ها (رویدادهای بانکی):",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 11.sp
+                )
+                chequeHistory.forEach { event ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(event.type.replace("_", " "), fontSize = 10.sp, fontWeight = FontWeight.Medium)
+                            Text(
+                                "${PersianDateHelper.toPersianDigits(event.dateShamsi)} • ${event.description}",
+                                fontSize = 9.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            CurrencyFormatter.formatAmount(event.amount, currency),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

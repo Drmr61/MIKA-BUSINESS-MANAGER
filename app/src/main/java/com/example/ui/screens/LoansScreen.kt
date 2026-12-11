@@ -16,6 +16,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Loan
 import com.example.data.local.LoanInstallment
@@ -60,7 +64,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
                                 IconButton(onClick = { loanToDelete = loan }) { Icon(Icons.Default.Delete, contentDescription = "حذف وام") }
                             }
                             Text("مبلغ کل: ${CurrencyFormatter.formatAmount(loan.totalAmount, currency)}")
-                            Text("اقساط ثبت‌شده: ${PersianDateHelper.toPersianDigits(rows.size.toString())}  |  پرداخت‌شده: ${PersianDateHelper.toPersianDigits(rows.count { it.isPaid }.toString())}", style = MaterialTheme.typography.bodySmall)
+                            Text("اقساط ثبت‌شده: ${CurrencyFormatter.formatInput(rows.size.toString())}  |  پرداخت‌شده: ${CurrencyFormatter.formatInput(rows.count { it.isPaid }.toString())}", style = MaterialTheme.typography.bodySmall)
                             rows.forEach { item ->
                                 Divider()
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -69,8 +73,8 @@ fun LoansScreen(viewModel: BusinessViewModel) {
                                         Text(if (item.isPaid) "پرداخت شده" else "در انتظار پرداخت", style = MaterialTheme.typography.labelSmall, color = if (item.isPaid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
                                     }
                                     Checkbox(checked = item.isPaid, onCheckedChange = { viewModel.setLoanInstallmentPaid(item, it) })
-                                    IconButton(onClick = { editingInstallment = item }) { Icon(Icons.Default.Edit, contentDescription = "ویرایش قسط") }
-                                    IconButton(onClick = { viewModel.deleteLoanInstallment(item) }) { Icon(Icons.Default.Delete, contentDescription = "حذف قسط") }
+                                    IconButton(enabled = !item.isPaid, onClick = { editingInstallment = item }) { Icon(Icons.Default.Edit, contentDescription = "ویرایش قسط") }
+                                    IconButton(enabled = !item.isPaid, onClick = { viewModel.deleteLoanInstallment(item) }) { Icon(Icons.Default.Delete, contentDescription = "حذف قسط") }
                                 }
                             }
                             OutlinedButton(onClick = { selectedLoanForInstallment = loan }, modifier = Modifier.fillMaxWidth()) {
@@ -99,7 +103,7 @@ fun LoansScreen(viewModel: BusinessViewModel) {
         })
     }
     loanToDelete?.let { loan ->
-        AlertDialog(onDismissRequest = { loanToDelete = null }, title = { Text("حذف وام") }, text = { Text("با حذف این وام، اقساط ثبت‌شده آن نیز حذف می‌شوند. ادامه می‌دهید؟") },
+        AlertDialog(onDismissRequest = { loanToDelete = null }, title = { Text("حذف وام") }, text = { Text("برای حفظ سابقه مالی، وامی که قسط ثبت‌شده دارد قابل حذف نیست. همچنین قسط پرداخت‌شده حذف نمی‌شود؛ فقط وامِ بدون قسط را می‌توان حذف کرد.") },
             confirmButton = { TextButton(onClick = { viewModel.deleteLoan(loan); loanToDelete = null }) { Text("حذف") } },
             dismissButton = { TextButton(onClick = { loanToDelete = null }) { Text("انصراف") } })
     }
@@ -108,27 +112,62 @@ fun LoansScreen(viewModel: BusinessViewModel) {
 @Composable
 private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (String, String, Long, String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial?.loanName ?: "") }; var bank by remember(initial) { mutableStateOf(initial?.bankName ?: "") }
-    var total by remember(initial) { mutableStateOf(initial?.totalAmount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    var total by remember(initial) { mutableStateOf(TextFieldValue(initial?.totalAmount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "")) }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت وام جدید" else "ویرایش وام") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("نام وام") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(bank, { bank = it }, label = { Text("نام بانک") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(total, { total = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ کل وام") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = total,
+                onValueChange = { edited ->
+                    if (edited.composition != null) {
+                        total = edited
+                    } else {
+                        val (formatted, cursor) = CurrencyFormatter.formatInputWithCursor(
+                            edited.text, edited.selection.start
+                        )
+                        total = TextFieldValue(formatted, selection = TextRange(cursor))
+                    }
+                },
+                label = { Text("مبلغ کل وام") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(enabled = name.isNotBlank() && bank.isNotBlank() && (CurrencyFormatter.parseLongInput(total) ?: 0L) > 0L, onClick = { onSave(name.trim(), bank.trim(), CurrencyFormatter.parseLongInput(total) ?: 0L, notes.trim()) }) { Text("ذخیره") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
+    }, confirmButton = { TextButton(enabled = name.isNotBlank() && bank.isNotBlank() && (CurrencyFormatter.parseLongInput(total.text) ?: 0L) > 0L, onClick = { onSave(name.trim(), bank.trim(), CurrencyFormatter.parseLongInput(total.text) ?: 0L, notes.trim()) }) { Text("ذخیره") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
 }
 
 @Composable
 private fun InstallmentCreateDialog(initial: LoanInstallment?, onDismiss: () -> Unit, onSave: (String, Long, String) -> Unit) {
-    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi ?: "") }; var amount by remember(initial) { mutableStateOf(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi?.let(PersianDateHelper::toPersianDigits) ?: "") }
+    var amount by remember(initial) { mutableStateOf(TextFieldValue(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "")) }
+    var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    val normalizedDate = remember(date) { runCatching { PersianDateHelper.normalizeAndValidateDate(date) }.getOrNull() }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت قسط با تاریخ و مبلغ مستقل" else "ویرایش قسط") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(date, { date = it.filter { ch -> ch.isDigit() || ch == '/' || ch == '-' || ch == '.' } }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.getTodayPersianString() }) { Text("امروز") } })
-            OutlinedTextField(amount, { amount = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ قسط") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+            OutlinedTextField(date, { date = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString()) }) { Text("امروز") } })
+            OutlinedTextField(
+                value = amount,
+                onValueChange = { edited ->
+                    if (edited.composition != null) {
+                        amount = edited
+                    } else {
+                        val (formatted, cursor) = CurrencyFormatter.formatInputWithCursor(
+                            edited.text, edited.selection.start
+                        )
+                        amount = TextFieldValue(formatted, selection = TextRange(cursor))
+                    }
+                },
+                label = { Text("مبلغ قسط") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+            )
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(enabled = date.isNotBlank() && (CurrencyFormatter.parseLongInput(amount) ?: 0L) > 0, onClick = { onSave(date.trim(), CurrencyFormatter.parseLongInput(amount) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
+    }, confirmButton = { TextButton(enabled = normalizedDate != null && (CurrencyFormatter.parseLongInput(amount.text) ?: 0L) > 0, onClick = { onSave(normalizedDate!!, CurrencyFormatter.parseLongInput(amount.text) ?: 0L, notes.trim()) }) { Text("ثبت قسط") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
 }
 
 @Composable

@@ -36,7 +36,6 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
     var address by remember(currentSettings) { mutableStateOf(currentSettings?.address ?: "") }
     var nationalId by remember(currentSettings) { mutableStateOf(currentSettings?.nationalId ?: "") }
     var currency by remember(currentSettings) { mutableStateOf(currentSettings?.currency ?: "تومان") }
-    var taxPercent by remember(currentSettings) { mutableStateOf((currentSettings?.taxPercent ?: 10.0).toString()) }
     var preventNegativeStock by remember(currentSettings) { mutableStateOf(currentSettings?.preventNegativeStock ?: true) }
     var invoiceFooterNote by remember(currentSettings) { mutableStateOf(currentSettings?.invoiceFooterNote ?: "") }
 
@@ -71,7 +70,7 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
                         address = address.trim(),
                         nationalId = nationalId.trim(),
                         currency = currency,
-                        taxPercent = CurrencyFormatter.parseDoubleInput(taxPercent) ?: 10.0,
+                        taxPercent = s?.taxPercent ?: 0.0, // Legacy field retained; tax is entered per invoice.
                         preventNegativeStock = preventNegativeStock,
                         isPinLockEnabled = isPinLockEnabled,
                         pinCode = s?.pinCode ?: "",
@@ -191,15 +190,6 @@ fun SettingsScreen(viewModel: BusinessViewModel) {
                             label = { Text("ریال") }
                         )
                     }
-
-                    OutlinedTextField(
-                        value = taxPercent,
-                        onValueChange = { taxPercent = it },
-                        label = { Text("درصد مالیات بر ارزش افزوده پیش‌فرض (%)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true
-                    )
 
                     OutlinedTextField(
                         value = invoiceFooterNote,
