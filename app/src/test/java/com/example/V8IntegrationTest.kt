@@ -9728,4 +9728,59 @@ class V8IntegrationTest {
         assertEquals(2, repository.getTransactionsForAccountDirect(bankId).size)
     }
 
+
+
+    @Test
+    fun test_legacy_single_cheque_payment_does_not_change_bank_balance_on_save_or_edit(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون چک قدیمی", type = "بانک", currentBalance = 500L)
+        )
+        val invoice = Invoice(
+            invoiceNumber = "LEGACY-CHEQUE-NO-BANK-EFFECT",
+            type = "خرید",
+            dateShamsi = "1405/10/30",
+            finalTotal = 100L,
+            paidAmount = 100L,
+            remainingBalance = 0L,
+            paymentMethod = PaymentMethod.CHEQUE,
+            bankAccountId = bankId,
+            status = "قطعی"
+        )
+        val invoiceId = repository.saveInvoiceWithItems(invoice, emptyList(), emptyList())
+        assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val saved = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(saved.copy(notes = "ویرایش کنترل‌شده"), emptyList(), emptyList())
+        assertEquals(500L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val history = db.transactionDao()
+            .getTransactionsForInvoiceDirect("LEGACY-CHEQUE-NO-BANK-EFFECT")
+        assertEquals(1, history.size)
+        assertEquals(PaymentMethod.CHEQUE, history.single().paymentMethod)
+    }
+
+    @Test
+    fun test_legacy_single_cash_payment_still_changes_bank_balance_on_save_and_edit(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب آزمون پرداخت نقدی قدیمی", type = "بانک", currentBalance = 500L)
+        )
+        val invoice = Invoice(
+            invoiceNumber = "LEGACY-CASH-BANK-EFFECT",
+            type = "خرید",
+            dateShamsi = "1405/10/30",
+            finalTotal = 100L,
+            paidAmount = 100L,
+            remainingBalance = 0L,
+            paymentMethod = PaymentMethod.CASH,
+            bankAccountId = bankId,
+            status = "قطعی"
+        )
+        val invoiceId = repository.saveInvoiceWithItems(invoice, emptyList(), emptyList())
+        assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+
+        val saved = db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!
+        repository.saveInvoiceWithItems(saved.copy(notes = "ویرایش کنترل‌شده"), emptyList(), emptyList())
+        assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+    }
+
 }
