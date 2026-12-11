@@ -42,6 +42,19 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         customers.filter { it.currentBalance > 0 }.sortedByDescending { it.currentBalance }
     }
 
+    val expenseTransactions = remember(transactions, dateFilter, customDateStart, customDateEnd) {
+        transactions.filter { tx ->
+            tx.type == "هزینه" && when (dateFilter) {
+                DateFilter.TODAY -> com.example.util.PersianDateHelper.isToday(tx.timestamp)
+                DateFilter.THIS_WEEK -> System.currentTimeMillis() >= tx.timestamp && System.currentTimeMillis() - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
+                DateFilter.THIS_MONTH -> com.example.util.PersianDateHelper.isThisMonth(tx.timestamp)
+                DateFilter.THIS_YEAR -> com.example.util.PersianDateHelper.isThisYear(tx.timestamp)
+                DateFilter.ALL -> true
+                DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(tx.timestamp, customDateStart, customDateEnd)
+            }
+        }
+    }
+
     val reportCalculations = remember(invoices, invoiceItems, expenseTransactions, dateFilter, customDateStart, customDateEnd) {
         try {
             val profitRows = calculateInvoiceGrossProfits(invoices, invoiceItems).filter { row ->
@@ -71,19 +84,6 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
     val reportCalculationError = metrics.calculationError ?: reportCalculations.exceptionOrNull()?.message
     val invoiceProfitRows = reportCalculations.getOrNull()?.first.orEmpty()
     val expensesByCategory = reportCalculations.getOrNull()?.second.orEmpty()
-
-    val expenseTransactions = remember(transactions, dateFilter, customDateStart, customDateEnd) {
-        transactions.filter { tx ->
-            tx.type == "هزینه" && when (dateFilter) {
-                DateFilter.TODAY -> com.example.util.PersianDateHelper.isToday(tx.timestamp)
-                DateFilter.THIS_WEEK -> System.currentTimeMillis() >= tx.timestamp && System.currentTimeMillis() - tx.timestamp <= 7L * 24L * 60L * 60L * 1000L
-                DateFilter.THIS_MONTH -> com.example.util.PersianDateHelper.isThisMonth(tx.timestamp)
-                DateFilter.THIS_YEAR -> com.example.util.PersianDateHelper.isThisYear(tx.timestamp)
-                DateFilter.ALL -> true
-                DateFilter.CUSTOM -> com.example.ui.viewmodel.matchesCustomPersianDateRange(tx.timestamp, customDateStart, customDateEnd)
-            }
-        }
-    }
 
     LazyColumn(
         modifier = Modifier
