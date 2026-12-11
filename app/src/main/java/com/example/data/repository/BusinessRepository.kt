@@ -1495,14 +1495,34 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
                 continue
             }
+            // A cheque-book leaf may be released only after its full ledger and
+            // exact issued number have been verified. This path handles invoice
+            // edit/cancellation and must be as strict as direct cheque deletion.
+            val chequeBook = ch.chequeBookId?.let { bookId ->
+                chequeBookDao.getChequeBookByIdDirect(bookId)
+                    ?: throw IllegalStateException(
+                        "دسته‌چک متصل به چک فاکتور یافت نشد؛ عملیات متوقف شد."
+                    )
+            }
+            if (chequeBook != null) {
+                val issuedLeafNumbers = validateChequeBookUsage(chequeBook)
+                val leafNumber = PersianDateHelper.toEnglishDigits(ch.chequeNumber)
+                    .trim().toLongOrNull()
+                    ?: throw IllegalStateException(
+                        "شماره برگ چک فاکتور نامعتبر است؛ عملیات متوقف شد."
+                    )
+                require(leafNumber in issuedLeafNumbers) {
+                    "برگ چک فاکتور در سوابق دسته‌چک پیدا نشد؛ عملیات متوقف شد."
+                }
+            }
             if (ch.status == ChequeStatus.CLEARED && ch.depositedBankAccountId != null) {
                 val reverseDelta = if (ch.type == ChequeType.RECEIVABLE) -ch.amount else ch.amount
                 adjustAccountBalanceSafely(ch.depositedBankAccountId, reverseDelta)
             }
-            if (ch.chequeBookId != null) {
-                chequeBookDao.decrementUsedLeaves(ch.chequeBookId)
-            }
             chequeDao.deleteCheque(ch)
+            if (chequeBook != null) {
+                chequeBookDao.decrementUsedLeaves(chequeBook.id)
+            }
         }
 
         // Rebuild ordinary invoice transactions, but never erase the audit trail of a
