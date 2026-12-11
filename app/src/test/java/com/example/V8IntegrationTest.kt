@@ -9671,6 +9671,8 @@ class V8IntegrationTest {
 
 
 
+    // Mirrors the payable-cheque case: a bounced customer cheque reverses the receipt once,
+    // restores the customer's debt, and keeps both bank-ledger events as history.
     @Test
     fun test_repeated_receivable_cheque_clear_and_bounce_do_not_duplicate_bank_effects(): Unit = runBlocking {
         val bankId = repository.saveAccount(
