@@ -10,6 +10,12 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChequeTransferDao {
+    @Query("SELECT * FROM cheque_transfer_records ORDER BY id ASC")
+    suspend fun getAllTransfersDirect(): List<ChequeTransferRecord>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTransfers(records: List<ChequeTransferRecord>)
+
     @Query("SELECT * FROM cheque_transfer_records WHERE chequeId = :chequeId ORDER BY id ASC")
     suspend fun getTransfersForChequeDirect(chequeId: Long): List<ChequeTransferRecord>
 

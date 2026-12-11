@@ -258,6 +258,28 @@ object BackupHelper {
         }
         root.put("cheques", chequesArray)
 
+        // 10a. Endorsement/transfer ledger. Older backups simply omit this array.
+        @Suppress("UNCHECKED_CAST")
+        val chequeTransfers = data["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()
+        val chequeTransfersArray = JSONArray()
+        chequeTransfers.forEach { transfer ->
+            chequeTransfersArray.put(JSONObject().apply {
+                put("id", transfer.id); put("chequeId", transfer.chequeId)
+                transfer.sourceInvoiceId?.let { put("sourceInvoiceId", it) }
+                transfer.sourceInvoicePaymentId?.let { put("sourceInvoicePaymentId", it) }
+                put("destinationType", transfer.destinationType)
+                transfer.destinationInvoiceId?.let { put("destinationInvoiceId", it) }
+                transfer.destinationInvoicePaymentId?.let { put("destinationInvoicePaymentId", it) }
+                transfer.destinationFinancialTransactionId?.let { put("destinationFinancialTransactionId", it) }
+                put("recipientName", transfer.recipientName); put("amount", transfer.amount)
+                put("transferredDateShamsi", transfer.transferredDateShamsi); put("notes", transfer.notes)
+                put("status", transfer.status); put("returnedDateShamsi", transfer.returnedDateShamsi)
+                transfer.reversalFinancialTransactionId?.let { put("reversalFinancialTransactionId", it) }
+                put("createdAt", transfer.createdAt)
+            })
+        }
+        root.put("cheque_transfers", chequeTransfersArray)
+
         // 11. Cheque Books
         @Suppress("UNCHECKED_CAST")
         val chequeBooks = data["cheque_books"] as? List<ChequeBook> ?: emptyList()
@@ -1707,6 +1729,56 @@ object BackupHelper {
 
                 if (chequeBookIdsToValidate.isNotEmpty()) {
                     repository.validateChequeBookLedgersForRestore(chequeBookIdsToValidate)
+                }
+
+                // Step 11a: Cheque transfer ledger. Restore only when every link resolves.
+                if (root.has("cheque_transfers")) {
+                    val transferArray = root.getJSONArray("cheque_transfers")
+                    val transfers = mutableListOf<ChequeTransferRecord>()
+                    val knownChequeIds = (currentData["cheques"] as? List<Cheque> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("cheques")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("invoices")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownPaymentIds = (currentData["payments"] as? List<InvoicePayment> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("payments")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    val knownTransactionIds = (currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()).map { it.id }.toSet() +
+                        (root.optJSONArray("transactions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    for (i in 0 until transferArray.length()) {
+                        val obj = transferArray.getJSONObject(i)
+                        val chequeId = obj.optLong("chequeId", 0L)
+                        val sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L).takeIf { obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId") }
+                        val sourcePaymentId = obj.optLong("sourceInvoicePaymentId", 0L).takeIf { obj.has("sourceInvoicePaymentId") && !obj.isNull("sourceInvoicePaymentId") }
+                        val destinationInvoiceId = obj.optLong("destinationInvoiceId", 0L).takeIf { obj.has("destinationInvoiceId") && !obj.isNull("destinationInvoiceId") }
+                        val destinationPaymentId = obj.optLong("destinationInvoicePaymentId", 0L).takeIf { obj.has("destinationInvoicePaymentId") && !obj.isNull("destinationInvoicePaymentId") }
+                        val destinationTransactionId = obj.optLong("destinationFinancialTransactionId", 0L).takeIf { obj.has("destinationFinancialTransactionId") && !obj.isNull("destinationFinancialTransactionId") }
+                        val reversalTransactionId = obj.optLong("reversalFinancialTransactionId", 0L).takeIf { obj.has("reversalFinancialTransactionId") && !obj.isNull("reversalFinancialTransactionId") }
+                        require(chequeId in knownChequeIds &&
+                            (sourceInvoiceId == null || sourceInvoiceId in knownInvoiceIds) &&
+                            (sourcePaymentId == null || sourcePaymentId in knownPaymentIds) &&
+                            (destinationInvoiceId == null || destinationInvoiceId in knownInvoiceIds) &&
+                            (destinationPaymentId == null || destinationPaymentId in knownPaymentIds) &&
+                            (destinationTransactionId == null || destinationTransactionId in knownTransactionIds) &&
+                            (reversalTransactionId == null || reversalTransactionId in knownTransactionIds)) {
+                            "شناسه‌های مرتبط با گردش چک در فایل پشتیبان قابل تطبیق نیستند؛ بازیابی برای جلوگیری از اتصال اشتباه متوقف شد."
+                        }
+                        transfers.add(ChequeTransferRecord(
+                            id = obj.optLong("id", 0L), chequeId = chequeId,
+                            sourceInvoiceId = sourceInvoiceId, sourceInvoicePaymentId = sourcePaymentId,
+                            destinationType = obj.optString("destinationType"),
+                            destinationInvoiceId = destinationInvoiceId,
+                            destinationInvoicePaymentId = destinationPaymentId,
+                            destinationFinancialTransactionId = destinationTransactionId,
+                            recipientName = obj.optString("recipientName"), amount = obj.optLong("amount", 0L),
+                            transferredDateShamsi = obj.optString("transferredDateShamsi"),
+                            notes = obj.optString("notes"), status = obj.optString("status", ChequeTransferStatus.ACTIVE),
+                            returnedDateShamsi = obj.optString("returnedDateShamsi"),
+                            reversalFinancialTransactionId = reversalTransactionId,
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                        ))
+                    }
+                    val newTransfers = onlyNewRecords(transfers, currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()) { it.id }
+                    require(newTransfers.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
+                    if (newTransfers.isNotEmpty()) repository.insertChequeTransfersDirect(newTransfers)
                 }
 
                 // Step 12: Notes (دفتر یادداشت)

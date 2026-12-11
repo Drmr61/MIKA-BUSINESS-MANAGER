@@ -16,10 +16,45 @@ class BusinessRepository(private val database: AppDatabase) {
     private val accountAndSettingsDao = database.accountAndSettingsDao()
     private val chequeDao = database.chequeDao()
     private val chequeBookDao = database.chequeBookDao()
+    private val chequeTransferDao = database.chequeTransferDao()
     private val noteDao = database.noteDao()
     private val loanDao = database.loanDao()
     private val auditLogDao = database.auditLogDao()
     private val inventoryCostDao = database.inventoryCostDao()
+
+    private suspend fun recordChequeTransfer(
+        cheque: Cheque,
+        destinationType: String,
+        recipientName: String,
+        transferDateShamsi: String,
+        notes: String = "",
+        destinationInvoiceId: Long? = null,
+        destinationInvoicePaymentId: Long? = null,
+        destinationFinancialTransactionId: Long? = null
+    ) {
+        require(cheque.type == ChequeType.RECEIVABLE && cheque.amount > 0L) {
+            "اطلاعات چک دریافتی برای ثبت گردش معتبر نیست."
+        }
+        require(chequeTransferDao.getActiveTransferForChequeDirect(cheque.id) == null) {
+            "برای این چک قبلاً یک واگذاری فعال ثبت شده است."
+        }
+        val sourcePayment = invoiceDao.getPaymentByChequeIdDirect(cheque.id)
+        chequeTransferDao.insertTransfer(
+            ChequeTransferRecord(
+                chequeId = cheque.id,
+                sourceInvoiceId = cheque.invoiceId,
+                sourceInvoicePaymentId = sourcePayment?.id,
+                destinationType = destinationType,
+                destinationInvoiceId = destinationInvoiceId,
+                destinationInvoicePaymentId = destinationInvoicePaymentId,
+                destinationFinancialTransactionId = destinationFinancialTransactionId,
+                recipientName = recipientName.trim(),
+                amount = cheque.amount,
+                transferredDateShamsi = transferDateShamsi,
+                notes = notes.trim()
+            )
+        )
+    }
 
     // --- Flows for UI ---
     val allCustomers: Flow<List<Customer>> = customerDao.getAllCustomers()
@@ -1103,7 +1138,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             accountAndSettingsDao.getAccountByIdDirect(accId)?.title
                         } ?: "صندوق نقدی"
 
-                        transactionDao.insertTransaction(
+                        val destinationTransactionId = transactionDao.insertTransaction(
                             FinancialTransaction(
                                 type = settlementTransactionType,
                                 amount = payment.amount,
@@ -1302,6 +1337,16 @@ class BusinessRepository(private val database: AppDatabase) {
                                 timestamp = invoice.timestamp,
                                 dateShamsi = transferDate
                             )
+                        )
+                        recordChequeTransfer(
+                            cheque = receivedCheque,
+                            destinationType = ChequeTransferDestination.PURCHASE_INVOICE,
+                            recipientName = invoice.customerName,
+                            transferDateShamsi = transferDate,
+                            notes = "تسویه فاکتور خرید ${invoice.invoiceNumber}",
+                            destinationInvoiceId = invoice.id,
+                            destinationInvoicePaymentId = payment.id.takeIf { it > 0L },
+                            destinationFinancialTransactionId = destinationTransactionId
                         )
                     }
                 }
@@ -1766,7 +1811,7 @@ class BusinessRepository(private val database: AppDatabase) {
             transferNotes = listOf("هزینه: $expenseCategory", detail).filter { it.isNotBlank() }.joinToString(" | "),
             notes = listOf(cheque.notes, "خرج بابت هزینه: $expenseCategory").filter { it.isNotBlank() }.joinToString(" | ")
         ))
-        transactionDao.insertTransaction(
+        val expenseTransactionId = transactionDao.insertTransaction(
             FinancialTransaction(
                 type = "هزینه",
                 amount = cheque.amount,
@@ -1779,6 +1824,14 @@ class BusinessRepository(private val database: AppDatabase) {
                 timestamp = System.currentTimeMillis(),
                 dateShamsi = validatedDate
             )
+        )
+        recordChequeTransfer(
+            cheque = cheque,
+            destinationType = ChequeTransferDestination.EXPENSE,
+            recipientName = payee,
+            transferDateShamsi = validatedDate,
+            notes = "دسته هزینه: ${expenseCategory} | ${detail}",
+            destinationFinancialTransactionId = expenseTransactionId
         )
         insertAuditInCurrentTransaction(
             action = "خرج چک دریافتی بابت هزینه",
@@ -1802,6 +1855,13 @@ class BusinessRepository(private val database: AppDatabase) {
             transferredDateShamsi = validatedTransferDate,
             transferNotes = notes.trim()
         ))
+        recordChequeTransfer(
+            cheque = current,
+            destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = recipientName,
+            transferDateShamsi = validatedTransferDate,
+            notes = notes
+        )
         insertAuditInCurrentTransaction(
             action = "واگذاری چک مشتری",
             entityType = "چک",
@@ -2694,7 +2754,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید ${invoice.invoiceNumber}")
                         .filter { it.isNotBlank() }.joinToString(" | ")
                 ))
-                transactionDao.insertTransaction(
+                val destinationTransactionId = transactionDao.insertTransaction(
                     FinancialTransaction(
                         type = "پرداخت_به_تأمین_کننده",
                         amount = payment.amount,
@@ -2709,6 +2769,16 @@ class BusinessRepository(private val database: AppDatabase) {
                         timestamp = System.currentTimeMillis(),
                         dateShamsi = validatedPaymentDate
                     )
+                )
+                recordChequeTransfer(
+                    cheque = receivedCheque,
+                    destinationType = ChequeTransferDestination.PURCHASE_INVOICE,
+                    recipientName = invoice.customerName,
+                    transferDateShamsi = validatedPaymentDate,
+                    notes = "تسویه فاکتور خرید ${invoice.invoiceNumber}",
+                    destinationInvoiceId = invoice.id,
+                    destinationInvoicePaymentId = paymentId,
+                    destinationFinancialTransactionId = destinationTransactionId
                 )
             }
             PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER -> {
@@ -3059,6 +3129,10 @@ class BusinessRepository(private val database: AppDatabase) {
 
     suspend fun insertChequesDirect(cheques: List<Cheque>) {
         chequeDao.insertCheques(cheques)
+    }
+
+    suspend fun insertChequeTransfersDirect(records: List<ChequeTransferRecord>) {
+        chequeTransferDao.insertTransfers(records)
     }
 
     // --- ChequeBooks Operations ---
@@ -3566,6 +3640,7 @@ class BusinessRepository(private val database: AppDatabase) {
             "accounts" to accountAndSettingsDao.getAllAccountsDirect(),
             "settings" to sanitizedSettings,
             "cheques" to chequeDao.getAllChequesDirect(),
+            "cheque_transfers" to chequeTransferDao.getAllTransfersDirect(),
             "payments" to invoiceDao.getAllInvoicePaymentsDirect(),
             "cheque_books" to chequeBookDao.getAllChequeBooksDirect(),
             "notes" to noteDao.getAllNotesDirect(),
