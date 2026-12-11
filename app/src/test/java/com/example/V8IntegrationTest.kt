@@ -9891,4 +9891,56 @@ class V8IntegrationTest {
         assertEquals(400L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
     }
 
+
+    @Test
+    fun test_transferring_invoice_linked_receivable_cheque_requires_exact_source_payment() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری بدون پرداخت مبدأ", type = "مشتری")
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-MISSING-SOURCE-PAYMENT-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری بدون پرداخت مبدأ",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "RCV-MISSING-SOURCE-01",
+                amount = 100_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری بدون پرداخت مبدأ",
+                invoiceNumber = "SALE-MISSING-SOURCE-PAYMENT-01",
+                invoiceId = sourceInvoiceId
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.transferReceivableCheque(
+                    chequeId = chequeId,
+                    recipientName = "گیرنده آزمون",
+                    transferDateShamsi = "1405/09/06",
+                    notes = "نباید بدون پرداخت مبدأ ثبت شود"
+                )
+            }
+        }
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertTrue(db.chequeTransferDao().getTransfersForChequeDirect(chequeId).isEmpty())
+    }
+
+
 }

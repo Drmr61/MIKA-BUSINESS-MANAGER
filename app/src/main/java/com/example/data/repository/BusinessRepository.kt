@@ -43,6 +43,9 @@ class BusinessRepository(private val database: AppDatabase) {
         // unordered chequeId-only LIMIT 1 query.
         val sourcePayment = cheque.invoiceId?.let { sourceInvoiceId ->
             invoiceDao.getPaymentByChequeIdAndInvoiceDirect(cheque.id, sourceInvoiceId)
+                ?: throw IllegalArgumentException(
+                    "پرداخت مبدأ چک در فاکتور اصلی پیدا نشد؛ برای جلوگیری از ثبت گردش ناقص، عملیات متوقف شد."
+                )
         }
         sourcePayment?.let { payment ->
             require(
