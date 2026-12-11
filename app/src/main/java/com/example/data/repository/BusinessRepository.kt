@@ -1330,9 +1330,14 @@ class BusinessRepository(private val database: AppDatabase) {
                 )
             )
 
-            invoice.bankAccountId?.let { accId ->
-                val accDelta = if (isIncomingSettlement) invoice.paidAmount else -invoice.paidAmount
-                adjustAccountBalanceSafely(accId, accDelta)
+            // Legacy single-payment invoices have no payment rows. Only immediate
+            // settlement methods affect the account here; a cheque remains pending
+            // until clearCheque records its actual bank settlement.
+            if (invoice.paymentMethod in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+                invoice.bankAccountId?.let { accId ->
+                    val accDelta = if (isIncomingSettlement) invoice.paidAmount else -invoice.paidAmount
+                    adjustAccountBalanceSafely(accId, accDelta)
+                }
             }
         }
     }
@@ -1458,7 +1463,11 @@ class BusinessRepository(private val database: AppDatabase) {
 
         // 3. Reverse bank/cash effects exactly once
         val payments = invoiceDao.getPaymentsForInvoiceDirect(invoice.id)
-        if (payments.isEmpty() && invoice.paidAmount > 0 && invoice.bankAccountId != null) {
+        if (payments.isEmpty() &&
+            invoice.paidAmount > 0 &&
+            invoice.bankAccountId != null &&
+            invoice.paymentMethod in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)
+        ) {
             val accDelta = if (isIncomingSettlement) -invoice.paidAmount else invoice.paidAmount
             adjustAccountBalanceSafely(invoice.bankAccountId, accDelta)
         }
