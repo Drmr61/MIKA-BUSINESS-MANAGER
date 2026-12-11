@@ -1309,9 +1309,13 @@ class BusinessRepository(private val database: AppDatabase) {
         } else if (invoice.paidAmount > 0) {
             // Fallback for single payment mode (backward compatibility)
             val txType = settlementTransactionType
-            val accountTitle = invoice.bankAccountId?.let { accId ->
-                accountAndSettingsDao.getAccountByIdDirect(accId)?.title
-            } ?: "صندوق نقدی"
+            val affectsBankImmediately =
+                invoice.paymentMethod in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)
+            val accountTitle = if (affectsBankImmediately) {
+                invoice.bankAccountId?.let { accId ->
+                    accountAndSettingsDao.getAccountByIdDirect(accId)?.title
+                } ?: "صندوق نقدی"
+            } else ""
 
             transactionDao.insertTransaction(
                 FinancialTransaction(
@@ -1319,7 +1323,7 @@ class BusinessRepository(private val database: AppDatabase) {
                     amount = invoice.paidAmount,
                     customerId = if (invoice.customerId > 0) invoice.customerId else null,
                     customerName = invoice.customerName,
-                    bankAccountId = invoice.bankAccountId,
+                    bankAccountId = invoice.bankAccountId.takeIf { affectsBankImmediately },
                     bankAccountName = accountTitle,
                     category = "تسویه فاکتور ${invoice.invoiceNumber}",
                     paymentMethod = invoice.paymentMethod,
@@ -1333,7 +1337,7 @@ class BusinessRepository(private val database: AppDatabase) {
             // Legacy single-payment invoices have no payment rows. Only immediate
             // settlement methods affect the account here; a cheque remains pending
             // until clearCheque records its actual bank settlement.
-            if (invoice.paymentMethod in setOf(PaymentMethod.CASH, PaymentMethod.POS, PaymentMethod.TRANSFER)) {
+            if (affectsBankImmediately) {
                 invoice.bankAccountId?.let { accId ->
                     val accDelta = if (isIncomingSettlement) invoice.paidAmount else -invoice.paidAmount
                     adjustAccountBalanceSafely(accId, accDelta)
