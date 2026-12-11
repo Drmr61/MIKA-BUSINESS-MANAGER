@@ -9943,4 +9943,92 @@ class V8IntegrationTest {
     }
 
 
+
+
+    @Test
+    fun test_add_purchase_payment_with_unlinked_source_cheque_rolls_back_everything() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده آزمون برگشت اتمیک", type = "تأمین‌کننده")
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-MISSING-PAYMENT-ADD-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری مبدأ آزمون",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val purchaseInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "PURCHASE-ROLLBACK-MISSING-SOURCE-01",
+                type = "خرید",
+                customerId = customerId,
+                customerName = "تأمین‌کننده آزمون برگشت اتمیک",
+                dateShamsi = "1405/09/06",
+                subtotal = 100_000L,
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val chequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "RCV-MISSING-PAYMENT-ADD-01",
+                amount = 50_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری مبدأ آزمون",
+                invoiceNumber = "SALE-MISSING-PAYMENT-ADD-01",
+                invoiceId = sourceInvoiceId
+            )
+        )
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.addPaymentToInvoice(
+                    invoiceId = purchaseInvoiceId,
+                    payment = InvoicePayment(
+                        method = PaymentMethod.RECEIVED_CHEQUE,
+                        amount = 50_000L,
+                        chequeId = chequeId,
+                        trackingNumber = "RCV-MISSING-PAYMENT-ADD-01"
+                    ),
+                    paymentDateShamsi = "1405/09/06"
+                )
+            }
+        }
+
+        assertTrue(repository.getPaymentsForInvoiceDirect(purchaseInvoiceId).isEmpty())
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(chequeId)!!.status
+        )
+        assertTrue(db.chequeTransferDao().getTransfersForChequeDirect(chequeId).isEmpty())
+        assertTrue(
+            db.transactionDao()
+                .getTransactionsForInvoiceDirect("PURCHASE-ROLLBACK-MISSING-SOURCE-01")
+                .isEmpty()
+        )
+        assertEquals(
+            0L,
+            db.invoiceDao().getInvoiceByIdDirect(purchaseInvoiceId)!!.paidAmount
+        )
+        assertEquals(
+            0L,
+            db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance
+        )
+    }
+
 }
