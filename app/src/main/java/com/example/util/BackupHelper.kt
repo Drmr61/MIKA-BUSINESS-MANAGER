@@ -652,12 +652,23 @@ object BackupHelper {
         }
 
         if (chequeIdMap.isNotEmpty()) {
+            // Every persisted reference to a cheque must follow the same identity map.
+            // Transfer history is append-only too; leaving its source cheque ID untouched
+            // would make a valid cross-device backup fail validation (or risk a stale link).
             root.optJSONArray("payments")?.let { payments ->
                 for (index in 0 until payments.length()) {
                     val payment = payments.optJSONObject(index) ?: continue
                     if (!payment.has("chequeId") || payment.isNull("chequeId")) continue
                     val mapped = chequeIdMap[payment.optLong("chequeId", 0L)] ?: continue
                     payment.put("chequeId", mapped)
+                }
+            }
+            root.optJSONArray("cheque_transfers")?.let { transfers ->
+                for (index in 0 until transfers.length()) {
+                    val transfer = transfers.optJSONObject(index) ?: continue
+                    if (!transfer.has("chequeId") || transfer.isNull("chequeId")) continue
+                    val mapped = chequeIdMap[transfer.optLong("chequeId", 0L)] ?: continue
+                    transfer.put("chequeId", mapped)
                 }
             }
         }

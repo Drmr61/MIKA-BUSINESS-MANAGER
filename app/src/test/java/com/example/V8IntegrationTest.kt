@@ -9518,6 +9518,12 @@ class V8IntegrationTest {
                     .put("amount", 125_000L).put("chequeId", sourceChequeId)
                     .put("trackingNumber", "8101")
             ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject().put("id", 992_105L).put("chequeId", sourceChequeId)
+                    .put("destinationType", "واگذاری_مستقل").put("recipientName", "گیرنده آزمون")
+                    .put("amount", 125_000L).put("transferredDateShamsi", "1405/11/01")
+                    .put("status", "فعال")
+            ))
 
         assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
         val preservedCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
@@ -9528,6 +9534,9 @@ class V8IntegrationTest {
         val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect("CHEQUE-CROSS-INVOICE-01")!!
         val restoredPayment = db.invoiceDao().getPaymentsForInvoiceDirect(restoredInvoice.id).single()
         assertEquals(chequeId, restoredPayment.chequeId)
+        val restoredLedger = db.chequeTransferDao().getAllTransfersDirect().single()
+        assertEquals(chequeId, restoredLedger.chequeId)
+        assertEquals("گیرنده آزمون", restoredLedger.recipientName)
     }
 
     @Test
