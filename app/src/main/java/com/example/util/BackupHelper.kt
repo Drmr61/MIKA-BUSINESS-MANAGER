@@ -1662,8 +1662,10 @@ object BackupHelper {
                             chequesList,
                             currentData["cheques"] as? List<Cheque> ?: emptyList()
                         ) { it.id }
+                        // Legacy backups may intentionally retain a chequeBookId whose
+                        // cheque book was deleted in an older app version. Preserve that
+                        // historical reference; only validate complete books restored below.
                         repository.insertChequesDirect(newCheques)
-                        chequeBookIdsToValidate.addAll(newCheques.mapNotNull { it.chequeBookId })
                     }
                 }
 
