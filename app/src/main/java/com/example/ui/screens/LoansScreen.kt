@@ -112,15 +112,31 @@ fun LoansScreen(viewModel: BusinessViewModel) {
 @Composable
 private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (String, String, Long, String) -> Unit) {
     var name by remember(initial) { mutableStateOf(initial?.loanName ?: "") }; var bank by remember(initial) { mutableStateOf(initial?.bankName ?: "") }
-    var total by remember(initial) { mutableStateOf(initial?.totalAmount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "") }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
+    var total by remember(initial) { mutableStateOf(TextFieldValue(initial?.totalAmount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "")) }; var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت وام جدید" else "ویرایش وام") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(name, { name = it }, label = { Text("نام وام") }, singleLine = true, modifier = Modifier.fillMaxWidth())
             OutlinedTextField(bank, { bank = it }, label = { Text("نام بانک") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(total, { total = CurrencyFormatter.formatInput(it) }, label = { Text("مبلغ کل وام") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(
+                value = total,
+                onValueChange = { edited ->
+                    if (edited.composition != null) {
+                        total = edited
+                    } else {
+                        val (formatted, cursor) = CurrencyFormatter.formatInputWithCursor(
+                            edited.text, edited.selection.start
+                        )
+                        total = TextFieldValue(formatted, selection = TextRange(cursor))
+                    }
+                },
+                label = { Text("مبلغ کل وام") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth()
+            )
             OutlinedTextField(notes, { notes = it }, label = { Text("توضیحات (اختیاری)") }, modifier = Modifier.fillMaxWidth())
         }
-    }, confirmButton = { TextButton(enabled = name.isNotBlank() && bank.isNotBlank() && (CurrencyFormatter.parseLongInput(total) ?: 0L) > 0L, onClick = { onSave(name.trim(), bank.trim(), CurrencyFormatter.parseLongInput(total) ?: 0L, notes.trim()) }) { Text("ذخیره") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
+    }, confirmButton = { TextButton(enabled = name.isNotBlank() && bank.isNotBlank() && (CurrencyFormatter.parseLongInput(total.text) ?: 0L) > 0L, onClick = { onSave(name.trim(), bank.trim(), CurrencyFormatter.parseLongInput(total.text) ?: 0L, notes.trim()) }) { Text("ذخیره") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("انصراف") } })
 }
 
 @Composable

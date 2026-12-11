@@ -3144,20 +3144,29 @@ class BusinessRepository(private val database: AppDatabase) {
 
     // --- Loans & installments ---
     suspend fun saveLoan(loan: Loan): Long = database.withTransaction {
-        val isNew = loan.id == 0L
+        val validatedLoan = loan.copy(
+            loanName = loan.loanName.trim(),
+            bankName = loan.bankName.trim(),
+            notes = loan.notes.trim()
+        )
+        require(validatedLoan.loanName.isNotBlank()) { "نام وام را وارد کنید." }
+        require(validatedLoan.bankName.isNotBlank()) { "نام بانک را وارد کنید." }
+        require(validatedLoan.totalAmount > 0L) { "مبلغ کل وام باید بزرگتر از صفر باشد." }
+
+        val isNew = validatedLoan.id == 0L
         val savedId = if (isNew) {
-            loanDao.insertLoan(loan)
+            loanDao.insertLoan(validatedLoan)
         } else {
-            val current = loanDao.getAllLoansDirect().firstOrNull { it.id == loan.id }
+            val current = loanDao.getAllLoansDirect().firstOrNull { it.id == validatedLoan.id }
                 ?: throw IllegalArgumentException("وام موردنظر یافت نشد.")
-            loanDao.updateLoan(loan)
+            loanDao.updateLoan(validatedLoan)
             current.id
         }
         insertAuditInCurrentTransaction(
             action = if (isNew) "ثبت وام" else "ویرایش وام",
             entityType = "وام",
             entityId = savedId,
-            description = "اطلاعات وام ${loan.loanName} ذخیره شد"
+            description = "اطلاعات وام ${validatedLoan.loanName} ذخیره شد"
         )
         savedId
     }
