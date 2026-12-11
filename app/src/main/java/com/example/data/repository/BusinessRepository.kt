@@ -1138,7 +1138,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             accountAndSettingsDao.getAccountByIdDirect(accId)?.title
                         } ?: "صندوق نقدی"
 
-                        val destinationTransactionId = transactionDao.insertTransaction(
+                        transactionDao.insertTransaction(
                             FinancialTransaction(
                                 type = settlementTransactionType,
                                 amount = payment.amount,
@@ -1322,7 +1322,7 @@ class BusinessRepository(private val database: AppDatabase) {
                             notes = listOf(receivedCheque.notes, "خرج بابت فاکتور خرید ${invoice.invoiceNumber}")
                                 .filter { it.isNotBlank() }.joinToString(" | ")
                         ))
-                        transactionDao.insertTransaction(
+                        val destinationTransactionId = transactionDao.insertTransaction(
                             FinancialTransaction(
                                 type = settlementTransactionType,
                                 amount = payment.amount,
