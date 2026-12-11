@@ -9,6 +9,24 @@ import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
+interface ChequeTransferDao {
+    @Query("SELECT * FROM cheque_transfer_records WHERE chequeId = :chequeId ORDER BY id ASC")
+    suspend fun getTransfersForChequeDirect(chequeId: Long): List<ChequeTransferRecord>
+
+    @Query("SELECT * FROM cheque_transfer_records WHERE id = :id")
+    suspend fun getTransferByIdDirect(id: Long): ChequeTransferRecord?
+
+    @Query("SELECT * FROM cheque_transfer_records WHERE chequeId = :chequeId AND status = 'فعال' ORDER BY id DESC LIMIT 1")
+    suspend fun getActiveTransferForChequeDirect(chequeId: Long): ChequeTransferRecord?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertTransfer(record: ChequeTransferRecord): Long
+
+    @Update
+    suspend fun updateTransfer(record: ChequeTransferRecord)
+}
+
+@Dao
 interface ChequeDao {
     @Query("SELECT * FROM cheques ORDER BY dueDateShamsi ASC")
     fun getAllCheques(): Flow<List<Cheque>>
