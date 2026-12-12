@@ -1,0 +1,131 @@
+# Development Audit & Test Ledger
+
+> Purpose: prevent repeated inspections and duplicate tests. This ledger is maintained on
+> `review/negative-stock-warning` only. Update it after every meaningful inspection,
+> code change, test run, and CI result. Never treat a cancelled/superseded run as a failure.
+>
+> Rules:
+> - Read this file before starting a new audit or test.
+> - Search commit history and existing tests before adding coverage.
+> - Re-run a check only when code affecting it changes, the prior result is inconclusive,
+>   or a regression requires it; record why.
+> - Record exact paths, test names, commit SHA, workflow run URL, and outcome.
+> - Do not merge this branch or modify `main` without explicit approval.
+> - Do not delete ZIP files or unrelated repository content.
+> - Remove this ledger only after the user confirms the app's final completion.
+
+## Current baseline
+
+- Branch: `review/negative-stock-warning`
+- Baseline commit: `25c0cac9ee3a37a08b0bda36fd25f7f46db60023`
+- Main branch remains separate; PR #1 is Draft/open and not merged.
+- Latest verified CI at ledger creation: run #1183, ID `49012410868`, **success**
+  (Unit tests and Build debug APK).
+- Run #1182 and earlier superseded runs were cancelled by newer commits; they are not
+  recorded as code failures.
+
+## Status key
+
+- [x] Completed and verified
+- [~] Inspected / partially covered; a specific gap remains
+- [ ] Not yet audited or tested
+- [!] Failed; investigation or correction required
+
+## Completed audit items (do not repeat without a stated reason)
+
+### Cheque book integrity
+- [x] Shared cheque-book usage validation checks voided leaves, issued leaf numbers,
+  duplicates, range, used-leaf count, and total capacity.
+- [x] Validation is used before cheque issuance, pending-cheque deletion,
+  cheque-payment deletion, and finalized invoice reversal.
+- [x] Restore preserves legacy dangling cheque-book references while validating
+  cheque books included in the backup.
+- [x] Atomic rollback integration coverage for corrupt cheque-book ledger
+  (Run #1164 passed).
+- Related commits: `1414fff`, `b324126`, `9a9d19a`, `611e6b4`.
+
+### Cheque transfer ledger and accounting safeguards
+- [x] Transfer ledger schema and spending-flow/backup integration exist.
+- [x] Transfer transaction IDs are captured correctly.
+- [x] Cheque IDs are remapped during cross-device restore.
+- [x] Normal-operation duplicate transfer protection is tested; this is NOT the same
+  as cross-device restore duplicate detection.
+- [x] Source payment is resolved by cheque + source invoice; invoice-linked cheques
+  without a matching source payment are rejected.
+- [x] Unsafe bounce of endorsed/transferred cheques is blocked; do not enable a
+  TRANSFERRED -> BOUNCED transition without a complete atomic reversal design.
+- [x] Ledger destination coverage exists for EXPENSE, PURCHASE, and MANUAL, including
+  ordinary duplicate-operation protection.
+- [x] Source-payment validation and rollback coverage exists for manual/expense paths.
+- Related commits include: `7b9cb26`, `9ee2ab5`, `09516e1`, `ce9fb2f`,
+  `a08dbb2`, `0cf278b`, `e2b6f41`.
+
+### Backup restore: dangling link rejection
+- [x] Post-restore validation uses persisted database rows rather than assuming
+  incoming backup IDs were inserted.
+- [x] Integration test rejects cheque-transfer links to source/destination payments
+  skipped because invoice rows already existed on the destination device; rollback
+  leaves no partial cheque, ledger, or transaction records.
+- [x] CI Run #1183 passed for commit
+  `25c0cac9ee3a37a08b0bda36fd25f7f46db60023`.
+- Related commits: `e35cbbe`, `25c0cac`.
+
+## Open audit queue (next work only)
+
+### RESTORE-XDEV-01 — payment ID remapping
+- [ ] Inspect exact serialized fields and DAO/entity constraints for invoice payments.
+- [ ] Implement deterministic mapping from incoming payment IDs to persisted local IDs.
+- [ ] For existing invoices, match on mapped invoice ID plus stable payment attributes
+  (amount, method, tracking number, remapped cheque ID, and other required fields).
+- [ ] Accept only one exact candidate; zero or multiple candidates must fail closed.
+- [ ] Add successful cross-device restore test where destination payment IDs differ
+  from backup IDs, plus ambiguity/rollback coverage.
+- Avoid duplicating the existing dangling-link rejection test.
+
+### RESTORE-XDEV-02 — financial transaction ID remapping
+- [ ] Inspect transaction serialization and DAO constraints.
+- [ ] Map invoice-payment-linked transactions through the resolved local payment ID.
+- [ ] Define a strict unique match for transactions without invoicePaymentId
+  (including expense transactions); ambiguity must fail closed.
+- [ ] Remap transfer ledger destination transaction references.
+- [ ] Add success and ambiguity/rollback tests only for uncovered cases.
+
+### RESTORE-XDEV-03 — duplicate active transfer ledger during restore
+- [ ] Inspect current restore identity/conflict handling for `cheque_transfers`.
+- [ ] Determine whether a different transfer row ID can create a second active transfer
+  for the same remapped cheque.
+- [ ] Identical business events should be safely deduplicated; conflicting active
+  events must abort and roll back.
+- [ ] Add restore-specific cross-device tests. Do not repeat normal-operation
+  duplicate-transfer tests already listed above.
+
+### Final regression and release readiness
+- [ ] Reconcile all user requirements against implementation and tests.
+- [ ] Run the complete relevant test/build workflow after the final code changes.
+- [ ] Verify debug APK artifact availability and record its exact run/artifact link.
+- [ ] Review PR diff and confirm `main` was not modified or merged.
+- [ ] Ask user before removing this ledger; remove it only after final completion approval.
+
+## Append-only work log
+
+| Date (UTC) | Commit / Run | Scope | Result | Notes / next action |
+|---|---|---|---|---|
+| 2026-12-12 | `25c0cac` / Run #1183 (`49012410868`) | Cross-device restore dangling cheque-transfer links | PASS | Existing invoice payments skipped by restore are rejected through persisted-row validation. Next: RESTORE-XDEV-01..03. |
+
+## Update template
+
+Copy this block for each new inspection or test; do not overwrite prior entries:
+
+```text
+Date (UTC):
+Audit ID:
+Commit SHA:
+Files / functions inspected:
+Existing tests checked:
+New or rerun test names:
+Reason for rerun (if applicable):
+CI run ID and URL:
+Outcome: PASS / FAIL / CANCELLED / IN_PROGRESS / NOT_RUN
+Evidence:
+Remaining gap / next action:
+```
