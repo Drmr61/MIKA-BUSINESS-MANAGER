@@ -1984,7 +1984,60 @@ object BackupHelper {
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         ))
                     }
-                    val newTransfers = onlyNewRecords(transfers, currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()) { it.id }
+                    val existingTransfers = currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()
+                    val existingTransfersById = existingTransfers.associateBy { it.id }
+                    // A reused ledger primary key is idempotent only when it represents the
+                    // exact same stored record. Never silently discard a different event.
+                    transfers.forEach { incoming ->
+                        val sameIdRecord = existingTransfersById[incoming.id]
+                        require(sameIdRecord == null || sameIdRecord == incoming) {
+                            "شناسه گردش چک با سابقه متفاوتی در دستگاه مقصد برخورد دارد؛ بازیابی متوقف شد."
+                        }
+                    }
+
+                    // Transfer IDs are device-local. Detect active-event duplicates by their
+                    // mapped accounting identity instead of the source row ID. createdAt and
+                    // the ledger primary key are intentionally excluded from this identity.
+                    fun sameActiveTransferEvent(left: ChequeTransferRecord, right: ChequeTransferRecord): Boolean =
+                        left.chequeId == right.chequeId &&
+                            left.destinationType == right.destinationType &&
+                            left.sourceInvoiceId == right.sourceInvoiceId &&
+                            left.sourceInvoicePaymentId == right.sourceInvoicePaymentId &&
+                            left.destinationInvoiceId == right.destinationInvoiceId &&
+                            left.destinationInvoicePaymentId == right.destinationInvoicePaymentId &&
+                            left.destinationFinancialTransactionId == right.destinationFinancialTransactionId &&
+                            left.recipientName.trim() == right.recipientName.trim() &&
+                            left.amount == right.amount &&
+                            left.transferredDateShamsi == right.transferredDateShamsi
+
+                    val existingActiveByCheque = existingTransfers
+                        .filter { it.status == ChequeTransferStatus.ACTIVE }
+                        .groupBy { it.chequeId }
+                    val incomingActiveByCheque = linkedMapOf<Long, ChequeTransferRecord>()
+                    val deduplicatedTransfers = transfers.filter { incoming ->
+                        if (incoming.status != ChequeTransferStatus.ACTIVE) return@filter true
+
+                        val existingActive = existingActiveByCheque[incoming.chequeId].orEmpty()
+                        if (existingActive.isNotEmpty()) {
+                            require(existingActive.size == 1 && sameActiveTransferEvent(existingActive.single(), incoming)) {
+                                "برای این چک یک واگذاری فعال متفاوت در دستگاه مقصد ثبت شده است؛ بازیابی برای جلوگیری از گردش تکراری متوقف شد."
+                            }
+                            return@filter false
+                        }
+
+                        val priorIncoming = incomingActiveByCheque[incoming.chequeId]
+                        if (priorIncoming == null) {
+                            incomingActiveByCheque[incoming.chequeId] = incoming
+                            true
+                        } else {
+                            require(sameActiveTransferEvent(priorIncoming, incoming)) {
+                                "فایل پشتیبان برای یک چک چند واگذاری فعال متفاوت دارد؛ بازیابی متوقف شد."
+                            }
+                            false
+                        }
+                    }
+
+                    val newTransfers = onlyNewRecords(deduplicatedTransfers, existingTransfers) { it.id }
                     require(newTransfers.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
                     if (newTransfers.isNotEmpty()) repository.insertChequeTransfersDirect(newTransfers)
                 }

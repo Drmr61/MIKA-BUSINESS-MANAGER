@@ -10479,4 +10479,108 @@ class V8IntegrationTest {
         assertTrue(db.chequeTransferDao().getAllTransfersDirect().isEmpty())
     }
 
+
+    @Test
+    fun test_restore_deduplicates_identical_active_cheque_transfer_across_devices() = runBlocking {
+        val localChequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "XDEV03-DUPLICATE-CHEQUE",
+                amount = 72_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/22",
+                type = ChequeType.RECEIVABLE,
+                status = ChequeStatus.TRANSFERRED
+            )
+        )
+        val localTransfer = ChequeTransferRecord(
+            chequeId = localChequeId,
+            destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده یکسان",
+            amount = 72_000L,
+            transferredDateShamsi = "1405/09/12",
+            status = ChequeTransferStatus.ACTIVE
+        )
+        repository.insertChequeTransfersDirect(listOf(localTransfer))
+        val savedTransfer = db.chequeTransferDao().getAllTransfersDirect().single()
+        val backup = JSONObject()
+            .put("cheques", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_301L)
+                    .put("chequeNumber", "XDEV03-DUPLICATE-CHEQUE")
+                    .put("amount", 72_000L)
+                    .put("bankName", "بانک آزمون")
+                    .put("dueDateShamsi", "1405/10/22")
+                    .put("type", ChequeType.RECEIVABLE)
+                    .put("status", ChequeStatus.TRANSFERRED)
+            ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_302L)
+                    .put("chequeId", 990_301L)
+                    .put("destinationType", ChequeTransferDestination.MANUAL)
+                    .put("recipientName", "گیرنده یکسان")
+                    .put("amount", 72_000L)
+                    .put("transferredDateShamsi", "1405/09/12")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val transfersAfter = db.chequeTransferDao().getAllTransfersDirect()
+        assertEquals(1, transfersAfter.size)
+        assertEquals(savedTransfer.id, transfersAfter.single().id)
+        assertEquals(localChequeId, transfersAfter.single().chequeId)
+    }
+
+    @Test
+    fun test_restore_rejects_conflicting_active_cheque_transfer_for_same_cheque_and_rolls_back() = runBlocking {
+        val localChequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "XDEV03-CONFLICT-CHEQUE",
+                amount = 83_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/23",
+                type = ChequeType.RECEIVABLE,
+                status = ChequeStatus.TRANSFERRED
+            )
+        )
+        repository.insertChequeTransfersDirect(listOf(
+            ChequeTransferRecord(
+                chequeId = localChequeId,
+                destinationType = ChequeTransferDestination.MANUAL,
+                recipientName = "گیرنده اول",
+                amount = 83_000L,
+                transferredDateShamsi = "1405/09/13",
+                status = ChequeTransferStatus.ACTIVE
+            )
+        ))
+        val transfersBefore = db.chequeTransferDao().getAllTransfersDirect()
+        val chequesBefore = db.chequeDao().getAllChequesDirect()
+        val backup = JSONObject()
+            .put("cheques", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_401L)
+                    .put("chequeNumber", "XDEV03-CONFLICT-CHEQUE")
+                    .put("amount", 83_000L)
+                    .put("bankName", "بانک آزمون")
+                    .put("dueDateShamsi", "1405/10/23")
+                    .put("type", ChequeType.RECEIVABLE)
+                    .put("status", ChequeStatus.TRANSFERRED)
+            ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_402L)
+                    .put("chequeId", 990_401L)
+                    .put("destinationType", ChequeTransferDestination.MANUAL)
+                    .put("recipientName", "گیرنده متفاوت")
+                    .put("amount", 83_000L)
+                    .put("transferredDateShamsi", "1405/09/13")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(transfersBefore, db.chequeTransferDao().getAllTransfersDirect())
+        assertEquals(chequesBefore, db.chequeDao().getAllChequesDirect())
+    }
+
+
 }

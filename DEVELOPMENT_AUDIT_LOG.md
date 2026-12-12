@@ -83,20 +83,23 @@
 
 ### RESTORE-XDEV-02 — financial transaction ID remapping
 - [x] Inspect transaction serialization and DAO constraints. Transactions persist type, amount, customer/bank references, category, paymentMethod, referenceInvoiceNumber, trackingNumber, description, timestamp/dateShamsi, invoicePaymentId, and toBankAccountId.
-- [ ] Map invoice-payment-linked transactions through the resolved local payment ID.
-- [ ] Define a strict unique match for transactions without invoicePaymentId
-  (including expense transactions); ambiguity must fail closed.
-- [ ] Remap transfer ledger destination transaction references.
-- [ ] Add success and ambiguity/rollback tests only for uncovered cases.
+- [x] Map invoice-payment-linked transactions through the resolved local payment ID.
+- [x] Define a strict unique match for transactions without invoicePaymentId
+  (including expense transactions); ambiguity fails closed.
+- [x] Remap transfer ledger destination transaction references.
+- [x] Add success and ambiguity/rollback tests for generated local IDs and ambiguous matches.
+- [x] Run #1196 passed both Unit tests and Build debug APK for commit `6191be7611aac1396d20d04864ee72d12a03ff60`.
 
 ### RESTORE-XDEV-03 — duplicate active transfer ledger during restore
 - [x] Inspect current restore identity/conflict handling for `cheque_transfers`. Confirmed gap: `cheque_transfers` is absent from `rejectIdentityConflicts` identity arrays; restore deduplicates ledger rows only by transfer-row ID.
 - [x] Determine whether a different transfer row ID can create a second active transfer
   for the same remapped cheque. Yes: current `onlyNewRecords` compares only transfer IDs, so a different incoming ID for the same active business event can be inserted.
-- [ ] Identical business events should be safely deduplicated; conflicting active
-  events must abort and roll back.
-- [ ] Add restore-specific cross-device tests. Do not repeat normal-operation
-  duplicate-transfer tests already listed above.
+- [x] Identical active business events are deduplicated using mapped cheque, invoice,
+  payment, and transaction references plus destination, recipient, amount, and date.
+- [x] A different active event for the same cheque fails closed; row-ID collisions
+  with different transfer records are rejected.
+- [x] Added restore-specific cross-device tests for identical-event deduplication and
+  conflicting-active-event rollback. CI validation pending.
 
 ### Final regression and release readiness
 - [ ] Reconcile all user requirements against implementation and tests.
@@ -148,3 +151,7 @@ Remaining gap / next action:
 | 2026-12-13 | Run #1194 (`49031679411`) | RESTORE-XDEV-02 compile failure investigation | FAIL — common Kotlin compile error isolated | Both Unit tests and Build debug APK failed at `BackupHelper.kt:1801:29` with unresolved reference `shouldSkipExistingInvoice`. The local Boolean is named `shouldSkipExistingInvoiceLedger`; corrected the call-site identifier only. Run #1193 (`49031583554`) was cancelled/superseded, not a code failure. Re-run CI for the one-token correction before treating XDEV-02 as validated. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49031679411
 
 | 2026-12-13 | Run #1195 (`49033461913`) | RESTORE-XDEV-02 regression analysis | FAIL — 2 stale test expectations identified; APK build PASS | Unit tests: 316 completed, 2 failed. Downloaded and inspected the XML test artifact (16642137028): both failures are `NoSuchElementException`, not production exceptions. The restore implementation intentionally inserts financial transactions with Room-generated destination-local IDs; two older assertions still searched by source backup IDs (`9001` and `991105`). Updated those tests to locate transactions by stable business identity and assert generated IDs differ from source IDs, while preserving the `toBankAccountId` null and cross-device account remapping assertions. Build debug APK succeeded. Re-run full CI; do not mark XDEV-02 complete until all tests pass. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49033461913
+
+| 2026-12-13 | Run #1196 (`49034356825`) | RESTORE-XDEV-02 validation | PASS | Both Unit tests and Build debug APK passed for commit `6191be7611aac1396d20d04864ee72d12a03ff60`. The two prior failures in #1195 were stale source-ID assertions; generated destination-local IDs are now asserted correctly. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49034356825
+
+| 2026-12-13 | RESTORE-XDEV-03 | Cross-device duplicate active cheque-transfer restore | IMPLEMENTED — CI PENDING | Restore now compares mapped transfer business identity rather than relying only on transfer-row IDs. Identical active events already present on the destination are skipped; a different active event for the same cheque aborts the transaction; duplicate active events within one backup are deduplicated only when their business identity matches. A reused transfer primary key with different row content is rejected. Added integration tests for successful cross-device deduplication and conflict rollback. Terminal transfer history remains outside the active-event conflict rule. Validate with the next full CI run.\n
