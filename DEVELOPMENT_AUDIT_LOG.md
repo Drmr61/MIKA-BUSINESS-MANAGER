@@ -17,7 +17,7 @@
 ## Current baseline
 
 - Branch: `review/negative-stock-warning`
-- Baseline commit: `25c0cac9ee3a37a08b0bda36fd25f7f46db60023`
+- Baseline commit: `9b1cc0820d93ddab49bf68bea4eb44c0869fd74f` (audit ledger created; latest code baseline before the ledger-only update: `25c0cac9ee3a37a08b0bda36fd25f7f46db60023`)
 - Main branch remains separate; PR #1 is Draft/open and not merged.
 - Latest verified CI at ledger creation: run #1183, ID `49012410868`, **success**
   (Unit tests and Build debug APK).
@@ -73,8 +73,8 @@
 ## Open audit queue (next work only)
 
 ### RESTORE-XDEV-01 — payment ID remapping
-- [ ] Inspect exact serialized fields and DAO/entity constraints for invoice payments.
-- [ ] Implement deterministic mapping from incoming payment IDs to persisted local IDs.
+- [x] Inspect exact serialized fields and DAO/entity constraints for invoice payments. Payment identity fields are invoiceId, invoiceNumber, method, amount, bankAccountId/title, chequeId, trackingNumber, notes; there is no payment timestamp.
+- [ ] Implement deterministic mapping from incoming payment IDs to persisted local IDs. Confirmed gap: transfer ledger currently uses raw source/destination payment IDs; if an unrelated local payment happens to share that numeric ID, the persisted-ID check can accept the wrong payment.
 - [ ] For existing invoices, match on mapped invoice ID plus stable payment attributes
   (amount, method, tracking number, remapped cheque ID, and other required fields).
 - [ ] Accept only one exact candidate; zero or multiple candidates must fail closed.
@@ -83,7 +83,7 @@
 - Avoid duplicating the existing dangling-link rejection test.
 
 ### RESTORE-XDEV-02 — financial transaction ID remapping
-- [ ] Inspect transaction serialization and DAO constraints.
+- [x] Inspect transaction serialization and DAO constraints. Transactions persist type, amount, customer/bank references, category, paymentMethod, referenceInvoiceNumber, trackingNumber, description, timestamp/dateShamsi, invoicePaymentId, and toBankAccountId.
 - [ ] Map invoice-payment-linked transactions through the resolved local payment ID.
 - [ ] Define a strict unique match for transactions without invoicePaymentId
   (including expense transactions); ambiguity must fail closed.
@@ -91,9 +91,9 @@
 - [ ] Add success and ambiguity/rollback tests only for uncovered cases.
 
 ### RESTORE-XDEV-03 — duplicate active transfer ledger during restore
-- [ ] Inspect current restore identity/conflict handling for `cheque_transfers`.
-- [ ] Determine whether a different transfer row ID can create a second active transfer
-  for the same remapped cheque.
+- [x] Inspect current restore identity/conflict handling for `cheque_transfers`. Confirmed gap: `cheque_transfers` is absent from `rejectIdentityConflicts` identity arrays; restore deduplicates ledger rows only by transfer-row ID.
+- [x] Determine whether a different transfer row ID can create a second active transfer
+  for the same remapped cheque. Yes: current `onlyNewRecords` compares only transfer IDs, so a different incoming ID for the same active business event can be inserted.
 - [ ] Identical business events should be safely deduplicated; conflicting active
   events must abort and roll back.
 - [ ] Add restore-specific cross-device tests. Do not repeat normal-operation
@@ -110,7 +110,8 @@
 
 | Date (UTC) | Commit / Run | Scope | Result | Notes / next action |
 |---|---|---|---|---|
-| 2026-12-12 | `25c0cac` / Run #1183 (`49012410868`) | Cross-device restore dangling cheque-transfer links | PASS | Existing invoice payments skipped by restore are rejected through persisted-row validation. Next: RESTORE-XDEV-01..03. |
+| 2026-12-12 | `25c0cac` / Run #1183 (`49012410868`) | Cross-device restore dangling cheque-transfer links | PASS | Existing invoice payments skipped by restore are rejected through persisted-row validation. |
+| 2026-12-12 | `9b1cc08` | Read-only audit of payment/transaction serialization, DAO access, and transfer restore identity | INSPECTED — no tests run | Payment/transaction link IDs are not remapped; `cheque_transfers` is absent from identity-conflict arrays; transfer restore dedupes by row ID only. No code changed. Next: implement strict payment mapping, transaction mapping, and restore-level active-transfer conflict handling with focused tests. |
 
 ## Update template
 
