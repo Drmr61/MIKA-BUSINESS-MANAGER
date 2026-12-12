@@ -3,12 +3,29 @@ package com.example
 import com.example.data.repository.allocateCumulativeReturnCost
 import com.example.data.repository.allocatePurchaseInvoiceCosts
 import com.example.data.repository.resolvePurchaseUnitCostSnapshot
+import com.example.data.repository.totalCostFromUnitSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class InvoiceCostSnapshotTest {
+
+    @Test
+    fun unitCostSnapshotMultipliesLargeIntegerAmountsExactly() {
+        assertEquals(
+            9_007_199_254_740_993L,
+            totalCostFromUnitSnapshot(9_007_199_254_740_993L, 1.0)
+        )
+        assertEquals(9_007_199_254_740_996L, totalCostFromUnitSnapshot(3L, 3_002_399_751_580_332.0))
+    }
+
+    @Test
+    fun unitCostSnapshotRejectsLongOverflow() {
+        assertThrows(ArithmeticException::class.java) {
+            totalCostFromUnitSnapshot(Long.MAX_VALUE, 2.0)
+        }
+    }
 
     @Test
     fun returnLinePreservesUnknownSourceCostInsteadOfInventingOne() {

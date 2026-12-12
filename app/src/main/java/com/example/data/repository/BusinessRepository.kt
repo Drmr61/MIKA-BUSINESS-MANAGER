@@ -897,16 +897,6 @@ class BusinessRepository(private val database: AppDatabase) {
             .longValueExact()
     }
 
-    private fun totalCostFromUnitSnapshot(unitCost: Long, quantity: Double): Long {
-        require(unitCost >= 0L && quantity.isFinite() && quantity > 0.0) {
-            "بهای واحد یا مقدار تاریخی برای محاسبه بهای کل معتبر نیست."
-        }
-        return java.math.BigDecimal.valueOf(unitCost)
-            .multiply(java.math.BigDecimal.valueOf(quantity))
-            .setScale(0, java.math.RoundingMode.DOWN)
-            .longValueExact()
-    }
-
     /** Build the invoice's stock-cost events using exact line totals. */
     private suspend fun applyInventoryCosting(invoice: Invoice, items: List<InvoiceItem>) {
         val purchaseAllocation = if (invoice.type == "خرید" && items.isNotEmpty()) {

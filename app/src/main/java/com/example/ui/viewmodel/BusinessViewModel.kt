@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.local.*
+import com.example.data.repository.totalCostFromUnitSnapshot
 import com.example.data.repository.BusinessRepository
 import com.example.data.repository.MovingAverageCosting
 import com.example.util.BackupHelper
@@ -172,13 +173,19 @@ internal fun calculateInvoiceGrossProfits(
                     }
                 } else {
                     val unitCost = item.purchaseUnitCost
-                    val extendedCost = item.quantity * (unitCost ?: 0L).toDouble()
-                    if (unitCost == null || unitCost < 0L || !extendedCost.isFinite() ||
-                        extendedCost >= Long.MAX_VALUE.toDouble()
-                    ) {
+                    if (unitCost == null || unitCost < 0L) {
                         unknownCostLineCount++
                     } else {
-                        knownCost = Math.addExact(knownCost, extendedCost.toLong())
+                        val extendedCost = try {
+                            totalCostFromUnitSnapshot(unitCost, item.quantity)
+                        } catch (_: ArithmeticException) {
+                            null
+                        }
+                        if (extendedCost == null) {
+                            unknownCostLineCount++
+                        } else {
+                            knownCost = Math.addExact(knownCost, extendedCost)
+                        }
                     }
                 }
             }

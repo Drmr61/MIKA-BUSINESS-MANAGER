@@ -24,6 +24,21 @@ internal fun resolvePurchaseUnitCostSnapshot(
 }
 
 /**
+ * Converts a historical unit-cost snapshot and quantity to an exact integer
+ * line cost. The rounding rule matches the existing inventory-costing path:
+ * fractional minor units are truncated toward zero. Overflow is rejected.
+ */
+internal fun totalCostFromUnitSnapshot(unitCost: Long, quantity: Double): Long {
+    require(unitCost >= 0L && quantity.isFinite() && quantity > 0.0) {
+        "بهای واحد یا مقدار تاریخی برای محاسبه بهای کل معتبر نیست."
+    }
+    return BigDecimal.valueOf(unitCost)
+        .multiply(BigDecimal.valueOf(quantity))
+        .setScale(0, RoundingMode.DOWN)
+        .longValueExact()
+}
+
+/**
  * Allocates a source invoice line's historical total cost across cumulative
  * partial returns. Each return receives the difference between the rounded
  * cumulative allocation before and after that return. Consequently, the sum

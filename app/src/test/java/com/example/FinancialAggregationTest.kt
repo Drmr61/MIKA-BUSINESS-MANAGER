@@ -109,6 +109,30 @@ class FinancialAggregationTest {
         assertEquals(-12L, profits.single { it.invoiceId == 3L }.grossProfit)
     }
 
+    @Test
+    fun legacyUnitCostFallbackPreservesIntegerPrecisionAboveDoubleRange() {
+        val amount = 9_007_199_254_740_999L
+        val invoice = Invoice(
+            id = 4L,
+            invoiceNumber = "LEGACY-LARGE-COST",
+            type = "فروش",
+            subtotal = amount,
+            finalTotal = amount,
+            status = "قطعی"
+        )
+        val item = InvoiceItem(
+            invoiceId = 4L,
+            quantity = 1.0,
+            totalPrice = amount,
+            purchaseUnitCost = 9_007_199_254_740_993L,
+            recognizedCostKnown = false
+        )
+
+        val profit = calculateInvoiceGrossProfits(listOf(invoice), listOf(item)).single()
+        assertEquals(6L, profit.grossProfit)
+        assertEquals(9_007_199_254_740_993L, profit.costOfGoodsSold)
+    }
+
     private fun assertOverflow(block: () -> Unit) {
         try {
             block()
