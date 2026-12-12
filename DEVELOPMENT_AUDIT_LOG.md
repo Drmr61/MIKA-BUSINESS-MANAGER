@@ -126,7 +126,8 @@
 - [x] Per-invoice tax percentage is manually entered; new business settings default to 0%, with no automatic global rate.
 - [x] Legacy invoice tax amounts are preserved through migration; return tax allocation and arithmetic validation have focused unit coverage.
 - [x] Splash screen displays the requested Persian app name, company wording, and developer credit; the display delay is 5 seconds.
-- [~] Continue final reconciliation for remaining user requirements and confirm launcher/splash icon consistency before release.
+- [x] Launcher and splash now reference the same source image resource `R.drawable.app_logo`; the separate legacy splash asset was retained and not deleted.
+- [~] Continue final reconciliation for remaining user requirements and inspect PR diff before release.
 
 ## Append-only work log
 
@@ -140,6 +141,8 @@
 | 2026-12-13 | Run #1204 (`49039809818`) / `e4e887d8` | Legacy gross-profit cost precision regression and APK build | PASS | Both Unit tests and Build debug APK jobs completed successfully. GitHub lists debug APK artifact `16644149248` and unit-test report artifact `16643868742`; both are unexpired. The exact BigDecimal helper is now CI-validated. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49039809818.
 
 | 2026-12-13 | Final reconciliation checkpoint | Invoice tax and splash requirements | INSPECTED — no code change | Re-read `InvoiceTaxCalculator.kt`, `InvoiceTaxCalculatorTest.kt`, `InvoiceTaxMigrationTest.kt`, `CreateInvoiceScreen.kt`, `SplashScreen.kt`, `MainActivity.kt`, and the repository persistence validation. Confirmed per-invoice tax entry, default 0% global setting, legacy tax amount preservation/migration, cumulative return-tax allocation, and repository-side exact invoice-total validation. Splash strings match requested Persian app name/company/developer and uses a 5-second delay. No change or duplicate tests were made. Remaining final audit: verify selected icon consistency, inspect PR diff, and run final CI after any remaining code change.
+
+| 2026-12-13 | Final reconciliation checkpoint | Launcher/splash icon consistency | GAP FOUND — FIX COMMITTED, CI PENDING | AndroidManifest launcher icon resolves through adaptive icon -> `ic_launcher_foreground.xml` -> `@drawable/app_logo`, while SplashScreen previously loaded a separate `img_splash_hologram` asset. Changed SplashScreen to load `R.drawable.app_logo` directly so both use the same selected source image. Kept the former splash image asset in the repository; no asset/ZIP deletion. Validate in the next CI run.
 
 ## Update template
 

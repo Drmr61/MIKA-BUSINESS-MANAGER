@@ -127,8 +127,8 @@ fun SplashScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.img_splash_hologram),
-                        contentDescription = "تکنولوژی هوش مصنوعی میکا Hologram Emblem",
+                        painter = painterResource(id = R.drawable.app_logo),
+                        contentDescription = "نشان حسابداری هوش مصنوعی میکا",
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(RoundedCornerShape(24.dp)),
