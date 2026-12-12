@@ -10034,4 +10034,88 @@ class V8IntegrationTest {
         )
     }
 
+
+
+    @Test
+    fun test_manual_and_expense_transfers_require_source_payment_and_rollback_atomically() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری مبدأ بدون پرداخت", type = "مشتری")
+        )
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "SALE-MISSING-PAYMENT-OTHER-DEST-01",
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری مبدأ بدون پرداخت",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val expenseChequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "RCV-MISSING-PAYMENT-EXP-01",
+                amount = 40_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/20",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری مبدأ بدون پرداخت",
+                invoiceNumber = "SALE-MISSING-PAYMENT-OTHER-DEST-01",
+                invoiceId = sourceInvoiceId
+            )
+        )
+        val manualChequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "RCV-MISSING-PAYMENT-MAN-01",
+                amount = 40_000L,
+                bankName = "بانک آزمون",
+                dueDateShamsi = "1405/10/21",
+                type = ChequeType.RECEIVABLE,
+                customerId = customerId,
+                customerName = "مشتری مبدأ بدون پرداخت",
+                invoiceNumber = "SALE-MISSING-PAYMENT-OTHER-DEST-01",
+                invoiceId = sourceInvoiceId
+            )
+        )
+        val auditCountBefore = db.auditLogDao().getAllDirect().size
+
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.spendReceivableChequeForExpense(
+                    chequeId = expenseChequeId,
+                    expenseCategory = "هزینه آزمون",
+                    transferDateShamsi = "1405/09/06",
+                    recipientName = "گیرنده هزینه"
+                )
+            }
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking {
+                repository.transferReceivableCheque(
+                    chequeId = manualChequeId,
+                    recipientName = "گیرنده مستقل",
+                    transferDateShamsi = "1405/09/06"
+                )
+            }
+        }
+
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(expenseChequeId)!!.status
+        )
+        assertEquals(
+            ChequeStatus.PENDING,
+            db.chequeDao().getChequeByIdDirect(manualChequeId)!!.status
+        )
+        assertTrue(db.chequeTransferDao().getTransfersForChequeDirect(expenseChequeId).isEmpty())
+        assertTrue(db.chequeTransferDao().getTransfersForChequeDirect(manualChequeId).isEmpty())
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+        assertEquals(auditCountBefore, db.auditLogDao().getAllDirect().size)
+    }
+
 }
