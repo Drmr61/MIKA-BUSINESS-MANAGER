@@ -37,6 +37,25 @@ object PersianDateHelper {
         return toPersianDigits(formatted)
     }
 
+    /**
+     * Formats an editable date while keeping the caret attached to the same digit.
+     * This lets Compose fields insert separators without moving the caret or
+     * interrupting an active input-method composition.
+     */
+    fun formatDateInputWithCursor(raw: String, cursorPosition: Int): Pair<String, Int> {
+        val safeCursor = cursorPosition.coerceIn(0, raw.length)
+        val digitsBeforeCursor = toEnglishDigits(raw.take(safeCursor)).count(Char::isDigit)
+        val formatted = formatDateInput(raw)
+        if (digitsBeforeCursor == 0) return formatted to 0
+
+        var seenDigits = 0
+        for (index in formatted.indices) {
+            if (formatted[index].isDigit()) seenDigits++
+            if (seenDigits == digitsBeforeCursor) return formatted to index + 1
+        }
+        return formatted to formatted.length
+    }
+
     /** Returns a canonical YYYY/MM/DD date or rejects an invalid Solar Hijri date. */
     fun normalizeAndValidateDate(value: String): String {
         val digits = toEnglishDigits(value.trim()).replace('-', '/').replace('.', '/')

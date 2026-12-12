@@ -141,13 +141,48 @@ private fun LoanCreateDialog(initial: Loan?, onDismiss: () -> Unit, onSave: (Str
 
 @Composable
 private fun InstallmentCreateDialog(initial: LoanInstallment?, onDismiss: () -> Unit, onSave: (String, Long, String) -> Unit) {
-    var date by remember(initial) { mutableStateOf(initial?.dueDateShamsi?.let(PersianDateHelper::toPersianDigits) ?: "") }
+    var date by remember(initial) {
+        mutableStateOf(
+            TextFieldValue(initial?.dueDateShamsi?.let(PersianDateHelper::toPersianDigits) ?: "")
+        )
+    }
     var amount by remember(initial) { mutableStateOf(TextFieldValue(initial?.amount?.let { CurrencyFormatter.formatInput(it.toString()) } ?: "")) }
     var notes by remember(initial) { mutableStateOf(initial?.notes ?: "") }
-    val normalizedDate = remember(date) { runCatching { PersianDateHelper.normalizeAndValidateDate(date) }.getOrNull() }
+    val normalizedDate = remember(date.text) {
+        runCatching { PersianDateHelper.normalizeAndValidateDate(date.text) }.getOrNull()
+    }
     AlertDialog(onDismissRequest = onDismiss, title = { Text(if (initial == null) "ثبت قسط با تاریخ و مبلغ مستقل" else "ویرایش قسط") }, text = {
         Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(date, { date = PersianDateHelper.formatDateInput(it) }, label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") }, modifier = Modifier.fillMaxWidth(), singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) }, trailingIcon = { TextButton(onClick = { date = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString()) }) { Text("امروز") } })
+            OutlinedTextField(
+                value = date,
+                onValueChange = { edited ->
+                    if (edited.composition != null) {
+                        // Do not rewrite text while the IME is composing; that can reset
+                        // the numeric keyboard when the year separator is inserted.
+                        date = edited
+                    } else {
+                        val (formatted, selectionStart) =
+                            PersianDateHelper.formatDateInputWithCursor(edited.text, edited.selection.start)
+                        val (_, selectionEnd) =
+                            PersianDateHelper.formatDateInputWithCursor(edited.text, edited.selection.end)
+                        date = TextFieldValue(
+                            formatted,
+                            selection = TextRange(selectionStart, selectionEnd)
+                        )
+                    }
+                },
+                label = { Text("تاریخ سررسید شمسی (سال/ماه/روز)") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                placeholder = { Text(PersianDateHelper.getTodayPersianDisplay()) },
+                trailingIcon = {
+                    TextButton(onClick = {
+                        val today = PersianDateHelper.toPersianDigits(PersianDateHelper.getTodayPersianString())
+                        date = TextFieldValue(today, selection = TextRange(today.length))
+                    }) { Text("امروز") }
+                }
+            )
             OutlinedTextField(
                 value = amount,
                 onValueChange = { edited ->

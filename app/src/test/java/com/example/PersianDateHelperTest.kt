@@ -17,6 +17,21 @@ class PersianDateHelperTest {
     }
 
     @Test
+    fun automaticDateSeparatorsPreserveCaretPositionAcrossYearAndMonthBoundaries() {
+        val afterFirstMonthDigit = PersianDateHelper.formatDateInputWithCursor("۱۴۰۵1", 5)
+        assertEquals("۱۴۰۵/۱", afterFirstMonthDigit.first)
+        assertEquals(6, afterFirstMonthDigit.second)
+
+        val middleOfDate = PersianDateHelper.formatDateInputWithCursor("۱۴۰۵۱۰۳۱", 5)
+        assertEquals("۱۴۰۵/۱۰/۳۱", middleOfDate.first)
+        assertEquals(6, middleOfDate.second)
+
+        val endOfDate = PersianDateHelper.formatDateInputWithCursor("14051031", 8)
+        assertEquals("۱۴۰۵/۱۰/۳۱", endOfDate.first)
+        assertEquals(endOfDate.first.length, endOfDate.second)
+    }
+
+    @Test
     fun normalizesValidDateToCanonicalAsciiFormat() {
         assertEquals("1405/10/30", PersianDateHelper.normalizeAndValidateDate("۱۴۰۵/۱۰/۳۰"))
         assertEquals("1405/01/01", PersianDateHelper.normalizeAndValidateDate("1405-1-1"))
