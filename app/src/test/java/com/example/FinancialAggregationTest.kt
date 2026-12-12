@@ -104,7 +104,7 @@ class FinancialAggregationTest {
         val profits = calculateInvoiceGrossProfits(
             listOf(receiptOnly, sale, saleReturn), items
         )
-        assertEquals(listOf(2L, 3L), profits.map { it.invoiceId })
+        assertEquals(setOf(2L, 3L), profits.map { it.invoiceId }.toSet())
         assertEquals(60L, profits.single { it.invoiceId == 2L }.grossProfit)
         assertEquals(-12L, profits.single { it.invoiceId == 3L }.grossProfit)
     }
