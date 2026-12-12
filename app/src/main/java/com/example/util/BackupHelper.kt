@@ -1691,6 +1691,7 @@ object BackupHelper {
                     }
                 }
                 val transactionIdMap = linkedMapOf<Long, Long>()
+                val matchedLocalTransactionIds = linkedSetOf<Long>()
                 @Suppress("UNCHECKED_CAST")
                 val currentTransactions =
                     currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
@@ -1775,7 +1776,11 @@ object BackupHelper {
                                 "برای تراکنش مرتبط با گردش چک چند سابقه مشابه در دستگاه مقصد وجود دارد؛ بازیابی برای جلوگیری از اتصال اشتباه متوقف شد."
                             }
                             if (candidates.size == 1) {
-                                transactionIdMap[sourceId] = candidates.single().id
+                                val localId = candidates.single().id
+                                require(matchedLocalTransactionIds.add(localId)) {
+                                    "دو تراکنش ورودی به یک سابقه مالی محلی اشاره می‌کنند؛ بازیابی برای جلوگیری از ادغام سوابق متوقف شد."
+                                }
+                                transactionIdMap[sourceId] = localId
                                 continue
                             }
                         } else {
@@ -1791,8 +1796,8 @@ object BackupHelper {
                         val invoiceAlreadyExists = transaction.referenceInvoiceNumber in currentInvoiceNumbers
                         val linkedPaymentBelongsToExistingInvoice =
                             mappedPaymentId != null && mappedPaymentId in paymentIdsForExistingInvoices
-                        val shouldSkipExistingInvoiceLedger =
-                            invoiceAlreadyExists || linkedPaymentBelongsToExistingInvoice
+                        val shouldSkipExistingInvoiceLedger = transaction.invoicePaymentId != null &&
+                            (invoiceAlreadyExists || linkedPaymentBelongsToExistingInvoice)
                         if (shouldSkipExistingInvoice) {
                             require(!needsTransferMapping) {
                                 "تراکنش ارجاع‌شده به گردش چک متعلق به فاکتور موجود است اما سابقه متناظر آن پیدا نشد؛ بازیابی متوقف شد."
