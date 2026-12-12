@@ -1572,6 +1572,7 @@ object BackupHelper {
                     val localPayments = currentData["payments"] as? List<InvoicePayment> ?: emptyList()
                     val paymentsToInsert = mutableListOf<InvoicePayment>()
                     val incomingIdsToInsert = mutableListOf<Long>()
+                    val matchedLocalPaymentIds = HashSet<Long>()
                     for ((sourcePaymentId, incoming) in incomingPayments) {
                         if (incoming.invoiceId in existingInvoiceIds) {
                             if (sourcePaymentId > 0L && sourcePaymentId in referencedPaymentIds) {
@@ -1580,7 +1581,8 @@ object BackupHelper {
                                     .map { payArray.getJSONObject(it) }
                                     .first { it.optLong("id", 0L) == sourcePaymentId }
                                 val candidates = localPayments.filter { local ->
-                                    local.invoiceId == incoming.invoiceId &&
+                                    local.id !in matchedLocalPaymentIds &&
+                                        local.invoiceId == incoming.invoiceId &&
                                         local.amount == incoming.amount &&
                                         local.method == incoming.method &&
                                         (!paymentObject.has("invoiceNumber") || local.invoiceNumber == incoming.invoiceNumber) &&
@@ -1593,6 +1595,7 @@ object BackupHelper {
                                 require(candidates.size == 1) {
                                     "پرداخت ارجاع‌شده برای فاکتور موجود به‌صورت یکتا تطبیق داده نشد؛ بازیابی متوقف شد."
                                 }
+                                matchedLocalPaymentIds.add(candidates.single().id)
                                 paymentIdMap[sourcePaymentId] = candidates.single().id
                                 paymentIdsForExistingInvoices.add(candidates.single().id)
                             }

@@ -10125,6 +10125,52 @@ class V8IntegrationTest {
 
 
 
+
+    @Test
+    fun test_restore_maps_new_invoice_payment_to_generated_local_id_and_transaction() = runBlocking {
+        val invoiceNumber = "RESTORE-NEW-INVOICE-PAYMENT-LOCAL-ID"
+        val sourceInvoiceId = 988_001L
+        val sourcePaymentId = 988_002L
+        val sourceTransactionId = 988_003L
+        val backup = JSONObject()
+            .put("invoices", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceInvoiceId)
+                    .put("invoiceNumber", invoiceNumber)
+                    .put("type", "فروش")
+                    .put("dateShamsi", "1405/09/09")
+                    .put("finalTotal", 40_000L)
+                    .put("paidAmount", 15_000L)
+                    .put("remainingBalance", 25_000L)
+                    .put("status", "قطعی")
+            ))
+            .put("payments", JSONArray().put(
+                JSONObject()
+                    .put("id", sourcePaymentId)
+                    .put("invoiceId", sourceInvoiceId)
+                    .put("invoiceNumber", invoiceNumber)
+                    .put("method", PaymentMethod.CASH)
+                    .put("amount", 15_000L)
+            ))
+            .put("transactions", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceTransactionId)
+                    .put("type", "دریافت_از_مشتری")
+                    .put("amount", 15_000L)
+                    .put("referenceInvoiceNumber", invoiceNumber)
+                    .put("invoicePaymentId", sourcePaymentId)
+            ))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect(invoiceNumber)!!
+        val restoredPayment = repository.getPaymentsForInvoiceDirect(restoredInvoice.id).single()
+        val restoredTransaction = db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber).single()
+        assertNotEquals(sourcePaymentId, restoredPayment.id)
+        assertEquals(restoredPayment.id, restoredTransaction.invoicePaymentId)
+        assertEquals(15_000L, restoredPayment.amount)
+    }
+
     @Test
     fun test_restore_rejects_ambiguous_cross_device_payment_identity_and_rolls_back() = runBlocking {
         val invoiceNumber = "RESTORE-AMBIGUOUS-PAYMENT-IDENTITY"
