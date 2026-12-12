@@ -3495,7 +3495,10 @@ class V8IntegrationTest {
                 )
             ).toString()
             assertTrue(BackupHelper.restoreBackupFromJson(legacyTransactionBackup, restoredRepository))
-            val legacyTransaction = restoredDb.transactionDao().getAllTransactionsDirect().single { it.id == 9001L }
+            // Restore assigns a destination-local primary key; source backup IDs are not retained.
+            val legacyTransaction = restoredDb.transactionDao().getAllTransactionsDirect()
+                .single { it.type == "درآمد_متفرقه" && it.amount == 125L }
+            assertNotEquals(9001L, legacyTransaction.id)
             assertNull(legacyTransaction.toBankAccountId)
         } finally {
             restoredDb.close()
@@ -9545,7 +9548,10 @@ class V8IntegrationTest {
         val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect("BANK-ACCOUNT-MAP-01")!!
         assertEquals(localSourceId, restoredInvoice.bankAccountId)
         assertEquals(localSourceId, db.invoiceDao().getPaymentsForInvoiceDirect(restoredInvoice.id).single().bankAccountId)
-        val restoredTransfer = db.transactionDao().getAllTransactionsDirect().single { it.id == 991_105L }
+        // Financial transaction IDs are generated locally during restore; locate by business identity.
+        val restoredTransfer = db.transactionDao().getAllTransactionsDirect()
+            .single { it.type == "انتقال_حساب" && it.amount == 50L && it.dateShamsi == "1405/10/30" }
+        assertNotEquals(991_105L, restoredTransfer.id)
         assertEquals(localSourceId, restoredTransfer.bankAccountId)
         assertEquals(localDestinationId, restoredTransfer.toBankAccountId)
         assertEquals(localSourceId, db.chequeDao().getAllChequesDirect().single().depositedBankAccountId)
