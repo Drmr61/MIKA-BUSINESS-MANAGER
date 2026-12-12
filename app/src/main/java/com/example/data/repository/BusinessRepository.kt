@@ -3032,8 +3032,8 @@ class BusinessRepository(private val database: AppDatabase) {
         return InvoiceWithItems(invoice, items, payments)
     }
 
-    suspend fun insertInvoicePayments(payments: List<InvoicePayment>) {
-        invoiceDao.insertInvoicePayments(payments)
+    suspend fun insertInvoicePayments(payments: List<InvoicePayment>): List<Long> {
+        return invoiceDao.insertInvoicePayments(payments)
     }
 
     suspend fun <R> runInTransaction(block: suspend () -> R): R {

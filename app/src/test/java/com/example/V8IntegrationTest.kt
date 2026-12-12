@@ -5942,14 +5942,18 @@ class V8IntegrationTest {
                 )
             )
 
-        assertTrue(BackupHelper.restoreBackupFromJson(backupFromOtherDevice.toString(), repository))
+        assertFalse(BackupHelper.restoreBackupFromJson(backupFromOtherDevice.toString(), repository))
 
+        // Numeric equality is not proof of identity. With no source payment row,
+        // the transaction must not attach to an unrelated local payment.
         val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect(newInvoiceNumber)
-        assertNotNull(restoredInvoice)
-        val restoredTransactions = db.transactionDao()
-            .getTransactionsForInvoiceDirect(newInvoiceNumber)
-        assertEquals(1, restoredTransactions.size)
-        assertEquals(localPaymentId, restoredTransactions.single().invoicePaymentId)
+        assertNull(restoredInvoice)
+        assertTrue(db.transactionDao()
+            .getTransactionsForInvoiceDirect(newInvoiceNumber).isEmpty())
+        assertEquals(
+            localPaymentId,
+            db.invoiceDao().getPaymentsForInvoiceDirect(existingInvoiceId).single().id
+        )
         assertEquals(
             5_000L,
             db.invoiceDao().getPaymentsForInvoiceDirect(existingInvoiceId).single().amount
@@ -10119,6 +10123,66 @@ class V8IntegrationTest {
     }
 
 
+
+
+    @Test
+    fun test_restore_rejects_ambiguous_cross_device_payment_identity_and_rolls_back() = runBlocking {
+        val invoiceNumber = "RESTORE-AMBIGUOUS-PAYMENT-IDENTITY"
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                dateShamsi = "1405/09/08",
+                finalTotal = 50_000L,
+                paidAmount = 20_000L,
+                remainingBalance = 30_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            listOf(
+                InvoicePayment(method = PaymentMethod.CASH, amount = 10_000L),
+                InvoicePayment(method = PaymentMethod.CASH, amount = 10_000L)
+            )
+        )
+        val localPaymentsBefore = repository.getPaymentsForInvoiceDirect(invoiceId)
+        assertEquals(2, localPaymentsBefore.size)
+        val incomingInvoiceId = 987_001L
+        val incomingPaymentId = 987_002L
+        val incomingTransactionId = 987_003L
+        val backup = JSONObject()
+            .put("invoices", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingInvoiceId)
+                    .put("invoiceNumber", invoiceNumber)
+                    .put("type", "فروش")
+                    .put("dateShamsi", "1405/09/08")
+                    .put("finalTotal", 50_000L)
+                    .put("paidAmount", 20_000L)
+                    .put("remainingBalance", 30_000L)
+                    .put("status", "قطعی")
+            ))
+            .put("payments", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingPaymentId)
+                    .put("invoiceId", incomingInvoiceId)
+                    .put("invoiceNumber", invoiceNumber)
+                    .put("method", PaymentMethod.CASH)
+                    .put("amount", 10_000L)
+            ))
+            .put("transactions", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingTransactionId)
+                    .put("type", "دریافت_از_مشتری")
+                    .put("amount", 10_000L)
+                    .put("referenceInvoiceNumber", invoiceNumber)
+                    .put("invoicePaymentId", incomingPaymentId)
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(localPaymentsBefore, repository.getPaymentsForInvoiceDirect(invoiceId))
+        assertTrue(db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber).isEmpty())
+    }
 
     @Test
     fun test_restore_rejects_cheque_transfer_links_to_payments_skipped_for_existing_invoices() = runBlocking {
