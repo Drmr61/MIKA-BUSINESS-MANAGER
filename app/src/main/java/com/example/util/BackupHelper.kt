@@ -1798,7 +1798,7 @@ object BackupHelper {
                             mappedPaymentId != null && mappedPaymentId in paymentIdsForExistingInvoices
                         val shouldSkipExistingInvoiceLedger = transaction.invoicePaymentId != null &&
                             (invoiceAlreadyExists || linkedPaymentBelongsToExistingInvoice)
-                        if (shouldSkipExistingInvoice) {
+                        if (shouldSkipExistingInvoiceLedger) {
                             require(!needsTransferMapping) {
                                 "تراکنش ارجاع‌شده به گردش چک متعلق به فاکتور موجود است اما سابقه متناظر آن پیدا نشد؛ بازیابی متوقف شد."
                             }
