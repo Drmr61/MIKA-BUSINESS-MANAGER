@@ -4,6 +4,10 @@ import com.example.ui.viewmodel.calculateNetProfit
 import com.example.ui.viewmodel.calculateCostOfGoodsSold
 import com.example.ui.viewmodel.dashboardMetricsSafely
 import com.example.ui.viewmodel.sumFinancialAmounts
+import com.example.ui.viewmodel.calculateNetSalesAndPurchases
+import com.example.ui.viewmodel.calculateInvoiceGrossProfits
+import com.example.data.local.Invoice
+import com.example.data.local.InvoiceItem
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -47,6 +51,62 @@ class FinancialAggregationTest {
             throw IllegalArgumentException("invalid inventory")
         }
         assertEquals("یکی از مقادیر مالی یا موجودی نامعتبر است؛ اطلاعات ثبت‌شده را بررسی کنید.", result.calculationError)
+    }
+
+
+    @Test
+    fun receiptOnlyLegacySalesDoNotInflateRevenueOrGrossProfit() {
+        val receiptOnly = Invoice(
+            id = 1L,
+            invoiceNumber = "RECEIPT-ONLY",
+            type = "فروش",
+            subtotal = 0L,
+            finalTotal = 500L,
+            status = "قطعی"
+        )
+        val sale = Invoice(
+            id = 2L,
+            invoiceNumber = "ITEMIZED-SALE",
+            type = "فروش",
+            subtotal = 100L,
+            finalTotal = 100L,
+            status = "قطعی"
+        )
+        val saleReturn = Invoice(
+            id = 3L,
+            invoiceNumber = "ITEMIZED-RETURN",
+            type = "برگشت_فروش",
+            subtotal = 20L,
+            finalTotal = 20L,
+            status = "قطعی",
+            sourceInvoiceId = 2L
+        )
+        val items = listOf(
+            InvoiceItem(
+                invoiceId = 2L,
+                quantity = 1.0,
+                totalPrice = 100L,
+                recognizedCost = 40L,
+                recognizedCostKnown = true
+            ),
+            InvoiceItem(
+                invoiceId = 3L,
+                quantity = 0.2,
+                totalPrice = 20L,
+                recognizedCost = 8L,
+                recognizedCostKnown = true
+            )
+        )
+
+        assertEquals(80L to 0L, calculateNetSalesAndPurchases(
+            listOf(receiptOnly, sale, saleReturn), items
+        ))
+        val profits = calculateInvoiceGrossProfits(
+            listOf(receiptOnly, sale, saleReturn), items
+        )
+        assertEquals(listOf(2L, 3L), profits.map { it.invoiceId })
+        assertEquals(60L, profits.single { it.invoiceId == 2L }.grossProfit)
+        assertEquals(-12L, profits.single { it.invoiceId == 3L }.grossProfit)
     }
 
     private fun assertOverflow(block: () -> Unit) {

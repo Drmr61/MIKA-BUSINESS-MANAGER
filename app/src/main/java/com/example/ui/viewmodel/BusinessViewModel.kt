@@ -61,10 +61,16 @@ internal fun invoiceNetAmountBeforeTax(invoice: Invoice): Long {
     }
 }
 
-internal fun calculateNetSalesAndPurchases(invoices: List<Invoice>): Pair<Long, Long> {
+internal fun calculateNetSalesAndPurchases(
+    invoices: List<Invoice>,
+    invoiceItems: List<InvoiceItem>
+): Pair<Long, Long> {
+    // A sales document with no item rows can be a legacy receipt-only record.
+    // It represents settlement history, not newly earned sales revenue or inventory purchases.
+    val itemizedInvoiceIds = invoiceItems.mapTo(HashSet()) { it.invoiceId }
     var netSales = 0L
     var netPurchases = 0L
-    invoices.filter { it.status == "قطعی" }.forEach { invoice ->
+    invoices.filter { it.status == "قطعی" && it.id in itemizedInvoiceIds }.forEach { invoice ->
         val netAmount = invoiceNetAmountBeforeTax(invoice)
         when (invoice.type) {
             "فروش" -> netSales = Math.addExact(netSales, netAmount)
@@ -145,7 +151,11 @@ internal fun calculateInvoiceGrossProfits(
 ): List<InvoiceGrossProfit> {
     val itemsByInvoice = invoiceItems.groupBy { it.invoiceId }
     return invoices.asSequence()
-        .filter { it.status == "قطعی" && it.type in listOf("فروش", "برگشت_فروش") }
+        .filter {
+            it.status == "قطعی" &&
+                it.type in listOf("فروش", "برگشت_فروش") &&
+                !itemsByInvoice[it.id].isNullOrEmpty()
+        }
         .map { invoice ->
             var knownCost = 0L
             var unknownCostLineCount = 0
