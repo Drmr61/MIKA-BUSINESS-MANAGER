@@ -1519,13 +1519,15 @@ object BackupHelper {
                 // Resolve only payment IDs actually referenced by financial or cheque ledgers.
                 // Existing invoices are append-only: match their payment by a conservative composite identity.
                 // New invoice payments receive fresh local IDs so a cross-device PK collision cannot replace a local row.
-                val referencedPaymentIds = buildSet<Long> {
+                val transactionReferencedPaymentIds = buildSet<Long> {
                     root.optJSONArray("transactions")?.let { array ->
                         for (index in 0 until array.length()) {
                             val row = array.optJSONObject(index) ?: continue
                             row.optLong("invoicePaymentId", 0L).takeIf { it > 0L }?.let(::add)
                         }
                     }
+                }
+                val transferReferencedPaymentIds = buildSet<Long> {
                     root.optJSONArray("cheque_transfers")?.let { array ->
                         for (index in 0 until array.length()) {
                             val row = array.optJSONObject(index) ?: continue
@@ -1534,6 +1536,7 @@ object BackupHelper {
                         }
                     }
                 }
+                val referencedPaymentIds = transactionReferencedPaymentIds + transferReferencedPaymentIds
                 val paymentIdMap = linkedMapOf<Long, Long>()
                 val paymentIdsForExistingInvoices = linkedSetOf<Long>()
                 if (hasPayments) {
@@ -1616,12 +1619,26 @@ object BackupHelper {
                         }
                     }
                 } else {
-                    require(referencedPaymentIds.isEmpty()) {
-                        "فایل پشتیبان به پرداخت‌هایی ارجاع می‌دهد اما بخش پرداخت‌ها را ندارد؛ بازیابی متوقف شد."
-                    }
+                    // Legacy backups may contain transaction history whose original payment row
+                    // was deleted or was never exported. Preserve that dangling historical ID only
+                    // when it cannot collide with any unrelated payment already on this device.
+                    // Cheque-transfer ledger links are stricter and may never remain unresolved.
+                    @Suppress("UNCHECKED_CAST")
+                    val localPayments = currentData["payments"] as? List<InvoicePayment> ?: emptyList()
+                    transactionReferencedPaymentIds
+                        .filter { it !in transferReferencedPaymentIds }
+                        .forEach { sourceId ->
+                            require(localPayments.none { it.id == sourceId }) {
+                                "شناسه پرداخت قدیمی تراکنش با پرداخت دیگری در دستگاه مقصد برخورد دارد؛ بازیابی متوقف شد."
+                            }
+                            paymentIdMap[sourceId] = sourceId
+                        }
                 }
-                require(referencedPaymentIds.all { it in paymentIdMap }) {
-                    "نگاشت یکی از شناسه‌های پرداخت ارجاع‌شده ناموفق بود؛ بازیابی متوقف شد."
+                require(transferReferencedPaymentIds.all { it in paymentIdMap }) {
+                    "گردش چک به پرداختی ارجاع می‌دهد که قابل تطبیق نیست؛ بازیابی متوقف شد."
+                }
+                require(transactionReferencedPaymentIds.all { it in paymentIdMap }) {
+                    "نگاشت شناسه پرداخت تراکنش ناموفق بود؛ بازیابی متوقف شد."
                 }
 
                 // Step 8: Stock Movements
