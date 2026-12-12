@@ -1436,13 +1436,22 @@ class V8IntegrationTest {
     @Test
     fun test_financial_report_nets_finalized_sales_and_purchase_returns_22(): Unit {
         val invoices = listOf(
-            Invoice(invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
-            Invoice(invoiceNumber = "S-2", type = "برگشت_فروش", finalTotal = 250L),
-            Invoice(invoiceNumber = "P-1", type = "خرید", finalTotal = 800L),
-            Invoice(invoiceNumber = "P-2", type = "برگشت_خرید", finalTotal = 100L),
-            Invoice(invoiceNumber = "DRAFT", type = "فروش", finalTotal = 5_000L, status = "پیش‌نویس")
+            Invoice(id = 1L, invoiceNumber = "S-1", type = "فروش", finalTotal = 1_000L),
+            Invoice(id = 2L, invoiceNumber = "S-2", type = "برگشت_فروش", finalTotal = 250L),
+            Invoice(id = 3L, invoiceNumber = "P-1", type = "خرید", finalTotal = 800L),
+            Invoice(id = 4L, invoiceNumber = "P-2", type = "برگشت_خرید", finalTotal = 100L),
+            Invoice(id = 5L, invoiceNumber = "DRAFT", type = "فروش", finalTotal = 5_000L, status = "پیش‌نویس")
         )
-        assertEquals(750L to 700L, com.example.ui.viewmodel.calculateNetSalesAndPurchases(invoices))
+        val invoiceItems = listOf(
+            InvoiceItem(invoiceId = 1L, quantity = 1.0, totalPrice = 1_000L),
+            InvoiceItem(invoiceId = 2L, quantity = 1.0, totalPrice = 250L),
+            InvoiceItem(invoiceId = 3L, quantity = 1.0, totalPrice = 800L),
+            InvoiceItem(invoiceId = 4L, quantity = 1.0, totalPrice = 100L)
+        )
+        assertEquals(
+            750L to 700L,
+            com.example.ui.viewmodel.calculateNetSalesAndPurchases(invoices, invoiceItems)
+        )
     }
 
 
@@ -5051,7 +5060,7 @@ class V8IntegrationTest {
         assertEquals(90L, profit.knownAmount)
         assertFalse(profit.isComplete)
         assertEquals(1, profit.unknownCostLineCount)
-        assertEquals(370L, calculateNetSalesAndPurchases(invoices).first)
+        assertEquals(370L, calculateNetSalesAndPurchases(invoices, items).first)
     }
 
     @Test
