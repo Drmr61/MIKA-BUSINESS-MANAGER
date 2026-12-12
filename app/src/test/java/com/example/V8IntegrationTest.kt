@@ -10191,6 +10191,8 @@ class V8IntegrationTest {
             )
         )
         val localPaymentsBefore = repository.getPaymentsForInvoiceDirect(invoiceId)
+        val localTransactionsBefore = db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber)
         assertEquals(2, localPaymentsBefore.size)
         val incomingInvoiceId = 987_001L
         val incomingPaymentId = 987_002L
@@ -10226,8 +10228,8 @@ class V8IntegrationTest {
 
         assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
         assertEquals(localPaymentsBefore, repository.getPaymentsForInvoiceDirect(invoiceId))
-        assertTrue(db.transactionDao()
-            .getTransactionsForInvoiceDirect(invoiceNumber).isEmpty())
+        assertEquals(localTransactionsBefore, db.transactionDao()
+            .getTransactionsForInvoiceDirect(invoiceNumber))
     }
 
     @Test
