@@ -605,9 +605,9 @@ class BusinessViewModel(application: Application) : AndroidViewModel(application
             }
         }
 
-        val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices)
         val filteredInvoiceIds = filteredInvoices.mapTo(HashSet()) { it.id }
         val filteredItems = allItemList.filter { it.invoiceId in filteredInvoiceIds }
+        val (totalSales, totalPurchases) = calculateNetSalesAndPurchases(filteredInvoices, filteredItems)
         val grossProfitCalculation = calculateGrossProfit(filteredInvoices, filteredItems)
         val totalGrossProfit = grossProfitCalculation.knownAmount
 
