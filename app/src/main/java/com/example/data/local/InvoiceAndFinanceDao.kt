@@ -196,7 +196,7 @@ interface TransactionDao {
     suspend fun insertTransaction(transaction: FinancialTransaction): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertTransactions(transactions: List<FinancialTransaction>)
+    suspend fun insertTransactions(transactions: List<FinancialTransaction>): List<Long>
 
     @Delete
     suspend fun deleteTransaction(transaction: FinancialTransaction)

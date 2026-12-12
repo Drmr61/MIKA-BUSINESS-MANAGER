@@ -3141,8 +3141,8 @@ class BusinessRepository(private val database: AppDatabase) {
         stockDao.insertMovements(movements)
     }
 
-    suspend fun insertTransactionsDirect(transactions: List<FinancialTransaction>) {
-        transactionDao.insertTransactions(transactions)
+    suspend fun insertTransactionsDirect(transactions: List<FinancialTransaction>): List<Long> {
+        return transactionDao.insertTransactions(transactions)
     }
 
     suspend fun insertChequesDirect(cheques: List<Cheque>) {

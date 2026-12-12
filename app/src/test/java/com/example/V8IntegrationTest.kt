@@ -10361,4 +10361,116 @@ class V8IntegrationTest {
         assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
     }
 
+    @Test
+    fun test_restore_maps_cheque_transfer_transaction_to_generated_local_id() = runBlocking {
+        val sourceChequeId = 970_001L
+        val sourceTransactionId = 970_002L
+        val sourceTransferId = 970_003L
+        val backup = JSONObject()
+            .put("cheques", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceChequeId)
+                    .put("chequeNumber", "RESTORE-TX-MAP-CHEQUE")
+                    .put("amount", 25_000L)
+                    .put("bankName", "بانک آزمون")
+                    .put("dueDateShamsi", "1405/10/20")
+                    .put("type", ChequeType.RECEIVABLE)
+                    .put("status", ChequeStatus.TRANSFERRED)
+            ))
+            .put("transactions", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceTransactionId)
+                    .put("type", "هزینه")
+                    .put("amount", 25_000L)
+                    .put("category", "هزینه چک")
+                    .put("paymentMethod", PaymentMethod.RECEIVED_CHEQUE)
+                    .put("trackingNumber", "RESTORE-TX-MAP-CHEQUE")
+                    .put("description", "هزینه مرتبط با چک")
+                    .put("timestamp", 1_700_000_000_000L)
+                    .put("dateShamsi", "1405/09/10")
+            ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceTransferId)
+                    .put("chequeId", sourceChequeId)
+                    .put("destinationType", ChequeTransferDestination.EXPENSE)
+                    .put("destinationFinancialTransactionId", sourceTransactionId)
+                    .put("recipientName", "گیرنده آزمون")
+                    .put("amount", 25_000L)
+                    .put("transferredDateShamsi", "1405/09/10")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val restoredTransaction = db.transactionDao().getAllTransactionsDirect().single()
+        val restoredTransfer = db.chequeTransferDao().getAllTransfersDirect().single()
+        assertNotEquals(sourceTransactionId, restoredTransaction.id)
+        assertEquals(restoredTransaction.id, restoredTransfer.destinationFinancialTransactionId)
+    }
+
+    @Test
+    fun test_restore_rejects_ambiguous_transaction_identity_for_cheque_transfer_and_rolls_back() = runBlocking {
+        val timestamp = 1_700_000_000_000L
+        val description = "تراکنش هزینه چک مبهم"
+        val tracking = "AMBIGUOUS-RESTORE-TX"
+        val localTransaction = FinancialTransaction(
+            type = "هزینه",
+            amount = 31_000L,
+            category = "هزینه چک",
+            paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+            trackingNumber = tracking,
+            description = description,
+            timestamp = timestamp,
+            dateShamsi = "1405/09/11"
+        )
+        db.transactionDao().insertTransaction(localTransaction)
+        db.transactionDao().insertTransaction(localTransaction)
+        val transactionsBefore = db.transactionDao().getAllTransactionsDirect()
+        val chequesBefore = db.chequeDao().getAllChequesDirect().size
+        val sourceChequeId = 980_001L
+        val sourceTransactionId = 980_002L
+        val backup = JSONObject()
+            .put("cheques", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceChequeId)
+                    .put("chequeNumber", "AMBIGUOUS-RESTORE-CHEQUE")
+                    .put("amount", 31_000L)
+                    .put("bankName", "بانک آزمون")
+                    .put("dueDateShamsi", "1405/10/21")
+                    .put("type", ChequeType.RECEIVABLE)
+                    .put("status", ChequeStatus.TRANSFERRED)
+            ))
+            .put("transactions", JSONArray().put(
+                JSONObject()
+                    .put("id", sourceTransactionId)
+                    .put("type", "هزینه")
+                    .put("amount", 31_000L)
+                    .put("customerName", "")
+                    .put("bankAccountName", "")
+                    .put("category", "هزینه چک")
+                    .put("paymentMethod", PaymentMethod.RECEIVED_CHEQUE)
+                    .put("referenceInvoiceNumber", "")
+                    .put("trackingNumber", tracking)
+                    .put("description", description)
+                    .put("timestamp", timestamp)
+                    .put("dateShamsi", "1405/09/11")
+            ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", 980_003L)
+                    .put("chequeId", sourceChequeId)
+                    .put("destinationType", ChequeTransferDestination.EXPENSE)
+                    .put("destinationFinancialTransactionId", sourceTransactionId)
+                    .put("recipientName", "گیرنده آزمون")
+                    .put("amount", 31_000L)
+                    .put("transferredDateShamsi", "1405/09/11")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(transactionsBefore, db.transactionDao().getAllTransactionsDirect())
+        assertEquals(chequesBefore, db.chequeDao().getAllChequesDirect().size)
+        assertTrue(db.chequeTransferDao().getAllTransfersDirect().isEmpty())
+    }
+
 }

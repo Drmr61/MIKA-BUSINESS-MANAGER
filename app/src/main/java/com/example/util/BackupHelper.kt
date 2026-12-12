@@ -1671,62 +1671,153 @@ object BackupHelper {
                 }
 
                 // Step 9: Financial Transactions
+                // Transfer-ledger transaction references are remapped independently of their
+                // source-device primary keys. A numeric ID collision is never proof of identity.
+                val transferReferencedTransactionIds = buildSet<Long> {
+                    root.optJSONArray("cheque_transfers")?.let { array ->
+                        for (index in 0 until array.length()) {
+                            val row = array.optJSONObject(index) ?: continue
+                            listOf("destinationFinancialTransactionId", "reversalFinancialTransactionId")
+                                .forEach { key ->
+                                    if (row.has(key) && !row.isNull(key)) {
+                                        val sourceId = row.optLong(key, 0L)
+                                        require(sourceId > 0L) {
+                                            "شناسه تراکنش مرتبط با گردش چک معتبر نیست؛ بازیابی متوقف شد."
+                                        }
+                                        add(sourceId)
+                                    }
+                                }
+                        }
+                    }
+                }
+                val transactionIdMap = linkedMapOf<Long, Long>()
+                @Suppress("UNCHECKED_CAST")
+                val currentTransactions =
+                    currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
+                val currentInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
+                    .mapTo(HashSet()) { it.invoiceNumber }
+                val transactionsToInsert = mutableListOf<Pair<Long, FinancialTransaction>>()
+
+                fun matchesIncomingTransaction(
+                    existing: FinancialTransaction,
+                    incoming: JSONObject,
+                    mappedPaymentId: Long?
+                ): Boolean {
+                    if (incoming.has("type") && existing.type != incoming.optString("type")) return false
+                    if (incoming.has("amount") && existing.amount != incoming.optLong("amount")) return false
+                    if (incoming.has("customerId")) {
+                        val value = if (incoming.isNull("customerId")) null
+                            else incoming.optLong("customerId").takeIf { it > 0L }
+                        if (existing.customerId != value) return false
+                    }
+                    if (incoming.has("customerName") && existing.customerName != incoming.optString("customerName")) return false
+                    if (incoming.has("bankAccountId")) {
+                        val value = if (incoming.isNull("bankAccountId")) null
+                            else incoming.optLong("bankAccountId").takeIf { it > 0L }
+                        if (existing.bankAccountId != value) return false
+                    }
+                    if (incoming.has("bankAccountName") && existing.bankAccountName != incoming.optString("bankAccountName")) return false
+                    if (incoming.has("category") && existing.category != incoming.optString("category")) return false
+                    if (incoming.has("paymentMethod") && existing.paymentMethod != incoming.optString("paymentMethod")) return false
+                    if (incoming.has("referenceInvoiceNumber") &&
+                        existing.referenceInvoiceNumber != incoming.optString("referenceInvoiceNumber")) return false
+                    if (incoming.has("trackingNumber") && existing.trackingNumber != incoming.optString("trackingNumber")) return false
+                    if (incoming.has("description") && existing.description != incoming.optString("description")) return false
+                    if (incoming.has("timestamp") && existing.timestamp != incoming.optLong("timestamp")) return false
+                    if (incoming.has("dateShamsi") && existing.dateShamsi != incoming.optString("dateShamsi")) return false
+                    if (incoming.has("invoicePaymentId") && existing.invoicePaymentId != mappedPaymentId) return false
+                    if (incoming.has("toBankAccountId")) {
+                        val value = if (incoming.isNull("toBankAccountId")) null
+                            else incoming.optLong("toBankAccountId").takeIf { it > 0L }
+                        if (existing.toBankAccountId != value) return false
+                    }
+                    return true
+                }
+
                 if (root.has("transactions")) {
                     val txArray = root.getJSONArray("transactions")
-                    val transactionsList = mutableListOf<FinancialTransaction>()
                     for (i in 0 until txArray.length()) {
                         val obj = txArray.getJSONObject(i)
-                        val txId = obj.optLong("id", 0L)
-                        transactionsList.add(
-                            FinancialTransaction(
-                                id = txId,
-                                type = obj.optString("type"),
-                                amount = obj.optLong("amount", 0L),
-                                customerId = if (obj.has("customerId") && !obj.isNull("customerId") && obj.getLong("customerId") > 0) obj.getLong("customerId") else null,
-                                customerName = obj.optString("customerName"),
-                                bankAccountId = if (obj.has("bankAccountId") && !obj.isNull("bankAccountId") && obj.getLong("bankAccountId") > 0) obj.getLong("bankAccountId") else null,
-                                bankAccountName = obj.optString("bankAccountName"),
-                                category = obj.optString("category"),
-                                paymentMethod = obj.optString("paymentMethod"),
-                                referenceInvoiceNumber = obj.optString("referenceInvoiceNumber"),
-                                trackingNumber = obj.optString("trackingNumber"),
-                                description = obj.optString("description"),
-                                timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
-                                dateShamsi = obj.optString("dateShamsi"),
-                                invoicePaymentId = if (obj.has("invoicePaymentId") && !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) {
-                                    val sourcePaymentId = obj.optLong("invoicePaymentId")
-                                    paymentIdMap[sourcePaymentId]
-                                        ?: throw IllegalArgumentException("شناسه پرداخت تراکنش در فایل پشتیبان قابل نگاشت نیست؛ بازیابی متوقف شد.")
-                                } else null,
-                                toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
-                            )
+                        val sourceId = obj.optLong("id", 0L)
+                        val mappedPaymentId = if (obj.has("invoicePaymentId") &&
+                            !obj.isNull("invoicePaymentId") && obj.optLong("invoicePaymentId") > 0L) {
+                            val sourcePaymentId = obj.optLong("invoicePaymentId")
+                            paymentIdMap[sourcePaymentId]
+                                ?: throw IllegalArgumentException("شناسه پرداخت تراکنش در فایل پشتیبان قابل نگاشت نیست؛ بازیابی متوقف شد.")
+                        } else null
+                        val transaction = FinancialTransaction(
+                            id = 0L,
+                            type = obj.optString("type"),
+                            amount = obj.optLong("amount", 0L),
+                            customerId = if (obj.has("customerId") && !obj.isNull("customerId") && obj.optLong("customerId") > 0L) obj.optLong("customerId") else null,
+                            customerName = obj.optString("customerName"),
+                            bankAccountId = if (obj.has("bankAccountId") && !obj.isNull("bankAccountId") && obj.optLong("bankAccountId") > 0L) obj.optLong("bankAccountId") else null,
+                            bankAccountName = obj.optString("bankAccountName"),
+                            category = obj.optString("category"),
+                            paymentMethod = obj.optString("paymentMethod"),
+                            referenceInvoiceNumber = obj.optString("referenceInvoiceNumber"),
+                            trackingNumber = obj.optString("trackingNumber"),
+                            description = obj.optString("description"),
+                            timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
+                            dateShamsi = obj.optString("dateShamsi"),
+                            invoicePaymentId = mappedPaymentId,
+                            toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
                         )
-                    }
-                    if (transactionsList.isNotEmpty()) {
-                        // When an incoming invoice is matched to an invoice already on this device
-                        // (usually by invoice number), its payment rows are intentionally not imported.
-                        // Do not import their linked ledger transactions either, or cross-device
-                        // restores can duplicate the same invoice settlement in financial reports.
-                        // Cheque lifecycle events without invoicePaymentId remain restorable even
-                        // when they reference that invoice; they represent separate real-world events.
-                        // Only IDs carried by incoming payments that map to an already-existing
-                        // invoice are safe identity matches. Including every local payment ID here
-                        // can drop a valid transaction from a different invoice when two devices
-                        // independently generated the same numeric payment ID.
-                        val existingInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
-                            .mapTo(HashSet()) { it.invoiceNumber }
-                        val transactionsToRestore = transactionsList.filterNot { transaction ->
-                            transaction.invoicePaymentId != null &&
-                                (transaction.invoicePaymentId in paymentIdsForExistingInvoices ||
-                                    transaction.referenceInvoiceNumber in existingInvoiceNumbers)
+                        val needsTransferMapping = sourceId in transferReferencedTransactionIds
+                        if (needsTransferMapping) {
+                            require(sourceId > 0L) {
+                                "تراکنش مورد ارجاع گردش چک شناسه معتبر ندارد؛ بازیابی متوقف شد."
+                            }
+                            val candidates = currentTransactions.filter {
+                                matchesIncomingTransaction(it, obj, mappedPaymentId)
+                            }
+                            require(candidates.size <= 1) {
+                                "برای تراکنش مرتبط با گردش چک چند سابقه مشابه در دستگاه مقصد وجود دارد؛ بازیابی برای جلوگیری از اتصال اشتباه متوقف شد."
+                            }
+                            if (candidates.size == 1) {
+                                transactionIdMap[sourceId] = candidates.single().id
+                                continue
+                            }
+                        } else {
+                            val sameId = currentTransactions.firstOrNull { it.id == sourceId && sourceId > 0L }
+                            if (sameId != null) {
+                                require(matchesIncomingTransaction(sameId, obj, mappedPaymentId)) {
+                                    "شناسه تراکنش با سابقه متفاوتی در دستگاه مقصد تداخل دارد؛ بازیابی متوقف شد."
+                                }
+                                continue
+                            }
                         }
-                        repository.insertTransactionsDirect(
-                            onlyNewRecords(
-                                transactionsToRestore,
-                                currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()
-                            ) { it.id }
-                        )
+
+                        val invoiceAlreadyExists = transaction.referenceInvoiceNumber in currentInvoiceNumbers
+                        val linkedPaymentBelongsToExistingInvoice =
+                            mappedPaymentId != null && mappedPaymentId in paymentIdsForExistingInvoices
+                        val shouldSkipExistingInvoiceLedger =
+                            invoiceAlreadyExists || linkedPaymentBelongsToExistingInvoice
+                        if (shouldSkipExistingInvoice) {
+                            require(!needsTransferMapping) {
+                                "تراکنش ارجاع‌شده به گردش چک متعلق به فاکتور موجود است اما سابقه متناظر آن پیدا نشد؛ بازیابی متوقف شد."
+                            }
+                            continue
+                        }
+                        transactionsToInsert.add(sourceId to transaction)
                     }
+                }
+
+                if (transactionsToInsert.isNotEmpty()) {
+                    val generatedIds = repository.insertTransactionsDirect(
+                        transactionsToInsert.map { it.second }
+                    )
+                    require(generatedIds.size == transactionsToInsert.size) {
+                        "شناسه‌های محلی تراکنش‌ها به‌درستی تولید نشدند؛ بازیابی متوقف شد."
+                    }
+                    transactionsToInsert.forEachIndexed { index, (sourceId, _) ->
+                        if (sourceId > 0L && sourceId in transferReferencedTransactionIds) {
+                            transactionIdMap[sourceId] = generatedIds[index]
+                        }
+                    }
+                }
+                require(transferReferencedTransactionIds.all { it in transactionIdMap }) {
+                    "یکی از تراکنش‌های ارجاع‌شده در گردش چک در فایل پشتیبان وجود ندارد یا قابل تطبیق نیست؛ بازیابی متوقف شد."
                 }
 
                 // Validate every cheque book touched by newly restored cheque records.
@@ -1858,8 +1949,12 @@ object BackupHelper {
                         val destinationPaymentId = obj.optLong("destinationInvoicePaymentId", 0L)
                             .takeIf { obj.has("destinationInvoicePaymentId") && !obj.isNull("destinationInvoicePaymentId") && obj.optLong("destinationInvoicePaymentId") > 0L }
                             ?.let { paymentIdMap[it] ?: throw IllegalArgumentException("شناسه پرداخت مقصد گردش چک قابل نگاشت نیست.") }
-                        val destinationTransactionId = obj.optLong("destinationFinancialTransactionId", 0L).takeIf { obj.has("destinationFinancialTransactionId") && !obj.isNull("destinationFinancialTransactionId") }
-                        val reversalTransactionId = obj.optLong("reversalFinancialTransactionId", 0L).takeIf { obj.has("reversalFinancialTransactionId") && !obj.isNull("reversalFinancialTransactionId") }
+                        val destinationTransactionId = obj.optLong("destinationFinancialTransactionId", 0L)
+                            .takeIf { obj.has("destinationFinancialTransactionId") && !obj.isNull("destinationFinancialTransactionId") }
+                            ?.let { transactionIdMap[it] ?: throw IllegalArgumentException("شناسه تراکنش مقصد گردش چک قابل نگاشت نیست.") }
+                        val reversalTransactionId = obj.optLong("reversalFinancialTransactionId", 0L)
+                            .takeIf { obj.has("reversalFinancialTransactionId") && !obj.isNull("reversalFinancialTransactionId") }
+                            ?.let { transactionIdMap[it] ?: throw IllegalArgumentException("شناسه تراکنش معکوس گردش چک قابل نگاشت نیست.") }
                         require(chequeId in knownChequeIds &&
                             (sourceInvoiceId == null || sourceInvoiceId in knownInvoiceIds) &&
                             (sourcePaymentId == null || sourcePaymentId in knownPaymentIds) &&
