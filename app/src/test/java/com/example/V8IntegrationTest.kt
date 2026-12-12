@@ -10118,4 +10118,135 @@ class V8IntegrationTest {
         assertEquals(auditCountBefore, db.auditLogDao().getAllDirect().size)
     }
 
+
+
+    @Test
+    fun test_restore_rejects_cheque_transfer_links_to_payments_skipped_for_existing_invoices() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "طرف حساب بازیابی گردش چک", type = "هر دو")
+        )
+        val sourceInvoiceNumber = "RESTORE-TRANSFER-SOURCE-EXISTS-01"
+        val destinationInvoiceNumber = "RESTORE-TRANSFER-DEST-EXISTS-01"
+        val sourceInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = sourceInvoiceNumber,
+                type = "فروش",
+                customerId = customerId,
+                customerName = "طرف حساب بازیابی گردش چک",
+                dateShamsi = "1405/09/05",
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val destinationInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = destinationInvoiceNumber,
+                type = "خرید",
+                customerId = customerId,
+                customerName = "طرف حساب بازیابی گردش چک",
+                dateShamsi = "1405/09/06",
+                finalTotal = 100_000L,
+                paidAmount = 0L,
+                remainingBalance = 100_000L,
+                status = "قطعی"
+            ),
+            emptyList(),
+            emptyList()
+        )
+        val incomingSourceInvoiceId = 981_001L
+        val incomingDestinationInvoiceId = 981_002L
+        val incomingChequeId = 981_003L
+        val incomingSourcePaymentId = 981_004L
+        val incomingDestinationPaymentId = 981_005L
+        val incomingTransactionId = 981_006L
+        val incomingTransferId = 981_007L
+
+        val backup = JSONObject()
+            .put("invoices", JSONArray()
+                .put(JSONObject()
+                    .put("id", incomingSourceInvoiceId)
+                    .put("invoiceNumber", sourceInvoiceNumber)
+                    .put("type", "فروش")
+                    .put("finalTotal", 100_000L)
+                    .put("paidAmount", 0L)
+                    .put("remainingBalance", 100_000L)
+                    .put("status", "قطعی"))
+                .put(JSONObject()
+                    .put("id", incomingDestinationInvoiceId)
+                    .put("invoiceNumber", destinationInvoiceNumber)
+                    .put("type", "خرید")
+                    .put("finalTotal", 100_000L)
+                    .put("paidAmount", 0L)
+                    .put("remainingBalance", 100_000L)
+                    .put("status", "قطعی")))
+            .put("cheques", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingChequeId)
+                    .put("chequeNumber", "RESTORE-TRANSFER-CHEQUE-01")
+                    .put("amount", 50_000L)
+                    .put("bankName", "بانک آزمون")
+                    .put("dueDateShamsi", "1405/10/20")
+                    .put("type", ChequeType.RECEIVABLE)
+                    .put("status", ChequeStatus.TRANSFERRED)
+                    .put("invoiceNumber", sourceInvoiceNumber)
+                    .put("invoiceId", incomingSourceInvoiceId)
+            ))
+            .put("payments", JSONArray()
+                .put(JSONObject()
+                    .put("id", incomingSourcePaymentId)
+                    .put("invoiceId", incomingSourceInvoiceId)
+                    .put("invoiceNumber", sourceInvoiceNumber)
+                    .put("method", PaymentMethod.CHEQUE)
+                    .put("amount", 50_000L)
+                    .put("chequeId", incomingChequeId)
+                    .put("trackingNumber", "RESTORE-TRANSFER-CHEQUE-01"))
+                .put(JSONObject()
+                    .put("id", incomingDestinationPaymentId)
+                    .put("invoiceId", incomingDestinationInvoiceId)
+                    .put("invoiceNumber", destinationInvoiceNumber)
+                    .put("method", PaymentMethod.RECEIVED_CHEQUE)
+                    .put("amount", 50_000L)
+                    .put("chequeId", incomingChequeId)
+                    .put("trackingNumber", "RESTORE-TRANSFER-CHEQUE-01")))
+            .put("transactions", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingTransactionId)
+                    .put("type", "پرداخت_به_تأمین_کننده")
+                    .put("amount", 50_000L)
+                    .put("paymentMethod", PaymentMethod.RECEIVED_CHEQUE)
+                    .put("referenceInvoiceNumber", destinationInvoiceNumber)
+                    .put("trackingNumber", "RESTORE-TRANSFER-CHEQUE-01")
+                    .put("invoicePaymentId", incomingDestinationPaymentId)
+            ))
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", incomingTransferId)
+                    .put("chequeId", incomingChequeId)
+                    .put("sourceInvoiceId", incomingSourceInvoiceId)
+                    .put("sourceInvoicePaymentId", incomingSourcePaymentId)
+                    .put("destinationType", ChequeTransferDestination.PURCHASE_INVOICE)
+                    .put("destinationInvoiceId", incomingDestinationInvoiceId)
+                    .put("destinationInvoicePaymentId", incomingDestinationPaymentId)
+                    .put("destinationFinancialTransactionId", incomingTransactionId)
+                    .put("recipientName", "تأمین‌کننده بازیابی")
+                    .put("amount", 50_000L)
+                    .put("transferredDateShamsi", "1405/09/06")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertTrue(repository.getPaymentsForInvoiceDirect(sourceInvoiceId).isEmpty())
+        assertTrue(repository.getPaymentsForInvoiceDirect(destinationInvoiceId).isEmpty())
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+
+        assertTrue(repository.getPaymentsForInvoiceDirect(sourceInvoiceId).isEmpty())
+        assertTrue(repository.getPaymentsForInvoiceDirect(destinationInvoiceId).isEmpty())
+        assertTrue(db.chequeDao().getAllChequesDirect().isEmpty())
+        assertTrue(db.chequeTransferDao().getAllTransfersDirect().isEmpty())
+        assertTrue(db.transactionDao().getAllTransactionsDirect().isEmpty())
+    }
+
 }
