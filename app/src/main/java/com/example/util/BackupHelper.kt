@@ -1746,20 +1746,31 @@ object BackupHelper {
                 if (root.has("cheque_transfers")) {
                     val transferArray = root.getJSONArray("cheque_transfers")
                     val transfers = mutableListOf<ChequeTransferRecord>()
-                    val knownChequeIds = (currentData["cheques"] as? List<Cheque> ?: emptyList()).map { it.id }.toSet() +
-                        (root.optJSONArray("cheques")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
-                    val knownInvoiceIds = (currentData["invoices"] as? List<Invoice> ?: emptyList()).map { it.id }.toSet() +
-                        (root.optJSONArray("invoices")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
-                    val knownPaymentIds = (currentData["payments"] as? List<InvoicePayment> ?: emptyList()).map { it.id }.toSet() +
-                        (root.optJSONArray("payments")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
-                    val knownTransactionIds = (currentData["transactions"] as? List<FinancialTransaction> ?: emptyList()).map { it.id }.toSet() +
-                        (root.optJSONArray("transactions")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optLong("id")?.takeIf { id -> id > 0L } } } ?: emptyList())
+                    // Validate transfer links against rows that actually exist after the
+                    // append-only restore steps above. IDs merely present in the backup are
+                    // not sufficient: payments and their invoice-linked transactions are
+                    // intentionally skipped when the invoice already exists on this device.
+                    // Accepting the backup's stale IDs here would create dangling ledger links.
+                    @Suppress("UNCHECKED_CAST")
+                    val restoredSnapshot = repository.getAllDataForBackup()
+                    val knownChequeIds = (restoredSnapshot["cheques"] as? List<Cheque> ?: emptyList())
+                        .map { it.id }.toSet()
+                    val knownInvoiceIds = (restoredSnapshot["invoices"] as? List<Invoice> ?: emptyList())
+                        .map { it.id }.toSet()
+                    val knownPaymentIds = (restoredSnapshot["payments"] as? List<InvoicePayment> ?: emptyList())
+                        .map { it.id }.toSet()
+                    val knownTransactionIds = (restoredSnapshot["transactions"] as? List<FinancialTransaction> ?: emptyList())
+                        .map { it.id }.toSet()
                     for (i in 0 until transferArray.length()) {
                         val obj = transferArray.getJSONObject(i)
                         val chequeId = obj.optLong("chequeId", 0L)
-                        val sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L).takeIf { obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId") }
+                        val sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L)
+                            .takeIf { obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId") }
+                            ?.let { invoiceIdMap[it] ?: it }
                         val sourcePaymentId = obj.optLong("sourceInvoicePaymentId", 0L).takeIf { obj.has("sourceInvoicePaymentId") && !obj.isNull("sourceInvoicePaymentId") }
-                        val destinationInvoiceId = obj.optLong("destinationInvoiceId", 0L).takeIf { obj.has("destinationInvoiceId") && !obj.isNull("destinationInvoiceId") }
+                        val destinationInvoiceId = obj.optLong("destinationInvoiceId", 0L)
+                            .takeIf { obj.has("destinationInvoiceId") && !obj.isNull("destinationInvoiceId") }
+                            ?.let { invoiceIdMap[it] ?: it }
                         val destinationPaymentId = obj.optLong("destinationInvoicePaymentId", 0L).takeIf { obj.has("destinationInvoicePaymentId") && !obj.isNull("destinationInvoicePaymentId") }
                         val destinationTransactionId = obj.optLong("destinationFinancialTransactionId", 0L).takeIf { obj.has("destinationFinancialTransactionId") && !obj.isNull("destinationFinancialTransactionId") }
                         val reversalTransactionId = obj.optLong("reversalFinancialTransactionId", 0L).takeIf { obj.has("reversalFinancialTransactionId") && !obj.isNull("reversalFinancialTransactionId") }
