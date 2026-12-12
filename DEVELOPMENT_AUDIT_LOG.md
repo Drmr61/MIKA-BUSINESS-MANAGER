@@ -74,12 +74,10 @@
 
 ### RESTORE-XDEV-01 — payment ID remapping
 - [x] Inspect exact serialized fields and DAO/entity constraints for invoice payments. Payment identity fields are invoiceId, invoiceNumber, method, amount, bankAccountId/title, chequeId, trackingNumber, notes; there is no payment timestamp.
-- [ ] Implement deterministic mapping from incoming payment IDs to persisted local IDs. Confirmed gap: transfer ledger currently uses raw source/destination payment IDs; if an unrelated local payment happens to share that numeric ID, the persisted-ID check can accept the wrong payment.
-- [ ] For existing invoices, match on mapped invoice ID plus stable payment attributes
-  (amount, method, tracking number, remapped cheque ID, and other required fields).
-- [ ] Accept only one exact candidate; zero or multiple candidates must fail closed.
-- [ ] Add successful cross-device restore test where destination payment IDs differ
-  from backup IDs, plus ambiguity/rollback coverage.
+- [x] Read-only restore-path audit completed: payment rows for invoices already present on the destination are skipped; incoming payment IDs are not resolved to local payment IDs. Transfer-ledger source/destination payment references remain raw backup IDs and are checked only for numeric membership in persisted payment IDs. This can both reject valid cross-device transfers when local IDs differ and falsely accept an unrelated local payment when numeric IDs collide. No payment-ID mapping or tests added yet.
+- [ ] Define exact payment matching for existing invoices using mapped invoice ID plus stable attributes (amount, method, tracking number, remapped cheque ID, bank-account identity/title, invoice number, and notes policy). Candidate matching must be unique; zero/multiple candidates must fail closed.
+- [ ] Build an incoming-to-local payment ID map for both matched existing-invoice payments and newly inserted payments; use it for all transfer-ledger and invoicePaymentId references.
+- [ ] Add successful cross-device restore coverage with different local payment IDs, plus unrelated numeric-ID collision and ambiguous-match rollback tests. Do not duplicate the existing dangling-link rejection test.
 - Avoid duplicating the existing dangling-link rejection test.
 
 ### RESTORE-XDEV-02 — financial transaction ID remapping
@@ -111,7 +109,8 @@
 | Date (UTC) | Commit / Run | Scope | Result | Notes / next action |
 |---|---|---|---|---|
 | 2026-12-12 | `25c0cac` / Run #1183 (`49012410868`) | Cross-device restore dangling cheque-transfer links | PASS | Existing invoice payments skipped by restore are rejected through persisted-row validation. |
-| 2026-12-12 | `9b1cc08` | Read-only audit of payment/transaction serialization, DAO access, and transfer restore identity | INSPECTED — no tests run | Payment/transaction link IDs are not remapped; `cheque_transfers` is absent from identity-conflict arrays; transfer restore dedupes by row ID only. No code changed. Next: implement strict payment mapping, transaction mapping, and restore-level active-transfer conflict handling with focused tests. |
+| 2026-12-12 | `9b1cc08` | Read-only audit of payment/transaction serialization, DAO access, and transfer restore identity | INSPECTED — no tests run | Payment/transaction link IDs are not remapped; `cheque_transfers` is absent from identity-conflict arrays; transfer restore dedupes by row ID only. No code changed. |
+| 2026-12-12 | `bd32f08` / Run #1185 (`49015670357`) | Focused payment restore identity audit; verified CI jobs | PASS (CI) / AUDIT GAP CONFIRMED | Run #1185 completed successfully: Unit tests and Build debug APK both passed. Payment restore skips rows for already-existing invoices; transfer ledger payment IDs are still raw backup IDs and only checked against the set of persisted numeric IDs. Therefore different destination IDs cause false rejection, while an unrelated same-number local payment can cause false acceptance. Existing `test_restore_rejects_cheque_transfer_links_to_payments_skipped_for_existing_invoices` covers only rejection when no local payment exists; it does not cover valid cross-device remapping or numeric collision. No app code or tests changed. Next: design unique payment matching and a complete payment ID map before touching transaction/transfer references. |
 
 ## Update template
 
