@@ -33,6 +33,15 @@
 
 ## Completed audit items (do not repeat without a stated reason)
 
+## Financial aggregation — receipt-only legacy documents
+- [x] Receipt-only legacy sales documents without persisted item rows are excluded from net sales/purchases and per-invoice gross-profit aggregation.
+- [x] Regression test covers a receipt-only sale, a real itemized sale, and a partial sales return.
+- [x] Run #1202 (49038458117) passed Unit tests and Build debug APK for commit 9df181fa70b84e70784473ae4f18b77fbfe2cc76.
+- [x] Parsed the uploaded XML report: 17 suites, 319 tests, 0 failures, 0 errors, 0 skipped.
+- [x] Downloaded and inspected APK artifact 16644645808; archive contains app-debug.apk (26,023,888 bytes).
+- Note: this closes the receipt-only aggregation defect only; broader profit, discount allocation, tax rounding, and historical cost completeness remain subject to the final accounting reconciliation.
+
+
 ### Cheque book integrity
 - [x] Shared cheque-book usage validation checks voided leaves, issued leaf numbers,
   duplicates, range, used-leaf count, and total capacity.
@@ -76,9 +85,9 @@
 - [x] Inspect exact serialized fields and DAO/entity constraints for invoice payments. Payment identity fields are invoiceId, invoiceNumber, method, amount, bankAccountId/title, chequeId, trackingNumber, notes; there is no payment timestamp.
 - [x] Read-only restore-path audit completed: payment rows for invoices already present on the destination are skipped; incoming payment IDs are not resolved to local payment IDs. Transfer-ledger source/destination payment references remain raw backup IDs and are checked only for numeric membership in persisted payment IDs. This can both reject valid cross-device transfers when local IDs differ and falsely accept an unrelated local payment when numeric IDs collide. No payment-ID mapping or tests added yet.
 - [x] Refine mapping prerequisites: restore already remaps invoice IDs, bank-account IDs, and cheque IDs before Step 7, so payment matching must compare against those mapped references. Existing primary-key conflict checks compare several payment attributes, but they are not an identity map and cannot resolve references when the incoming payment row is skipped.
-- [ ] Define exact payment matching for existing invoices using mapped invoice ID plus stable attributes (amount, method, tracking number, remapped cheque ID, bank-account identity/title, invoice number, and an explicit legacy/notes policy). Candidate matching must be unique; zero/multiple candidates must fail closed.
-- [ ] Build an incoming-to-local payment ID map for both matched existing-invoice payments and newly inserted payments; use it for all transfer-ledger and invoicePaymentId references.
-- [ ] Add successful cross-device restore coverage with different local payment IDs, plus a transfer reference colliding numerically with an unrelated local payment and ambiguous-match rollback tests. The existing PK conflict check may reject some direct payment-row collisions when attributes differ, but it does not protect a ledger reference whose payment row is absent from the incoming payment array. Do not duplicate the existing dangling-link rejection test.
+- [x] Define exact payment matching for existing invoices using mapped invoice ID plus stable serialized attributes (amount, method, invoice number, bank account ID/title, cheque ID, tracking number, and notes when present). Candidate matching must be unique; zero/multiple candidates fail closed.
+- [x] Build an incoming-to-local payment ID map for matched existing-invoice payments and newly inserted payments; transaction and cheque-transfer references resolve through this map.
+- [x] Add successful cross-device restore coverage with different local payment IDs, a transfer/transaction reference colliding numerically with an unrelated local payment, and ambiguous-match rollback tests. Existing dangling-link rejection coverage was reused rather than duplicated.
 - Avoid duplicating the existing dangling-link rejection test.
 
 ### RESTORE-XDEV-02 — financial transaction ID remapping
@@ -102,7 +111,7 @@
   conflicting-active-event rollback. CI validation pending.
 
 ### Final regression and release readiness
-- [ ] Reconcile all user requirements against implementation and tests.
+- [~] Reconcile all user requirements against implementation and tests — final requirement-by-requirement audit now in progress.
 - [ ] Run the complete relevant test/build workflow after the final code changes.
 - [ ] Verify debug APK artifact availability and record its exact run/artifact link.
 - [ ] Review PR diff and confirm `main` was not modified or merged.
@@ -170,3 +179,5 @@ Remaining gap / next action:
 
 
 | 2026-12-13 | Run #1201 (`49037822425`) | Receipt-only sales regression assertion | FAIL — test-order assumption isolated; APK build PASS | The only failed test was `FinancialAggregationTest.receiptOnlyLegacySalesDoNotInflateRevenueOrGrossProfit` at line 107. Production filtering correctly excludes the receipt-only document; the test incorrectly required a fixed list order even though `calculateInvoiceGrossProfits` intentionally sorts by timestamp descending. Replaced the order-sensitive list assertion with a set-membership assertion; value assertions for sale and return remain keyed by invoice ID. Run #1201 completed 319 tests with 1 failure; Build debug APK passed. Re-run CI to validate. No production accounting logic changed. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49037822425.
+
+| 2026-12-13 | Run #1202 (49038458117) / 9df181fa | Receipt-only legacy sales regression and build validation | PASS | Both Unit tests and Build debug APK passed. Independently parsed all 17 XML test-suite files: 319 tests, 0 failures, 0 errors, 0 skipped. Downloaded APK artifact 16644645808 and verified app-debug.apk (26,023,888 bytes). Receipt-only sales aggregation regression is validated. RESTORE-XDEV-01 implementation and test coverage were also re-read; the payment identity map is present in Step 7, with unique matching for existing invoices, generated local IDs for new invoices, and remapping of transaction/cheque-transfer references. Its CI validation was previously recorded at Run #1192. No app code changed in this ledger update. Next: final requirement-by-requirement reconciliation, targeted gap audit, then release checks. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49038458117.
