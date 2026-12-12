@@ -110,12 +110,23 @@
 - [x] Added restore-specific cross-device tests for identical-event deduplication and
   conflicting-active-event rollback. CI validation pending.
 
+### PROFIT-PRECISION-01 — legacy cost precision
+- [x] Replaced the legacy Long-to-Double cost multiplication with shared exact BigDecimal arithmetic.
+- [x] Added large-integer gross-profit regression (expected profit 6) and helper overflow tests.
+- [x] Run #1204 passed Unit tests and Build debug APK for commit `e4e887d809a0555b9fb3e560694005cf20107e53`.
+
 ### Final regression and release readiness
-- [~] Reconcile all user requirements against implementation and tests — final requirement-by-requirement audit now in progress.
+- [~] Reconcile all user requirements against implementation and tests — final requirement-by-requirement audit in progress.
 - [ ] Run the complete relevant test/build workflow after the final code changes.
-- [ ] Verify debug APK artifact availability and record its exact run/artifact link.
+- [x] Confirm debug APK and unit-test report artifacts exist for Run #1204 (artifact IDs recorded below).
 - [ ] Review PR diff and confirm `main` was not modified or merged.
 - [ ] Ask user before removing this ledger; remove it only after final completion approval.
+
+### Requirement cross-check — invoice tax and splash
+- [x] Per-invoice tax percentage is manually entered; new business settings default to 0%, with no automatic global rate.
+- [x] Legacy invoice tax amounts are preserved through migration; return tax allocation and arithmetic validation have focused unit coverage.
+- [x] Splash screen displays the requested Persian app name, company wording, and developer credit; the display delay is 5 seconds.
+- [~] Continue final reconciliation for remaining user requirements and confirm launcher/splash icon consistency before release.
 
 ## Append-only work log
 
@@ -125,6 +136,10 @@
 | 2026-12-12 | `9b1cc08` | Read-only audit of payment/transaction serialization, DAO access, and transfer restore identity | INSPECTED — no tests run | Payment/transaction link IDs are not remapped; `cheque_transfers` is absent from identity-conflict arrays; transfer restore dedupes by row ID only. No code changed. |
 | 2026-12-12 | `bd32f08` / Run #1185 (`49015670357`) | Focused payment restore identity audit; verified CI jobs | PASS (CI) / AUDIT GAP CONFIRMED | Run #1185 completed successfully: Unit tests and Build debug APK both passed. Payment restore skips rows for already-existing invoices; transfer ledger payment IDs are still raw backup IDs and only checked against the set of persisted numeric IDs. Existing test covers dangling-link rejection only. |
 | 2026-12-12 | `7a3a0d3` / Run #1186 (`49017842312`) | Restore mapping prerequisites and payment identity collision audit | PASS (CI) / DESIGN REFINED | Run #1186 completed successfully: Unit tests and Build debug APK both passed. Confirmed invoice, bank-account, and cheque remapping are performed before payment parsing. Payment primary-key conflict checks compare attributes but do not build a payment identity map and cannot resolve references when the payment row is skipped. A ledger-only stale payment ID can still numerically collide with an unrelated persisted payment because its source payment row is not necessarily in the incoming payment array. No app code or tests changed. Next: map only payment IDs actually referenced by transactions/transfer ledger, using unique exact candidates on mapped invoice identity and remapped cheque/account references; reject zero or ambiguous matches and verify all resulting ledger links against resolved local IDs.
+
+| 2026-12-13 | Run #1204 (`49039809818`) / `e4e887d8` | Legacy gross-profit cost precision regression and APK build | PASS | Both Unit tests and Build debug APK jobs completed successfully. GitHub lists debug APK artifact `16644149248` and unit-test report artifact `16643868742`; both are unexpired. The exact BigDecimal helper is now CI-validated. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49039809818.
+
+| 2026-12-13 | Final reconciliation checkpoint | Invoice tax and splash requirements | INSPECTED — no code change | Re-read `InvoiceTaxCalculator.kt`, `InvoiceTaxCalculatorTest.kt`, `InvoiceTaxMigrationTest.kt`, `CreateInvoiceScreen.kt`, `SplashScreen.kt`, `MainActivity.kt`, and the repository persistence validation. Confirmed per-invoice tax entry, default 0% global setting, legacy tax amount preservation/migration, cumulative return-tax allocation, and repository-side exact invoice-total validation. Splash strings match requested Persian app name/company/developer and uses a 5-second delay. No change or duplicate tests were made. Remaining final audit: verify selected icon consistency, inspect PR diff, and run final CI after any remaining code change.
 
 ## Update template
 
