@@ -431,3 +431,16 @@ Remaining gap / next action:
 
 
 | 2026-12-14 | Run #1231 (`49164011531`) / `e0848de` | Reconcile audit ledger and cheque-transfer checkpoint | PASS | Both Unit tests (job `151239223434`) and Build debug APK (job `151239223075`) completed successfully for commit `e0848de258bd04b34712b460d2b875d7d0589e0e`. No source code changed in this run; the audit-only checkpoint is now CI-validated. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49164011531.
+
+
+### INVENTORY-COST-REPLAY-RESTORE-01 — costing ledger replay and backup integrity (read-only)
+- [x] Re-read the moving-average engine, Room mapper/entities, repository rebuild path, manual stock adjustment event creation, and backup restore validation.
+- [x] Confirmed replay rejects duplicate source keys, invalid quantities/signs, inconsistent known/unknown/shortage layers, arithmetic overflow, and stale/corrupt balance snapshots. Cost-unknown inventory remains explicitly unknown rather than being valued at zero; sales returns use source historical cost, and purchase returns consume current weighted-average stock.
+- [x] Confirmed repository rebuild replays retained history after invoice edits and refreshes affected sale/return line cost snapshots; a balance without event history fails closed.
+- [x] Confirmed backup restore replays and compares every movement and final balance, checks physical stock, rejects partial/conflicting local ledgers, and validates manual-stock source records against stock movements.
+- [x] Existing V8 integration tests already cover backup round-trip/idempotency, corrupt balance rollback, physical-stock mismatch, product mismatch, manual movement link/type/balance validation, orphan balances, and cost snapshot restore. No duplicate tests or code changes needed.
+- [~] Physical acceptance of inventory valuation and historical profit on a real device remains part of final release testing.
+
+| 2026-12-14 | Run #1232 (`49165571437`) | CI status reconciliation | CANCELLED / SUPERSEDED | Both jobs were cancelled when the newer audit-ledger commit triggered Run #1233; this is not a code/test failure. |
+| 2026-12-14 | Run #1233 (`49165598917`) / `7cea88a` | Audit-ledger commit validation | PASS | Unit tests (job `151244363062`) and Build debug APK (job `151244363269`) both completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49165598917. |
+| 2026-12-14 | INVENTORY-COST-REPLAY-RESTORE-01 | Read-only moving-average and backup replay audit | INSPECTED — NO CODE CHANGE | Existing unit/integration coverage was sufficient for the reviewed invariants; no duplicate tests or production changes were introduced. |
