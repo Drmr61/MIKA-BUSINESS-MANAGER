@@ -481,4 +481,7 @@ Remaining gap / next action:
 - [x] Confirmed transfer debits the source account first, then credits the destination, and inserts one shared transaction row; all steps are inside one Room transaction.
 - [x] Identified missing failure-path coverage: destination credit can fail at `Long.MAX_VALUE` after the source debit has already succeeded. The transaction must roll back the source debit and must not leave a transfer ledger row.
 - [x] Added an integration regression asserting the source balance, destination balance, and complete transaction list remain unchanged when destination credit overflows.
-- [~] CI validation pending. No production accounting behavior changed; this test protects the existing atomic transfer guarantee.
+- [x] Run #1238 (`49171137895`) passed both Unit tests and Build debug APK. No production accounting behavior changed; this test protects the existing atomic transfer guarantee.
+
+
+| 2026-12-14 | Run #1238 (`49171137895`) / `85fd7e13` | Atomic account-transfer overflow rollback regression | PASS — BOTH JOBS GREEN | Unit tests (job `151261982046`) and Build debug APK (job `151261981675`) completed successfully. This run also validates the restore cross-device transfer deduplication/conflict tests included on the branch. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49171137895. |
