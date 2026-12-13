@@ -3,6 +3,19 @@ package com.example.data.repository
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/**
+ * Safely calculates a draft line amount. Invalid or overflowing user input returns null
+ * so a transient edit cannot crash a Compose preview; persistence still uses the strict helper.
+ */
+internal fun tryCalculateInvoiceLineGrossAmount(quantity: Double, unitPrice: Long): Long? {
+    if (!quantity.isFinite() || quantity < 0.0 || unitPrice < 0L) return null
+    return try {
+        calculateInvoiceLineGrossAmount(quantity, unitPrice)
+    } catch (_: ArithmeticException) {
+        null
+    }
+}
+
 /** Calculates quantity × unit price exactly, truncating fractional currency units. */
 internal fun calculateInvoiceLineGrossAmount(quantity: Double, unitPrice: Long): Long {
     require(quantity.isFinite() && quantity >= 0.0 && unitPrice >= 0L) {

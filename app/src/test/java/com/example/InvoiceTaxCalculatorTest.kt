@@ -165,6 +165,15 @@ class InvoiceTaxCalculatorTest {
     }
 
     @Test
+    fun draftInvoiceLineGrossReturnsNullForInvalidOrOverflowingInput() {
+        assertEquals(1L, tryCalculateInvoiceLineGrossAmount(0.1, 10L))
+        assertEquals(null, tryCalculateInvoiceLineGrossAmount(Double.NaN, 10L))
+        assertEquals(null, tryCalculateInvoiceLineGrossAmount(-1.0, 10L))
+        assertEquals(null, tryCalculateInvoiceLineGrossAmount(1.0, -1L))
+        assertEquals(null, tryCalculateInvoiceLineGrossAmount(2.0, Long.MAX_VALUE))
+    }
+
+    @Test
     fun invoiceLineGrossUsesExactDecimalArithmeticAndRejectsOverflow() {
         assertEquals(1L, calculateInvoiceLineGrossAmount(0.1, 10L))
         assertEquals(123L, calculateInvoiceLineGrossAmount(1.239, 100L))

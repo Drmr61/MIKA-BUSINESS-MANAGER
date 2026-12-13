@@ -1497,8 +1497,18 @@ fun CreateInvoiceScreen(
                                     quantityInput = CurrencyFormatter.formatQuantityInput(it)
                                     if (isReturnInvoice && selectedSourceLine != null) {
                                         val enteredQty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
-                                        val proportionalDiscount = if (selectedSourceLine!!.quantity > 0.0 && enteredQty.isFinite()) {
-                                            prorateInvoiceLineDiscount(selectedSourceLine!!.discount, enteredQty, selectedSourceLine!!.quantity)
+                                        val proportionalDiscount = if (
+                                            selectedSourceLine!!.quantity.isFinite() &&
+                                            selectedSourceLine!!.quantity > 0.0 &&
+                                            enteredQty.isFinite() &&
+                                            enteredQty >= 0.0 &&
+                                            enteredQty <= selectedSourceLine!!.quantity
+                                        ) {
+                                            prorateInvoiceLineDiscount(
+                                                selectedSourceLine!!.discount,
+                                                enteredQty,
+                                                selectedSourceLine!!.quantity
+                                            )
                                         } else 0L
                                         discountItemInput = CurrencyFormatter.formatInput(proportionalDiscount.toString())
                                     }
@@ -1540,7 +1550,10 @@ fun CreateInvoiceScreen(
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                        val rowTotal = (calculateInvoiceLineGrossAmount(qty, prc) - disc).coerceAtLeast(0L)
+                        // Invalid or overflowing draft input must never crash Compose preview.
+                        val rowGross = tryCalculateInvoiceLineGrossAmount(qty, prc)
+                        val rowTotal = rowGross?.let { (it - disc).coerceAtLeast(0L) } ?: 0L
+                        val isLineAmountValid = rowGross != null && disc >= 0L
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
@@ -1562,6 +1575,15 @@ fun CreateInvoiceScreen(
                         if (!isQuantityValid) {
                             Text(
                                 text = "تعداد باید عددی معتبر و بزرگتر از صفر باشد.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = RoseExpense,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                        }
+                        if (!isLineAmountValid) {
+                            Text(
+                                text = "قیمت یا مبلغ ردیف معتبر نیست یا از محدوده قابل محاسبه بیشتر است.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = RoseExpense,
                                 fontWeight = FontWeight.Bold
@@ -1614,7 +1636,11 @@ fun CreateInvoiceScreen(
                     val sourceRemaining = selectedSourceLine?.let {
                         it.quantity - (returnedQuantityBySourceItem[it.id] ?: 0.0)
                     } ?: 0.0
+                    val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
+                    val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
+                    val rowGross = tryCalculateInvoiceLineGrossAmount(qty, prc)
                     val canAdd = qty.isFinite() && qty > 0.0 &&
+                        prc >= 0L && disc >= 0L && rowGross != null &&
                         (!isReturnInvoice ||
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9))
 
@@ -1624,7 +1650,10 @@ fun CreateInvoiceScreen(
                             val prod = selectedProduct!!
                             val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                             val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                            val rowTotal = (calculateInvoiceLineGrossAmount(qty, prc) - disc).coerceAtLeast(0L)
+                            val gross = tryCalculateInvoiceLineGrossAmount(qty, prc)
+                                ?: return@Button
+                            if (disc < 0L) return@Button
+                            val rowTotal = (gross - disc).coerceAtLeast(0L)
 
                             invoiceItems.add(
                                 InvoiceItem(
