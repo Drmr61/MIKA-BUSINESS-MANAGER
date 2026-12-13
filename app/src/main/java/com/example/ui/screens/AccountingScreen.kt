@@ -78,6 +78,9 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
     var pendingBookLeafVoid by remember { mutableStateOf<Pair<ChequeBook, Long>?>(null) }
 
     val showTransferDialog by viewModel.showTransferDialog.collectAsStateWithLifecycle()
+    val showTransactionDialog by viewModel.showTransactionDialog.collectAsStateWithLifecycle()
+    val transactionDialogType by viewModel.transactionDialogType.collectAsStateWithLifecycle()
+    val customers by viewModel.customers.collectAsStateWithLifecycle()
     val editingAccount by viewModel.editingAccount.collectAsStateWithLifecycle()
     val editingCheque by viewModel.editingCheque.collectAsStateWithLifecycle()
     val clearingCheque by viewModel.clearingCheque.collectAsStateWithLifecycle()
@@ -142,7 +145,7 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                     onClick = { viewModel.openTransactionDialog("دریافت_از_مشتری") },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldSuccess),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f).testTag("record_receipt_button")
                 ) {
                     Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
@@ -1116,6 +1119,18 @@ fun AccountingScreen(viewModel: BusinessViewModel) {
                 ) { Text(if (transferAsExpense) "ثبت هزینه و خرج چک" else "ثبت واگذاری") }
             },
             dismissButton = { TextButton(onClick = { transferTargetCheque = null }) { Text("انصراف") } }
+        )
+    }
+
+    // Expense / customer receipt / supplier payment dialog
+    if (showTransactionDialog) {
+        RecordTransactionDialog(
+            type = transactionDialogType,
+            accounts = accounts,
+            customers = customers,
+            currency = currency,
+            onDismiss = viewModel::closeTransactionDialog,
+            onSave = viewModel::saveTransaction
         )
     }
 

@@ -283,3 +283,14 @@ Remaining gap / next action:
 
 | 2026-12-13 | Run #1211 (`49043725400`), attempt 1 | Unit tests / Build debug APK | TRANSIENT INFRASTRUCTURE FAILURE | Build debug APK passed. Unit tests did not start because Maven Central returned HTTP 429 while Gradle resolved `com.google.protobuf:protobuf-java-util:3.25.5`; no test assertions ran. |
 | 2026-12-13 | Run #1211 (`49043725400`), attempt 2 | Retry failed Unit tests job | PASS — BOTH JOBS GREEN | Retried only the failed Unit tests job. Unit tests passed on retry and Build debug APK also passed. Run conclusion is success. This resolves the transient repository rate-limit failure without code changes. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49043725400.
+
+
+### ACCOUNTING-TRANSACTION-DIALOG-01 — restore expense and receipt dialog rendering
+- [x] Re-read the current branch head, AccountingScreen, BusinessViewModel transaction-dialog state/actions, and audit log after CI run #1212 completed successfully.
+- [x] Confirmed the expense and customer-receipt buttons called openTransactionDialog, and BusinessViewModel still exposed the dialog state, type, customer flow, close action, and save action.
+- [x] Confirmed the reusable RecordTransactionDialog composable still existed, but AccountingScreen did not collect its state or render it; therefore the two actions appeared unresponsive. This was a real UI regression.
+- [x] Restored lifecycle-aware collection of showTransactionDialog, transactionDialogType, and customers, and rendered RecordTransactionDialog with the existing accounts/currency and ViewModel close/save handlers.
+- [x] Added the record_receipt_button test tag; the expense button already had record_expense_button.
+- [~] Automated UI regression test and full CI validation are pending for the resulting commit. Physical-device workflow check remains part of final acceptance.
+
+| 2026-12-13 | ACCOUNTING-TRANSACTION-DIALOG-01 | Restore missing transaction dialog wiring | FIX APPLIED — CI PENDING | Restored the missing dialog state collection and composable call site for expense/customer receipt/supplier payment. Existing ViewModel and dialog implementation were reused; no accounting logic or transaction persistence behavior was changed. CI must pass both Unit tests and Build debug APK before marking validated. |
