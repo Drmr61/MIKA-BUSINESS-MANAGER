@@ -444,3 +444,11 @@ Remaining gap / next action:
 | 2026-12-14 | Run #1232 (`49165571437`) | CI status reconciliation | CANCELLED / SUPERSEDED | Both jobs were cancelled when the newer audit-ledger commit triggered Run #1233; this is not a code/test failure. |
 | 2026-12-14 | Run #1233 (`49165598917`) / `7cea88a` | Audit-ledger commit validation | PASS | Unit tests (job `151244363062`) and Build debug APK (job `151244363269`) both completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49165598917. |
 | 2026-12-14 | INVENTORY-COST-REPLAY-RESTORE-01 | Read-only moving-average and backup replay audit | INSPECTED — NO CODE CHANGE | Existing unit/integration coverage was sufficient for the reviewed invariants; no duplicate tests or production changes were introduced. |
+
+ 
+### SALES-RETURN-SOURCE-RECEIPT-01 — preserve original sale settlement after a sales return
+- [x] Re-read `BusinessRepository.applyFinalizedInvoiceEffects`: a sales return creates its own `پرداخت_به_مشتری` settlement and reverses only the return's unpaid customer balance; the original sale's payment and receipt transaction are not targeted by the return path.
+- [x] Strengthened existing `test_return_invoices_reverse_cash_settlement_direction_correctly_20` rather than adding a duplicate test. The regression now snapshots the original sale payment and settlement transaction, registers a separate cash sales return, and explicitly asserts the original paid amount, payment row, transaction identity, transaction type, and amount remain unchanged.
+- [~] CI validation pending. Physical-device workflow and customer statement presentation remain part of final phone acceptance.
+
+| 2026-12-14 | SALES-RETURN-SOURCE-RECEIPT-01 | Preserve original sale payment/receipt history when registering a return | TEST UPDATED — CI PENDING | Added explicit source-payment and source-settlement preservation assertions to the existing V8 integration test. No production code or financial behavior changed. |

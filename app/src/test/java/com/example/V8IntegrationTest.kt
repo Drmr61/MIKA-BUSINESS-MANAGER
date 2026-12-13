@@ -1261,6 +1261,9 @@ class V8IntegrationTest {
             )
         )
         val sourceSaleItem = repository.getInvoiceWithItemsDirect(sourceSaleId)!!.items.single()
+        val sourceSalePayment = repository.getPaymentsForInvoiceDirect(sourceSaleId).single()
+        val sourceSaleSettlement = db.transactionDao()
+            .getTransactionsForInvoiceDirect("RETURN-SALE-SOURCE-01").single()
 
         // Purchase-return cases below must reference a real, finalized purchase line.
         // Use a separate funding account so this fixture does not affect the cash-flow assertions.
@@ -1333,6 +1336,16 @@ class V8IntegrationTest {
             "پرداخت_به_مشتری",
             db.transactionDao().getTransactionsForInvoiceDirect("RETURN-SALE-CASH-01").single().type
         )
+
+        // The return creates its own outgoing settlement; it must not rewrite or
+        // remove the original sale receipt/payment history.
+        assertEquals(200L, db.invoiceDao().getInvoiceByIdDirect(sourceSaleId)!!.paidAmount)
+        assertEquals(sourceSalePayment, repository.getPaymentsForInvoiceDirect(sourceSaleId).single())
+        val retainedSourceSettlement = db.transactionDao()
+            .getTransactionsForInvoiceDirect("RETURN-SALE-SOURCE-01").single()
+        assertEquals(sourceSaleSettlement.id, retainedSourceSettlement.id)
+        assertEquals("دریافت_از_مشتری", retainedSourceSettlement.type)
+        assertEquals(200L, retainedSourceSettlement.amount)
 
         repository.saveInvoiceWithItems(
             Invoice(
