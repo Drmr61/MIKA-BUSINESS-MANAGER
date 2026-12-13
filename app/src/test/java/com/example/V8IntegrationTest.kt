@@ -6192,7 +6192,7 @@ class V8IntegrationTest {
                 type = "فروش",
                 customerId = customerId,
                 customerName = "مشتری آزمون موجودی منفی",
-                dateShamsi = "1405/10/31",
+                dateShamsi = "1405/10/30",
                 subtotal = 5_000L,
                 finalTotal = 5_000L,
                 paidAmount = 0L,
