@@ -235,3 +235,16 @@ Remaining gap / next action:
 
 | 2026-12-13 | Run #1208 (`49042279117`) / `1d5d3ecc` | Loan installment date input stabilization | PASS | Both Unit tests and Build debug APK passed. Artifacts: unit-test report `16646330038`, debug APK `16645269524`; both are unexpired. This validates compilation and automated tests, not the physical-device keyboard layout. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49042279117.
 | 2026-12-13 | CHEQUE-CIRCULATION-01 | Read-only cheque circulation and cheque-book leaf UI/logic audit | PASS — EXISTING IMPLEMENTATION AND TESTS CONFIRMED | Re-read AccountingScreen circulation filters/list, per-leaf status rendering, ChequeBook/DAO, BusinessViewModel blank-leaf void action, BusinessRepository validation/void transaction, and existing V8 integration tests 64/65. All requested status categories and unused/voided leaf states are represented. Inconsistent registers do not show a definitive unused count. No app changes or duplicate tests were made.
+
+| 2026-12-13 | Run #1209 (`49042949091`) / `9180bd1d` | Loan-date/cheque-circulation audit-ledger validation | PASS | Both Unit tests (job `150853465987`) and Build debug APK (job `150853466293`) completed successfully for commit `9180bd1dba44e26268a428e3358d94a562bbbd8b`. Artifacts: unit-test report `16645912167`, debug APK `16645059094`; both were unexpired at inspection. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49042949091.
+
+### SALES-RETURN-EDIT-01 — paid invoice item preservation and return workflow
+- [x] Re-read `CreateInvoiceScreen.kt`: itemized invoices cannot be saved with all item rows removed; the explicit legacy receipt-only sales edit flow remains separate.
+- [x] Re-read `BusinessRepository.saveInvoiceWithItems`: repository-level invariant prevents a paid itemized invoice from being converted into a receipt-only document, preserving its payment history.
+- [x] Re-read `BusinessRepository.cancelInvoice`: cancellation is rejected for both `فروش` and `برگشت_فروش` invoice types.
+- [x] Re-read `InvoicePreviewDialog.kt` and `InvoicesScreen.kt`: no cancellation action is offered for sales or sales-return invoices.
+- [x] Existing integration tests cover paid invoice item preservation, sales cancellation rejection, and editable-but-noncancellable sales returns; no duplicate tests or code changes were needed.
+- [x] Read-only audit completed on 2026-12-13; no new tests were run because the relevant existing coverage is already present.
+- [ ] Physical workflow test remains part of final phone-based acceptance: edit a paid invoice, attempt to remove all goods, then register a separate sales return and verify receipts/customer balance remain unchanged while returned stock is restored.
+
+| 2026-12-13 | SALES-RETURN-EDIT-01 | Read-only paid-sales edit and sales-return safeguards audit | PASS — EXISTING IMPLEMENTATION AND TESTS CONFIRMED | Verified UI, repository guard, cancellation prohibition, and existing integration coverage. No app changes or duplicate tests were made. See the physical workflow acceptance gap above.
