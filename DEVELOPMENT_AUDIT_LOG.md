@@ -256,10 +256,10 @@ Remaining gap / next action:
 - [x] Confirmed per-invoice rows show sales and sales returns separately, with signed revenue and signed cost reversal; historical recognized cost is preferred and legacy unit-cost fallback uses the exact shared helper.
 - [x] Confirmed unknown historical cost is not replaced with current purchase price; incomplete invoice margins are shown as unknown and the aggregate report flags incomplete profit.
 - [x] Existing tests cover per-invoice sale/return margin, receipt-only legacy exclusion, exact large-integer cost precision, custom date range inclusivity, and invalid/reversed dates. No duplicate tests or app code changes were needed.
-- [~] UI currently displays at most 100 invoice-profit rows, with a message to narrow the date range for more detail. This is a known display limit, not a calculation limit; consider pagination or export in a later UI pass.
+- [x] Historical 100-row UI cap was removed by `PROFIT-REPORT-UNBOUNDED-DETAILS-01`: all returned rows are rendered lazily with stable keys. Physical-device scrolling and large-history acceptance remain open.
 - [x] Read-only audit completed on 2026-12-13.
 
-| 2026-12-13 | PROFIT-REPORT-01 | Read-only profit-report and date-filter audit | PASS — CORE REQUIREMENTS PRESENT; UI LIMIT RECORDED | Confirmed per-invoice, today, month, year, and inclusive custom Jalali reporting, with historical cost and incomplete-cost safeguards. Existing test coverage found; no code or duplicate tests added. Per-invoice UI is capped at 100 displayed rows. |
+| 2026-12-13 | PROFIT-REPORT-01 | Read-only profit-report and date-filter audit | PASS — CORE REQUIREMENTS PRESENT | Confirmed per-invoice, today, month, year, and inclusive custom Jalali reporting, with historical cost and incomplete-cost safeguards. Existing test coverage found; no code or duplicate tests added. The 100-row display cap was subsequently removed under PROFIT-REPORT-UNBOUNDED-DETAILS-01. |
 
 ### CHEQUE-TRANSFER-REVERSAL-01 — safe reversal of endorsed/spent received cheques
 - [x] Read-only audit of `Cheque.kt`, `ChequeTransferRecord.kt`, `ChequeDao.kt`, `BusinessRepository.kt`, `AccountingScreen.kt`, and existing V8 integration tests.
@@ -390,7 +390,7 @@ Remaining gap / next action:
 - [x] Replaced draft aggregates with checked sum helpers and checked arithmetic; invalid/overflowing calculations now show a Persian validation message and block save. Invalid temporary tax input no longer reaches the strict tax calculator.
 - [x] Receipt-only payment totals and persisted remaining-balance calculation now use checked arithmetic.
 - [x] Added focused tests for normal totals, item-sum overflow, final-total overflow, payment-sum overflow, negative line amounts, and discount greater than subtotal. Existing sum/overflow tests were reused.
-- [!] Run #1227 failed for two independently diagnosed reasons: `CreateInvoiceScreen.kt:361` passed nullable `Double?` into the non-null invoice `taxPercent` field (Kotlin compile error); Unit tests also could not resolve `com.google.protobuf:protobuf-java:3.25.5` because Maven Central returned HTTP 429. Build log contained no other Kotlin diagnostics. Corrected the compile error by persisting the already range-checked `safeTaxPercent`; the save guard still blocks invalid tax input. The Unit test job requires a retry after the external rate limit clears. Physical-device checks remain outstanding.
+- [x] Historical Run #1227 failure was resolved: the nullable tax-rate assignment was corrected by persisting validated `safeTaxPercent`, and the Maven Central HTTP 429 cleared on retry. Run #1228 passed both Unit tests and Build debug APK. Physical-device checks remain outstanding.
 
 | 2026-12-13 | Run #1226 (`49157846842`) | Previous audit checkpoint / UI safe line gross integration | PASS | Both Unit tests and Build debug APK completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49157846842. |
 
@@ -417,3 +417,14 @@ Remaining gap / next action:
 
 
 | 2026-12-14 | Run #1229 (`49160953328`) / `94116a85` | Invoice line discount bounds validation | PASS | Both Unit tests (job `151229474297`) and Build debug APK (job `151229474045`) completed successfully. The new excessive-discount and unchanged-legacy-line regressions are CI-validated. Physical-device message and disabled-button presentation remain outstanding. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49160953328. |
+
+
+### CHEQUE-TRANSFER-REVERSAL-01 — destination semantics checkpoint (read-only)
+- [x] Re-read the current cheque entity/status transition rules and transfer record schema. `TRANSFERRED` remains terminal in `ChequeStatus.canTransition`; transfer records retain destination type, destination invoice/payment/transaction references, amount, date, and reversal transaction reference.
+- [x] Re-read the three creation paths in `BusinessRepository`: purchase-invoice transfer links the destination invoice payment and financial transaction; expense transfer creates an expense transaction and ledger link; manual transfer changes cheque/ledger state but creates no destination settlement transaction.
+- [x] Confirmed these paths run inside database transactions. No reversal code was changed because the manual-return business meaning is still undefined and the purchase/expense reversals must atomically reverse their destination-side effects without deleting the original source receipt.
+- [~] Await business-rule clarification for a manually transferred cheque returned to the company; retain the current fail-closed transition guard until semantics are confirmed.
+
+| 2026-12-14 | Run #1229 (`49160953328`) / `94116a85` | Invoice line discount bounds validation | PASS | Both Unit tests and Build debug APK completed successfully. |
+| 2026-12-14 | Run #1230 (`49161689253`) / `df21a15b` | Audit ledger update | PASS | Both Unit tests and Build debug APK completed successfully for the audit-only commit. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49161689253. |
+| 2026-12-14 | CHEQUE-TRANSFER-REVERSAL-01 | Read-only destination semantics checkpoint | INSPECTED — NO CODE CHANGE | Confirmed purchase, expense, and manual transfer creation semantics and retained the safe terminal-state guard pending business-rule clarification. |
