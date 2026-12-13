@@ -452,3 +452,12 @@ Remaining gap / next action:
 - [~] CI validation pending. Physical-device workflow and customer statement presentation remain part of final phone acceptance.
 
 | 2026-12-14 | SALES-RETURN-SOURCE-RECEIPT-01 | Preserve original sale payment/receipt history when registering a return | TEST UPDATED — CI PENDING | Added explicit source-payment and source-settlement preservation assertions to the existing V8 integration test. No production code or financial behavior changed. |
+
+ 
+### ACCOUNTING-ACTIVE-ACCOUNT-SELECTION-01 — prevent hidden inactive account preselection
+- [x] Inspected `RecordTransactionDialog` and `BusinessRepository.recordTransaction` together. The dialog originally preselected `accounts.firstOrNull()`, but displayed active accounts only when any existed. If the first account was inactive, the hidden inactive account remained selected; repository correctly rejected the save, leaving the dialog apparently stuck.
+- [x] Found a second edge case: when no active account existed, the dialog fell back to displaying inactive accounts even though the repository rejects them. Customer receipts and supplier payments also did not both require a selected active account before enabling Save.
+- [x] Updated the dialog to default to the first active account, display active accounts only, and require an active account selection for both customer receipts and supplier payments. Expense recording remains compatible with its existing optional account behavior.
+- [~] CI validation pending. Physical-device checks for selector visibility and saving with inactive/active account combinations remain part of final acceptance.
+
+| 2026-12-14 | ACCOUNTING-ACTIVE-ACCOUNT-SELECTION-01 | Active account default and validation in standalone transaction dialog | CODE UPDATED — CI PENDING | Fixed hidden inactive-account preselection and no-active-account fallback; no repository financial rules changed. |

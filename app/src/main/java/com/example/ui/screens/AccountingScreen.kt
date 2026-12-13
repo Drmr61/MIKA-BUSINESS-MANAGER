@@ -1992,7 +1992,10 @@ fun RecordTransactionDialog(
 ) {
     var amountInput by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("اجاره") }
-    var selectedAccountId by remember { mutableStateOf(accounts.firstOrNull()?.id) }
+    // Default to a selectable account; never preselect an inactive account hidden from the list.
+    var selectedAccountId by remember(accounts) {
+        mutableStateOf(accounts.firstOrNull { it.isActive }?.id)
+    }
     val partyCustomers = remember(customers, type) {
         if (type == "پرداخت_به_تأمین_کننده") {
             customers.filter { it.type in setOf("تأمین‌کننده", "هر دو") }
@@ -2108,8 +2111,7 @@ fun RecordTransactionDialog(
                     }
                 }
 
-                val activeAccountsList = remember(accounts) { accounts.filter { it.isActive } }
-                val displayAccounts = if (activeAccountsList.isNotEmpty()) activeAccountsList else accounts
+                val displayAccounts = remember(accounts) { accounts.filter { it.isActive } }
                 if (displayAccounts.isNotEmpty()) {
                     Text("پرداخت از / واریز به حساب:", style = MaterialTheme.typography.labelMedium)
                     displayAccounts.forEach { acc ->
@@ -2147,8 +2149,11 @@ fun RecordTransactionDialog(
             Button(
                 enabled = (
                     type !in listOf("دریافت_از_مشتری", "پرداخت_به_تأمین_کننده") ||
-                        partyCustomers.any { it.id == selectedCustomerId }
-                    ) && (type != "پرداخت_به_تأمین_کننده" || selectedAccountId != null),
+                        (
+                            partyCustomers.any { it.id == selectedCustomerId } &&
+                                selectedAccountId != null
+                        )
+                    ),
                 onClick = {
                 val amt = CurrencyFormatter.parseLongInput(amountInput) ?: 0L
                 if (amt > 0) {
