@@ -1954,6 +1954,14 @@ fun TransactionItemCard(
                         append(" • حساب: $displayedAccount")
                     }
                     if (tx.description.isNotBlank()) append(" • ${tx.description}")
+                    val rawPaymentMethod = tx.paymentMethod.trim()
+                    val paymentMethodLabel = when (rawPaymentMethod) {
+                        "نقدی" -> "نقدی"
+                        "کارتخوان" -> "کارتخوان"
+                        "حواله_بانکی" -> "حواله بانکی"
+                        else -> rawPaymentMethod.replace("_", " ")
+                    }
+                    if (paymentMethodLabel.isNotBlank()) append(" • روش پرداخت: $paymentMethodLabel")
                 }
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

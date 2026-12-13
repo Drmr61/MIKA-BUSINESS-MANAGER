@@ -313,3 +313,14 @@ Remaining gap / next action:
 | 2026-12-13 | Run #1214 (`49047653935`) / `b9c8e38a` | Manual transaction payment-method selector and receipt balance regression | PASS | Both Unit tests (job `150868852194`) and Build debug APK (job `150868852442`) completed successfully. The POS/bank-transfer customer receipt regression passed. The selector UI is compile/test validated; physical-device interaction remains outstanding. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49047653935. Follow-up review found the first test asserted customer receipts only, so a focused extension is being added for expense and supplier-payment method persistence and balance effects.
 
 | 2026-12-13 | Run #1215 (`49141458574`) / `1fe350fd` | Extended manual transaction method and balance regression | PASS | Both Unit tests (job `151167126277`) and Build debug APK (job `151167126539`) completed successfully. Extended integration test covers customer receipts, expenses, and supplier payments, including method persistence and balance effects. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49141458574. Physical-device UI interaction remains outstanding. |
+
+### ACCOUNTING-TRANSACTION-METHOD-VISIBILITY-01 — show payment method in transaction history
+- [x] Rechecked CI run #1216 (`49142182874`) for commit `2be563be05c5d7e62ab1ff6e1d7c6bbdb8cdc262`; both Unit tests and Build debug APK completed successfully.
+- [x] Confirmed `TransactionItemCard` is shared by the general transaction list and individual account statements, and its subtitle previously omitted the persisted `paymentMethod`.
+- [x] Updated the shared card subtitle to display the payment method for every nonblank value. Known values render as «نقدی»، «کارتخوان»، and «حواله بانکی»; unknown values use a readable underscore-to-space fallback. Blank legacy values remain hidden.
+- [~] No separate duplicate persistence test added: run #1215 already covers persistence for customer receipts, expenses, and supplier payments. Visual display still needs physical-device confirmation in both transaction history and account statement.
+- [ ] Validate this code change in the next complete CI run.
+
+| 2026-12-13 | Run #1216 (`49142182874`) / `2be563be` | Previous manual transaction method changes + audit ledger commit | PASS | Both Unit tests and Build debug APK succeeded. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49142182874.
+
+| 2026-12-13 | ACCOUNTING-TRANSACTION-METHOD-VISIBILITY-01 | Display payment method in transaction list and account statements | CODE COMMITTED — CI PENDING | Shared `TransactionItemCard` subtitle now shows payment method for nonblank values; blank legacy values remain unchanged. Existing regression coverage from run #1215 verifies persisted method values and balance effects; no duplicate test added. Physical-device visual check remains outstanding.
