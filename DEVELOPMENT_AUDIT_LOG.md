@@ -449,15 +449,25 @@ Remaining gap / next action:
 ### SALES-RETURN-SOURCE-RECEIPT-01 — preserve original sale settlement after a sales return
 - [x] Re-read `BusinessRepository.applyFinalizedInvoiceEffects`: a sales return creates its own `پرداخت_به_مشتری` settlement and reverses only the return's unpaid customer balance; the original sale's payment and receipt transaction are not targeted by the return path.
 - [x] Strengthened existing `test_return_invoices_reverse_cash_settlement_direction_correctly_20` rather than adding a duplicate test. The regression now snapshots the original sale payment and settlement transaction, registers a separate cash sales return, and explicitly asserts the original paid amount, payment row, transaction identity, transaction type, and amount remain unchanged.
-- [~] CI validation pending. Physical-device workflow and customer statement presentation remain part of final phone acceptance.
+- [x] Run #1235 passed both Unit tests and Build debug APK. Physical-device workflow and customer statement presentation remain part of final phone acceptance.
 
-| 2026-12-14 | SALES-RETURN-SOURCE-RECEIPT-01 | Preserve original sale payment/receipt history when registering a return | TEST UPDATED — CI PENDING | Added explicit source-payment and source-settlement preservation assertions to the existing V8 integration test. No production code or financial behavior changed. |
+| 2026-12-14 | SALES-RETURN-SOURCE-RECEIPT-01 | Preserve original sale payment/receipt history when registering a return | PASS — CI #1235 | Added explicit source-payment and source-settlement preservation assertions to the existing V8 integration test. Both CI jobs passed; physical-device workflow and customer statement presentation remain outstanding. |
 
  
 ### ACCOUNTING-ACTIVE-ACCOUNT-SELECTION-01 — prevent hidden inactive account preselection
 - [x] Inspected `RecordTransactionDialog` and `BusinessRepository.recordTransaction` together. The dialog originally preselected `accounts.firstOrNull()`, but displayed active accounts only when any existed. If the first account was inactive, the hidden inactive account remained selected; repository correctly rejected the save, leaving the dialog apparently stuck.
 - [x] Found a second edge case: when no active account existed, the dialog fell back to displaying inactive accounts even though the repository rejects them. Customer receipts and supplier payments also did not both require a selected active account before enabling Save.
 - [x] Updated the dialog to default to the first active account, display active accounts only, and require an active account selection for both customer receipts and supplier payments. Expense recording remains compatible with its existing optional account behavior.
-- [~] CI validation pending. Physical-device checks for selector visibility and saving with inactive/active account combinations remain part of final acceptance.
+- [x] Run #1236 passed both Unit tests and Build debug APK. Physical-device checks for selector visibility and saving with inactive/active account combinations remain part of final acceptance.
 
-| 2026-12-14 | ACCOUNTING-ACTIVE-ACCOUNT-SELECTION-01 | Active account default and validation in standalone transaction dialog | CODE UPDATED — CI PENDING | Fixed hidden inactive-account preselection and no-active-account fallback; no repository financial rules changed. |
+| 2026-12-14 | ACCOUNTING-ACTIVE-ACCOUNT-SELECTION-01 | Active account default and validation in standalone transaction dialog | PASS — CI #1236 | Fixed hidden inactive-account preselection and no-active-account fallback; both Unit tests and Build debug APK passed. No repository financial rules changed. |
+
+
+| 2026-12-14 | Run #1236 (`49168197134`) / `6403e6e` | Active-account selector validation | PASS | Unit tests (job `151252556492`) and Build debug APK (job `151252556167`) both completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49168197134. |
+
+### MANUAL-TRANSACTION-ATOMIC-OVERFLOW-01 — rollback of partially applied manual receipt/payment
+- [x] Re-read `BusinessRepository.recordTransaction`, the checked customer/account balance DAO updates, and existing manual receipt/supplier payment integration tests.
+- [x] Confirmed the repository writes the transaction and adjusts the bank account before adjusting the customer balance. These sequential steps are safe only because they are enclosed in one Room database transaction.
+- [x] Identified a missing regression: if a customer receipt would underflow a customer balance at `Long.MIN_VALUE`, or a supplier payment would overflow a supplier balance at `Long.MAX_VALUE`, the later customer update must roll back the already-inserted transaction and earlier bank-account adjustment.
+- [x] Added one integration test covering both directions and asserting the customer balance, bank balance, and customer transaction history all remain unchanged after rejection.
+- [~] CI validation pending. No production accounting behavior was changed; the test protects the existing atomicity guarantee.

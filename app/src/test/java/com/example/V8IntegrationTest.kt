@@ -8609,6 +8609,59 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_manual_receipt_and_supplier_payment_roll_back_all_effects_on_party_balance_overflow(): Unit = runBlocking {
+        val receiptCustomerId = repository.saveCustomer(
+            Customer(name = "مشتری با مانده حداقل", type = "مشتری", currentBalance = Long.MIN_VALUE)
+        )
+        val receiptAccountId = repository.saveAccount(
+            BankAccount(title = "صندوق دریافت اتمیک", currentBalance = 100L)
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "دریافت_از_مشتری",
+                        amount = 1L,
+                        customerId = receiptCustomerId,
+                        customerName = "مشتری با مانده حداقل",
+                        bankAccountId = receiptAccountId,
+                        bankAccountName = "صندوق دریافت اتمیک"
+                    )
+                )
+            }
+        }
+        assertEquals(Long.MIN_VALUE, db.customerDao().getCustomerByIdDirect(receiptCustomerId)!!.currentBalance)
+        assertEquals(100L, repository.getAccountByIdDirect(receiptAccountId)!!.currentBalance)
+        assertTrue(db.transactionDao().getTransactionsForCustomer(receiptCustomerId).first().isEmpty())
+
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده با مانده حداکثر", type = "تأمین‌کننده", currentBalance = Long.MAX_VALUE)
+        )
+        val paymentAccountId = repository.saveAccount(
+            BankAccount(title = "صندوق پرداخت اتمیک", currentBalance = 200L)
+        )
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.recordTransaction(
+                    FinancialTransaction(
+                        type = "پرداخت_به_تأمین_کننده",
+                        amount = 1L,
+                        customerId = supplierId,
+                        customerName = "تأمین‌کننده با مانده حداکثر",
+                        bankAccountId = paymentAccountId,
+                        bankAccountName = "صندوق پرداخت اتمیک"
+                    )
+                )
+            }
+        }
+        assertEquals(Long.MAX_VALUE, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
+        assertEquals(200L, repository.getAccountByIdDirect(paymentAccountId)!!.currentBalance)
+        assertTrue(db.transactionDao().getTransactionsForCustomer(supplierId).first().isEmpty())
+    }
+
+    @Test
     fun test_sales_return_preserves_unknown_historical_cost_instead_of_current_product_price(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری برگشت با بهای نامعلوم", type = "مشتری")
