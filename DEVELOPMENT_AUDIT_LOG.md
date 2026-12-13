@@ -470,4 +470,15 @@ Remaining gap / next action:
 - [x] Confirmed the repository writes the transaction and adjusts the bank account before adjusting the customer balance. These sequential steps are safe only because they are enclosed in one Room database transaction.
 - [x] Identified a missing regression: if a customer receipt would underflow a customer balance at `Long.MIN_VALUE`, or a supplier payment would overflow a supplier balance at `Long.MAX_VALUE`, the later customer update must roll back the already-inserted transaction and earlier bank-account adjustment.
 - [x] Added one integration test covering both directions and asserting the customer balance, bank balance, and customer transaction history all remain unchanged after rejection.
-- [~] CI validation pending. No production accounting behavior was changed; the test protects the existing atomicity guarantee.
+- [x] Run #1237 attempt 2 passed both Unit tests and Build debug APK. The initial attempt's Unit tests were blocked only by Maven Central HTTP 429; the failed job retry passed. No production accounting behavior was changed; the test protects the existing atomicity guarantee.
+
+
+| 2026-12-14 | Run #1237 (`49168985031`), attempt 1 | Unit tests / Build debug APK | TRANSIENT INFRASTRUCTURE LIMIT | Build debug APK passed. Unit tests could not resolve `com.google.protobuf:protobuf-java:3.25.5` because Maven Central returned HTTP 429; no test assertion or source compilation failure was reported. |
+| 2026-12-14 | Run #1237 (`49168985031`), attempt 2 | Retry failed Unit tests job only | PASS — BOTH JOBS GREEN | Retried only failed Unit tests job `151257611432`; Unit tests passed and the previously successful Build debug APK job remained green. Run conclusion success. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49168985031. |
+
+### ACCOUNT-TRANSFER-ATOMIC-OVERFLOW-01 — rollback both sides of a transfer when destination overflows
+- [x] Re-read `BusinessRepository.transferBetweenAccounts`, its checked account-balance DAO update, and existing ordinary/overdraft transfer integration tests.
+- [x] Confirmed transfer debits the source account first, then credits the destination, and inserts one shared transaction row; all steps are inside one Room transaction.
+- [x] Identified missing failure-path coverage: destination credit can fail at `Long.MAX_VALUE` after the source debit has already succeeded. The transaction must roll back the source debit and must not leave a transfer ledger row.
+- [x] Added an integration regression asserting the source balance, destination balance, and complete transaction list remain unchanged when destination credit overflows.
+- [~] CI validation pending. No production accounting behavior changed; this test protects the existing atomic transfer guarantee.

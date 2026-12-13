@@ -10830,4 +10830,26 @@ class V8IntegrationTest {
     }
 
 
+
+    @Test
+    fun test_account_transfer_rolls_back_source_debit_when_destination_balance_overflows(): Unit = runBlocking {
+        val sourceId = repository.saveAccount(
+            BankAccount(title = "حساب مبدأ سرریز", type = "بانک", currentBalance = 500L)
+        )
+        val destinationId = repository.saveAccount(
+            BankAccount(title = "حساب مقصد سرریز", type = "بانک", currentBalance = Long.MAX_VALUE)
+        )
+        val transactionsBefore = db.transactionDao().getAllTransactionsDirect()
+
+        assertThrows(IllegalStateException::class.java) {
+            runBlocking {
+                repository.transferBetweenAccounts(sourceId, destinationId, 1L, "آزمون بازگشت اتمیک سرریز")
+            }
+        }
+
+        assertEquals(500L, repository.getAccountByIdDirect(sourceId)!!.currentBalance)
+        assertEquals(Long.MAX_VALUE, repository.getAccountByIdDirect(destinationId)!!.currentBalance)
+        assertEquals(transactionsBefore, db.transactionDao().getAllTransactionsDirect())
+    }
+
 }
