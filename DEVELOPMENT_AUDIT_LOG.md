@@ -271,3 +271,15 @@ Remaining gap / next action:
 - [ ] Future implementation requires dedicated integration tests for each destination type, duplicate reversal attempts, mismatched/missing ledger links, rollback after partial failure, and backup/restore persistence.
 
 | 2026-12-13 | CHEQUE-TRANSFER-REVERSAL-01 | Read-only audit of transfer reversal accounting paths | GAP CONFIRMED — SAFE BLOCKING RETAINED | Transfer ledger includes unused reversal-state fields, but no complete destination-aware reversal workflow or UI action exists. Current rejection is safer than corrupting source/destination balances. No code change made; reversal design remains an explicit open item. |
+
+### TAX-PER-INVOICE-01 — independent tax percentage for each invoice
+- [x] Re-read `CreateInvoiceScreen.kt`, `BusinessRepository.kt`, and the relevant V8 integration tests.
+- [x] Confirmed each invoice stores and applies its own independently selected tax percentage; newly created invoices default to 0%, and changing one invoice does not change another.
+- [x] Confirmed purchase/sales return tax is allocated cumulatively from the source invoice rather than recalculated as an unrelated new tax amount.
+- [x] Confirmed purchase invoice tax credit is validated during purchase entry; existing tests cover per-invoice tax and return allocation.
+- [x] Read-only audit completed on 2026-12-13. Existing coverage found; no duplicate tests or app-code changes were needed.
+
+| 2026-12-13 | TAX-PER-INVOICE-01 | Read-only audit of independent invoice tax and return allocation | PASS — EXISTING IMPLEMENTATION AND TESTS CONFIRMED | Each invoice has an independent tax percentage, zero default for new invoices, cumulative tax allocation on returns, and purchase tax-credit validation. No code change or duplicate tests were made. |
+
+| 2026-12-13 | Run #1211 (`49043725400`), attempt 1 | Unit tests / Build debug APK | TRANSIENT INFRASTRUCTURE FAILURE | Build debug APK passed. Unit tests did not start because Maven Central returned HTTP 429 while Gradle resolved `com.google.protobuf:protobuf-java-util:3.25.5`; no test assertions ran. |
+| 2026-12-13 | Run #1211 (`49043725400`), attempt 2 | Retry failed Unit tests job | PASS — BOTH JOBS GREEN | Retried only the failed Unit tests job. Unit tests passed on retry and Build debug APK also passed. Run conclusion is success. This resolves the transient repository rate-limit failure without code changes. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49043725400.
