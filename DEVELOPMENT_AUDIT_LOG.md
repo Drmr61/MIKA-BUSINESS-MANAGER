@@ -346,10 +346,21 @@ Remaining gap / next action:
 - [x] Re-read `BusinessRepository.saveInvoiceWithItems`, `applyFinalizedInvoiceEffects`, and the physical stock movement path. The repository applies a finite stock delta atomically and does not reject a negative resulting stock; inventory-cost replay also retains shortage quantities rather than silently clamping stock to zero.
 - [x] Existing `test_stock_shortage_aggregates_duplicate_products_and_restores_existing_invoice_quantity` only tested shortage calculation, not actual persistence of a finalized sale into negative stock.
 - [x] Added `test_finalized_sale_allows_negative_stock_and_records_exact_stock_movement` to `V8IntegrationTest.kt`. It starts with stock 2, saves a finalized sale for 5, and asserts final stock -3 plus exact movement type, quantity, previous/new stock, and finalized invoice state.
-- [!] First CI attempt #1220 was blocked by Maven Central HTTP 429 before test execution. Retry attempt 2 reached all 325 unit tests and exposed one failure in this new test: `IllegalArgumentException` from the repository's strict Jalali date validator. The test had used invalid date `1405/10/31` (month 10 has 30 days); this was a fixture error, not a negative-stock persistence failure. Updated the fixture to valid `1405/10/30`; CI validation is pending on the corrective commit.
+- [x] CI #1221 validated the corrected fixture: all 325 unit tests passed and Build debug APK passed. The previous #1220 failure was a test-fixture error (invalid Jalali date `1405/10/31`), corrected to `1405/10/30`; production date validation remained unchanged.
 - [~] Compose warning confirmation still needs physical-device acceptance; repository integration coverage cannot prove the warning is actually visible and requires explicit user confirmation at runtime.
 
 | 2026-12-13 | NEGATIVE-STOCK-SAVE-01 | UI warning and repository negative-stock persistence audit | CODE + TEST ADDED — CI PENDING | Sales UI blocks immediate save when shortage exists and requires explicit confirmation. Repository persists negative stock and movement history atomically. Added a focused V8 integration test because previous coverage only tested the shortage calculation helper. |
 
 
 | 2026-12-13 | Run #1220 (`49146910208`), attempt 2 | Negative-stock integration test failure analysis | ROOT CAUSE FOUND | Unit tests executed 325 tests; 1 failed. The new negative-stock test supplied invalid Jalali invoice date `1405/10/31`; existing strict date validation correctly rejected it. Build debug APK passed. Corrected only the test fixture to `1405/10/30`; repository production behavior was not weakened. Corrective CI validation pending. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49146910208. |
+
+
+### RETURN-DISCOUNT-PRECISION-01 — exact return-invoice discount calculation
+- [x] Compared the return-invoice UI calculation with repository validation. The UI used binary floating-point multiplication/division and truncation, while repository validation used exact BigDecimal arithmetic through `prorateInvoiceReturnDiscount`. Large monetary values could therefore display a discount that the persistence boundary rejects.
+- [x] Reused the existing exact helper in `CreateInvoiceScreen.kt`; no duplicate calculation logic or new test was introduced.
+- [x] Existing `InvoiceTaxCalculatorTest.returnDiscountAllocationUsesExactDecimalArithmeticAndTruncation` covers truncation, over-return rejection, and values near `Long.MAX_VALUE`; the same helper is now used by both UI and repository.
+- [~] CI validation of this UI integration is pending. Other UI line-gross calculations still use Double conversion and remain a separate precision-review candidate.
+
+| 2026-12-13 | Run #1221 (`49148885490`) / `7ceee758` | Negative-stock repository integration regression | PASS | Both Unit tests (325 tests) and Build debug APK completed successfully. The negative-stock test now verifies persisted stock -3 and exact movement history after a finalized sale. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49148885490. |
+
+| 2026-12-13 | RETURN-DISCOUNT-PRECISION-01 | Align return-invoice UI discount arithmetic with repository | CODE COMMITTED — CI PENDING | Replaced the UI's Double-based invoice-level return discount calculation with the shared BigDecimal helper already enforced by the repository. Existing exact arithmetic tests cover large values; CI pending. |

@@ -31,6 +31,7 @@ import com.example.ui.theme.RoseExpense
 import com.example.ui.viewmodel.BusinessViewModel
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
+import com.example.data.repository.prorateInvoiceReturnDiscount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
@@ -233,7 +234,11 @@ fun CreateInvoiceScreen(
         selectedSourceInvoice != null &&
         selectedSourceInvoice!!.subtotal > 0L
     ) {
-        (subtotal.toDouble() * selectedSourceInvoice!!.discountAmount / selectedSourceInvoice!!.subtotal).toLong()
+        prorateInvoiceReturnDiscount(
+            sourceDiscountAmount = selectedSourceInvoice!!.discountAmount,
+            returnedSubtotal = subtotal,
+            sourceSubtotal = selectedSourceInvoice!!.subtotal
+        )
     } else {
         CurrencyFormatter.parseLongInput(discountInput) ?: 0L
     }
