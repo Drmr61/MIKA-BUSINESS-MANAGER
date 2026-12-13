@@ -13,6 +13,8 @@ import com.example.data.repository.tryCalculateInvoiceLineGrossAmount
 import com.example.data.repository.prorateInvoiceReturnDiscount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
+import com.example.data.repository.calculateInvoiceDraftTotals
+import com.example.data.repository.InvoiceDraftTotals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -207,6 +209,28 @@ class InvoiceTaxCalculatorTest {
 
         // Existing legacy allocations already above source tax must not allocate more.
         assertEquals(0L, allocateCumulativeInvoiceReturnTaxAmount(2L, 2L, 1L, 3L, 3L))
+    }
+
+
+    @Test
+    fun invoiceDraftTotalsUseExactArithmeticAndRejectInvalidAmounts() {
+        assertEquals(InvoiceDraftTotals(300L, 250L, 275L, 100L, 175L),
+            calculateInvoiceDraftTotals(listOf(100L, 200L), 50L, 25L, listOf(40L, 60L)))
+        assertThrows(ArithmeticException::class.java) {
+            calculateInvoiceDraftTotals(listOf(Long.MAX_VALUE, 1L), 0L, 0L, emptyList())
+        }
+        assertThrows(ArithmeticException::class.java) {
+            calculateInvoiceDraftTotals(listOf(Long.MAX_VALUE), 0L, 1L, emptyList())
+        }
+        assertThrows(ArithmeticException::class.java) {
+            calculateInvoiceDraftTotals(listOf(10L), 0L, 0L, listOf(Long.MAX_VALUE, 1L))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculateInvoiceDraftTotals(listOf(10L), 11L, 0L, emptyList())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculateInvoiceDraftTotals(listOf(-1L), 0L, 0L, emptyList())
+        }
     }
 
 }

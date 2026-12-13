@@ -185,3 +185,33 @@ internal fun sumInvoiceAmounts(amounts: Iterable<Long>): Long =
 internal fun sumInvoicePaymentAmounts(amounts: Iterable<Long>): Long =
     sumInvoiceAmounts(amounts)
 
+
+
+/** Exact aggregate values used by the invoice draft preview and validation. */
+internal data class InvoiceDraftTotals(
+    val subtotal: Long,
+    val afterDiscount: Long,
+    val finalTotal: Long,
+    val totalPaid: Long,
+    val remainingBalance: Long
+)
+
+/** Computes draft totals with checked arithmetic; invalid values and overflow are rejected. */
+internal fun calculateInvoiceDraftTotals(
+    itemAmounts: Iterable<Long>,
+    discountAmount: Long,
+    taxAmount: Long,
+    paymentAmounts: Iterable<Long>
+): InvoiceDraftTotals {
+    require(discountAmount >= 0L && taxAmount >= 0L) { "تخفیف و مالیات فاکتور باید غیرمنفی باشند." }
+    val rows = itemAmounts.toList()
+    require(rows.all { it >= 0L }) { "مبلغ ردیف فاکتور نمی‌تواند منفی باشد." }
+    val subtotal = sumInvoiceAmounts(rows)
+    require(discountAmount <= subtotal) { "تخفیف فاکتور نمی‌تواند از جمع اقلام بیشتر باشد." }
+    val afterDiscount = Math.subtractExact(subtotal, discountAmount)
+    val finalTotal = Math.addExact(afterDiscount, taxAmount)
+    val totalPaid = sumInvoicePaymentAmounts(paymentAmounts)
+    require(totalPaid >= 0L) { "مجموع پرداخت‌ها نمی‌تواند منفی باشد." }
+    val remainingBalance = Math.subtractExact(finalTotal, totalPaid).coerceAtLeast(0L)
+    return InvoiceDraftTotals(subtotal, afterDiscount, finalTotal, totalPaid, remainingBalance)
+}

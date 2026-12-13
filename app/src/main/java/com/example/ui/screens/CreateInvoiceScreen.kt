@@ -37,6 +37,8 @@ import com.example.data.repository.tryCalculateInvoiceLineGrossAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
+import com.example.data.repository.sumInvoiceAmounts
+import com.example.data.repository.sumInvoicePaymentAmounts
 import com.example.ui.viewmodel.calculateStockShortages
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
@@ -227,31 +229,31 @@ fun CreateInvoiceScreen(
         }
     }
 
-    // Calculations
-    val subtotal = remember(invoiceItems.toList()) {
-        invoiceItems.sumOf { it.totalPrice }
+    // Calculations: exact aggregates and checked arithmetic keep draft edits safe.
+    val subtotalResult = runCatching { sumInvoiceAmounts(invoiceItems.map { it.totalPrice }) }
+    val subtotal = subtotalResult.getOrDefault(0L)
+    val discountResult = runCatching {
+        if (isReturnInvoice && selectedSourceInvoice != null && selectedSourceInvoice!!.subtotal > 0L) {
+            prorateInvoiceReturnDiscount(selectedSourceInvoice!!.discountAmount, subtotal, selectedSourceInvoice!!.subtotal)
+        } else CurrencyFormatter.parseLongInput(discountInput) ?: 0L
     }
-    val discount = if (
-        isReturnInvoice &&
-        selectedSourceInvoice != null &&
-        selectedSourceInvoice!!.subtotal > 0L
-    ) {
-        prorateInvoiceReturnDiscount(
-            sourceDiscountAmount = selectedSourceInvoice!!.discountAmount,
-            returnedSubtotal = subtotal,
-            sourceSubtotal = selectedSourceInvoice!!.subtotal
-        )
-    } else {
-        CurrencyFormatter.parseLongInput(discountInput) ?: 0L
+    val discount = discountResult.getOrDefault(0L)
+    val afterDiscountResult = runCatching {
+        require(subtotal >= 0L && discount >= 0L && discount <= subtotal) {
+            "تخفیف فاکتور نمی‌تواند منفی یا بیشتر از جمع اقلام باشد."
+        }
+        Math.subtractExact(subtotal, discount)
     }
-    val afterDiscount = (subtotal - discount).coerceAtLeast(0L)
-    val parsedTaxPercent = CurrencyFormatter.parseDoubleInput(taxPercentInput) ?: 0.0
+    val afterDiscount = afterDiscountResult.getOrDefault(0L)
+    val parsedTaxPercent = CurrencyFormatter.parseDoubleInput(taxPercentInput)
+    val taxPercentValid = !isTaxEnabled || isReturnInvoice ||
+        (parsedTaxPercent != null && parsedTaxPercent.isFinite() && parsedTaxPercent in 0.0..100.0)
+    val safeTaxPercent = parsedTaxPercent?.takeIf { it.isFinite() && it in 0.0..100.0 } ?: 0.0
     val legacyTaxInvoice = editingInvoice?.invoice
     val legacyTaxBase = legacyTaxInvoice?.let {
-        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+        runCatching { Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L) }.getOrDefault(0L)
     } ?: 0L
-    val preserveLegacyTaxAmount = !isReturnInvoice && isTaxEnabled &&
-        legacyTaxInvoice != null &&
+    val preserveLegacyTaxAmount = !isReturnInvoice && isTaxEnabled && legacyTaxInvoice != null &&
         shouldPreserveLegacyInvoiceTaxAmount(
             originalTaxAmount = legacyTaxInvoice.taxAmount,
             originalTaxPercent = legacyTaxInvoice.taxPercent,
@@ -260,38 +262,45 @@ fun CreateInvoiceScreen(
             taxRateInputUnchanged = taxPercentInput == initialTaxPct
         )
     val sourceNetBeforeTax = selectedSourceInvoice?.let {
-        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+        runCatching { Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L) }.getOrDefault(0L)
     } ?: 0L
     val priorReturnInvoices = invoices.filter { it.id in priorReturnInvoiceIds }
-    val priorReturnedTaxableBase = priorReturnInvoices.sumOf {
-        (it.subtotal - it.discountAmount).coerceAtLeast(0L)
+    val priorReturnedTaxableBaseResult = runCatching {
+        sumInvoiceAmounts(priorReturnInvoices.map { Math.subtractExact(it.subtotal, it.discountAmount).coerceAtLeast(0L) })
     }
-    val priorAllocatedReturnTax = priorReturnInvoices.sumOf { it.taxAmount }
-    val taxAmount = if (
-        isReturnInvoice &&
-        selectedSourceInvoice != null &&
-        sourceNetBeforeTax > 0L
-    ) {
-        allocateCumulativeInvoiceReturnTaxAmount(
-            sourceTaxAmount = selectedSourceInvoice!!.taxAmount,
-            priorReturnedTaxableBase = priorReturnedTaxableBase,
-            currentReturnedTaxableBase = afterDiscount,
-            sourceTaxableBase = sourceNetBeforeTax,
-            priorAllocatedTaxAmount = priorAllocatedReturnTax
-        )
-    } else if (preserveLegacyTaxAmount) {
-        // Do not rewrite an exact historical amount because its legacy rate was only estimated.
-        legacyTaxInvoice!!.taxAmount
-    } else if (isTaxEnabled) {
-        calculateInvoiceTaxAmount(afterDiscount, parsedTaxPercent)
-    } else 0L
-    val finalTotal = afterDiscount + taxAmount
-
-    // Total paid from all simultaneous payments
-    val totalPaid = remember(paymentDrafts.toList()) {
-        paymentDrafts.sumOf { it.amount }
+    val priorReturnedTaxableBase = priorReturnedTaxableBaseResult.getOrDefault(0L)
+    val priorAllocatedReturnTaxResult = runCatching { sumInvoiceAmounts(priorReturnInvoices.map { it.taxAmount }) }
+    val priorAllocatedReturnTax = priorAllocatedReturnTaxResult.getOrDefault(0L)
+    val taxAmountResult = runCatching {
+        if (isReturnInvoice && selectedSourceInvoice != null && sourceNetBeforeTax > 0L) {
+            allocateCumulativeInvoiceReturnTaxAmount(
+                selectedSourceInvoice!!.taxAmount, priorReturnedTaxableBase, afterDiscount,
+                sourceNetBeforeTax, priorAllocatedReturnTax
+            )
+        } else if (preserveLegacyTaxAmount) legacyTaxInvoice!!.taxAmount
+        else if (isTaxEnabled && taxPercentValid) calculateInvoiceTaxAmount(afterDiscount, safeTaxPercent)
+        else 0L
     }
-    val remainingBalance = (finalTotal - totalPaid).coerceAtLeast(0L)
+    val taxAmount = taxAmountResult.getOrDefault(0L)
+    val finalTotalResult = runCatching { Math.addExact(afterDiscount, taxAmount) }
+    val finalTotal = finalTotalResult.getOrDefault(0L)
+    val totalPaidResult = runCatching { sumInvoicePaymentAmounts(paymentDrafts.map { it.amount }) }
+    val totalPaid = totalPaidResult.getOrDefault(0L)
+    val remainingBalanceResult = runCatching { Math.subtractExact(finalTotal, totalPaid).coerceAtLeast(0L) }
+    val remainingBalance = remainingBalanceResult.getOrDefault(0L)
+    val draftCalculationError = when {
+        !taxPercentValid -> "درصد مالیات باید عددی معتبر بین ۰ تا ۱۰۰ باشد."
+        subtotalResult.isFailure -> "جمع اقلام فاکتور از محدوده عددی مجاز بیشتر است."
+        discountResult.isFailure || afterDiscountResult.isFailure ->
+            afterDiscountResult.exceptionOrNull()?.message ?: "مبلغ تخفیف یا جمع پس از تخفیف معتبر نیست."
+        priorReturnedTaxableBaseResult.isFailure || priorAllocatedReturnTaxResult.isFailure ->
+            "جمع مبالغ برگشت‌های قبلی از محدوده عددی مجاز بیشتر است."
+        taxAmountResult.isFailure -> taxAmountResult.exceptionOrNull()?.message ?: "محاسبه مالیات معتبر نیست."
+        finalTotalResult.isFailure -> "مبلغ نهایی فاکتور از محدوده عددی مجاز بیشتر است."
+        totalPaidResult.isFailure -> "مجموع پرداخت‌ها از محدوده عددی مجاز بیشتر است."
+        remainingBalanceResult.isFailure -> "محاسبه مانده فاکتور از محدوده عددی مجاز خارج است."
+        else -> null
+    }
     // A receipt-only sales document is editable only if it was already item-free.
     // A finalized sale that previously contained goods must use a sales-return invoice;
     // deleting all its lines must never turn the original sale into a receipt-only record.
@@ -314,7 +323,7 @@ fun CreateInvoiceScreen(
                 } else emptyList()
 
                 val effectiveTotalPaid = if (isReceiptOnlySalesEdit) {
-                    receiptOnlyPayments.sumOf { it.amount }
+                    sumInvoicePaymentAmounts(receiptOnlyPayments.map { it.amount })
                 } else totalPaid
 
                 val determinedMethod = when {
@@ -357,7 +366,7 @@ fun CreateInvoiceScreen(
                     } else null,
                     finalTotal = finalTotal,
                     paidAmount = effectiveTotalPaid,
-                    remainingBalance = (finalTotal - effectiveTotalPaid).coerceAtLeast(0L),
+                    remainingBalance = Math.subtractExact(finalTotal, effectiveTotalPaid).coerceAtLeast(0L),
                     paymentMethod = determinedMethod,
                     bankAccountId = paymentDrafts.firstOrNull { it.bankAccountId != null }?.bankAccountId ?: selectedAccountId,
                     status = "قطعی",
@@ -454,6 +463,10 @@ fun CreateInvoiceScreen(
                 actions = {
                     TextButton(
                         onClick = {
+                            if (draftCalculationError != null) {
+                                errorMessage = draftCalculationError
+                                return@TextButton
+                            }
                             if (invoiceItems.isEmpty() && !isReceiptOnlySalesEdit) {
                                 errorMessage = "حذف همه اقلام فاکتور فروش مجاز نیست؛ برای برگشت کالا، فاکتور برگشت از فروش ثبت کنید."
                                 return@TextButton
@@ -891,6 +904,10 @@ fun CreateInvoiceScreen(
                         Divider(modifier = Modifier.padding(vertical = 12.dp))
 
                         // Summary lines
+                        if (draftCalculationError != null) {
+                            Text(draftCalculationError, color = RoseExpense, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(6.dp))
+                        }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
