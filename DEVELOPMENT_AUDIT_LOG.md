@@ -491,3 +491,6 @@ Remaining gap / next action:
 
 
 | 2026-12-14 | Run #1240 (`49173539386`) / `67ea2c23` | CI validation after recording Run #1239 | PASS — BOTH JOBS GREEN | Unit tests (job `151269677516`) and Build debug APK (job `151269677775`) completed successfully; debug APK upload passed. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49173539386. No application source changes in this commit; this was documentation-only. Physical-device acceptance and final semantic review remain open.
+
+
+| 2026-12-14 | Run #1241 (`49174052362`) / `ca270f0e` | CI validation after recording Run #1240 | PASS — BOTH JOBS GREEN | Unit tests (job `151271321539`) and Build debug APK (job `151271321241`) both completed successfully; APK assembly and upload passed. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49174052362. No application source changes in this commit; this was documentation-only. Physical-device acceptance, complete semantic review of the 58-file PR, and the unresolved manual cheque-return business rule remain open. Branch HEAD at validation: `ca270f0e3b902f2f727122ac6c326eff1a7ba026`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains Draft/open and unmerged.
