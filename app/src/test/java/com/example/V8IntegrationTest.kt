@@ -629,6 +629,43 @@ class V8IntegrationTest {
         assertTrue(saved.any { it.paymentMethod == "حواله_بانکی" })
         assertEquals(300_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
         assertEquals(700_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+
+        // Exercise the same selector-backed data path for expense and supplier payment.
+        val supplierId = repository.saveCustomer(
+            Customer(name = "تأمین‌کننده روش پرداخت", type = "تأمین‌کننده", currentBalance = -500_000L)
+        )
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "هزینه",
+                amount = 50_000L,
+                bankAccountId = bankId,
+                bankAccountName = "حساب دریافت مستقل",
+                paymentMethod = "کارتخوان",
+                description = "هزینه کارتخوان مستقل"
+            )
+        )
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "پرداخت_به_تأمین_کننده",
+                amount = 75_000L,
+                customerId = supplierId,
+                customerName = "تأمین‌کننده روش پرداخت",
+                bankAccountId = bankId,
+                bankAccountName = "حساب دریافت مستقل",
+                paymentMethod = "حواله_بانکی",
+                description = "پرداخت حواله مستقل"
+            )
+        )
+
+        val accountTransactions = repository.getTransactionsForAccountDirect(bankId)
+        assertTrue(accountTransactions.any {
+            it.description == "هزینه کارتخوان مستقل" && it.paymentMethod == "کارتخوان"
+        })
+        assertTrue(accountTransactions.any {
+            it.description == "پرداخت حواله مستقل" && it.paymentMethod == "حواله_بانکی"
+        })
+        assertEquals(175_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(-425_000L, db.customerDao().getCustomerByIdDirect(supplierId)!!.currentBalance)
     }
 
     @Test
