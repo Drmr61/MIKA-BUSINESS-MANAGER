@@ -74,6 +74,21 @@ internal fun validateInvoiceTotals(
     }
 }
 
+/**
+ * Checks that a persisted invoice line's discount does not exceed its gross amount
+ * and that totalPrice is exactly gross minus discount.
+ */
+internal fun isInvoiceLineAmountConsistent(
+    quantity: Double,
+    unitPrice: Long,
+    discount: Long,
+    totalPrice: Long
+): Boolean {
+    val gross = tryCalculateInvoiceLineGrossAmount(quantity, unitPrice) ?: return false
+    if (discount < 0L || discount > gross) return false
+    return totalPrice == gross - discount
+}
+
 /** Validates persisted tax fields independently of the invoice UI. */
 internal fun validateInvoiceTaxFields(taxAmount: Long, taxPercent: Double) {
     require(taxAmount >= 0L) { "مبلغ مالیات نمی‌تواند منفی باشد." }

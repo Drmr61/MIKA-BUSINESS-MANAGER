@@ -754,6 +754,34 @@ class BusinessRepository(private val database: AppDatabase) {
                 sourceInvoiceItemId = sourceItem?.id ?: item.sourceInvoiceItemId
             )
         }
+        // Enforce line-level discount arithmetic for finalized ordinary invoices.
+        // Historical rows that already violate this rule remain editable only when their
+        // quantity, unit price, discount, and stored total are preserved byte-for-byte.
+        if (finalInvoice.status == "قطعی" &&
+            finalInvoice.type in listOf("فروش", "خرید") &&
+            mappedItems.isNotEmpty()
+        ) {
+            mappedItems.forEach { item ->
+                if (!isInvoiceLineAmountConsistent(
+                        quantity = item.quantity,
+                        unitPrice = item.unitPrice,
+                        discount = item.discount,
+                        totalPrice = item.totalPrice
+                    )
+                ) {
+                    val previousItem = item.id.takeIf { it > 0L }?.let(originalItemsById::get)
+                    val unchangedLegacyAmounts = previousItem != null &&
+                        previousItem.quantity == item.quantity &&
+                        previousItem.unitPrice == item.unitPrice &&
+                        previousItem.discount == item.discount &&
+                        previousItem.totalPrice == item.totalPrice
+                    require(unchangedLegacyAmounts) {
+                        "تخفیف هر ردیف باید غیرمنفی و حداکثر برابر مبلغ ناخالص همان ردیف باشد؛ مبلغ نهایی ردیف نیز باید دقیقاً پس از کسر تخفیف محاسبه شود."
+                    }
+                }
+            }
+        }
+
         val insertedItemIds = invoiceDao.insertInvoiceItems(mappedItems)
         require(insertedItemIds.size == mappedItems.size) {
             "شناسه ردیف‌های فاکتور پس از ذخیره‌سازی کامل دریافت نشد."

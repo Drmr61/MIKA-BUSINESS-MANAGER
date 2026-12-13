@@ -10,6 +10,7 @@ import com.example.data.repository.sumInvoiceAmounts
 import com.example.data.repository.prorateInvoiceLineDiscount
 import com.example.data.repository.calculateInvoiceLineGrossAmount
 import com.example.data.repository.tryCalculateInvoiceLineGrossAmount
+import com.example.data.repository.isInvoiceLineAmountConsistent
 import com.example.data.repository.prorateInvoiceReturnDiscount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
@@ -174,6 +175,16 @@ class InvoiceTaxCalculatorTest {
         assertEquals(null, tryCalculateInvoiceLineGrossAmount(-1.0, 10L))
         assertEquals(null, tryCalculateInvoiceLineGrossAmount(1.0, -1L))
         assertEquals(null, tryCalculateInvoiceLineGrossAmount(2.0, Long.MAX_VALUE))
+    }
+
+    @Test
+    fun invoiceLineDiscountMustNotExceedGrossAndStoredTotalMustMatch() {
+        assertEquals(true, isInvoiceLineAmountConsistent(2.0, 100L, 50L, 150L))
+        assertEquals(true, isInvoiceLineAmountConsistent(1.0, Long.MAX_VALUE, 0L, Long.MAX_VALUE))
+        assertEquals(false, isInvoiceLineAmountConsistent(1.0, 100L, 101L, 0L))
+        assertEquals(false, isInvoiceLineAmountConsistent(1.0, 100L, -1L, 101L))
+        assertEquals(false, isInvoiceLineAmountConsistent(1.0, 100L, 20L, 90L))
+        assertEquals(false, isInvoiceLineAmountConsistent(2.0, Long.MAX_VALUE, 0L, 0L))
     }
 
     @Test

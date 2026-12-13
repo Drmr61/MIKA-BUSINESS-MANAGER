@@ -399,3 +399,17 @@ Remaining gap / next action:
 | 2026-12-13 | Run #1227 (`49159288509`) | Draft totals CI diagnosis | FAILED — ROOT CAUSES IDENTIFIED | Unit tests did not start because Maven Central returned HTTP 429 while resolving `com.google.protobuf:protobuf-java:3.25.5`. APK build exposed one Kotlin type error at `CreateInvoiceScreen.kt:361`: nullable parsed tax input was assigned to non-null `taxPercent`. Replaced persistence value with validated `safeTaxPercent`; the pre-save draft validation still rejects invalid input. No other Kotlin compile diagnostics were emitted. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49159288509. |
 | 2026-12-13 | INVOICE-DRAFT-AGGREGATE-OVERFLOW-01 follow-up | Non-null tax-rate persistence correction | CODE COMMITTED — CI PENDING | Invalid temporary tax text is blocked by the existing draftCalculationError guard; only the validated safe rate is assigned to the invoice model. Unit-test retry remains pending due to Maven Central HTTP 429. |
 
+
+| 2026-12-14 | Run #1228 (`49159876393`) / `08924eb` | Draft aggregate overflow and validated invoice tax persistence | PASS | Both Unit tests and Build debug APK completed successfully. The nullable tax-rate compile defect is fixed and checked draft arithmetic is CI-validated. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49159876393. |
+
+### INVOICE-LINE-DISCOUNT-BOUNDS-01 — line-level discount integrity
+- [x] Read the invoice-entry preview/add flow, repository persistence boundary, return-line allocation, and existing calculator/integration tests.
+- [x] Confirmed the UI previously clamped an excessive line discount to a zero row total, while repository validation checked only aggregate subtotal/discount/final-total consistency. A finalized ordinary invoice could therefore persist a line whose discount exceeded its gross amount.
+- [x] Confirmed sales/purchase return lines already use source-line proportional discount validation; this audit targets ordinary sales/purchase lines only.
+- [x] Compatibility rule: unchanged historical line arithmetic may be retained when editing/finalizing an old document, but a new or financially changed invalid line must be rejected. No migration or destructive rewrite is required.
+- [x] Added UI feedback and disabled Add when line discount exceeds gross; valid row totals now use exact subtraction.
+- [x] Added repository-boundary validation for finalized ordinary invoices, with an explicit unchanged-legacy-line exception keyed by persisted row ID and unchanged quantity, unit price, discount, and total.
+- [x] Added pure calculator coverage and a repository integration regression for rejecting new excessive discounts while preserving an unchanged legacy row.
+- [~] CI validation pending for this change; physical-device message/disabled-button presentation remains part of final acceptance.
+
+| 2026-12-14 | INVOICE-LINE-DISCOUNT-BOUNDS-01 | Reject excessive line discounts without rewriting legacy data | CODE COMMITTED — CI PENDING | Updated CreateInvoiceScreen.kt, InvoiceTaxCalculator.kt, BusinessRepository.kt, InvoiceTaxCalculatorTest.kt, and V8IntegrationTest.kt. See tests `invoiceLineDiscountMustNotExceedGrossAndStoredTotalMustMatch` and `test_finalized_invoice_rejects_excessive_line_discount_and_preserves_unchanged_legacy_line`. |

@@ -82,6 +82,51 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_finalized_invoice_rejects_excessive_line_discount_and_preserves_unchanged_legacy_line(): Unit = runBlocking {
+        val serviceId = repository.saveProduct(
+            Product(name = "خدمت آزمون تخفیف ردیف", isService = true)
+        )
+        val legacyInvalidLine = InvoiceItem(
+            productId = serviceId,
+            productName = "خدمت آزمون تخفیف ردیف",
+            quantity = 1.0,
+            unitPrice = 100L,
+            discount = 150L,
+            totalPrice = 0L
+        )
+        val invalidFinalized = Invoice(
+            invoiceNumber = "LINE-DISCOUNT-OVER-01",
+            type = "فروش",
+            subtotal = 0L,
+            discountAmount = 0L,
+            finalTotal = 0L,
+            status = "قطعی"
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            runBlocking { repository.saveInvoiceWithItems(invalidFinalized, listOf(legacyInvalidLine)) }
+        }
+        assertTrue(db.invoiceDao().getAllInvoicesDirect().isEmpty())
+
+        // Simulate an older draft saved before line-level discount validation existed.
+        // Finalizing it unchanged must remain possible for backward compatibility.
+        val legacyDraftId = repository.saveInvoiceWithItems(
+            invalidFinalized.copy(invoiceNumber = "LINE-DISCOUNT-LEGACY-01", status = "پیش‌نویس"),
+            listOf(legacyInvalidLine)
+        )
+        val legacyDraft = db.invoiceDao().getInvoiceByIdDirect(legacyDraftId)!!
+        val persistedLegacyLine = db.invoiceDao().getItemsForInvoiceDirect(legacyDraftId).single()
+        repository.saveInvoiceWithItems(
+            legacyDraft.copy(status = "قطعی"),
+            listOf(persistedLegacyLine)
+        )
+        val finalizedLegacy = db.invoiceDao().getInvoiceByIdDirect(legacyDraftId)!!
+        val finalizedLegacyLine = db.invoiceDao().getItemsForInvoiceDirect(legacyDraftId).single()
+        assertEquals("قطعی", finalizedLegacy.status)
+        assertEquals(150L, finalizedLegacyLine.discount)
+        assertEquals(0L, finalizedLegacyLine.totalPrice)
+    }
+
+    @Test
     fun test_currency_input_formatting_preserves_negative_balances(): Unit {
         assertEquals("-۱۰.۳۴۵.۷۶۴.۹۰۸", CurrencyFormatter.formatInput("-10345764908"))
         assertEquals(-10345764908L, CurrencyFormatter.parseLongInput("-۱۰.۳۴۵.۷۶۴.۹۰۸"))
