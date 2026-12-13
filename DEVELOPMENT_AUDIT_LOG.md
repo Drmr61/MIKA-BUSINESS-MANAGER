@@ -332,3 +332,10 @@ Remaining gap / next action:
 - [x] Refreshed changed-file inventory: 58 paths; all are added or modified, with no deleted or renamed files. No ZIP path is included. The compare reports the PR branch is ahead of `main` and not behind it.
 - [x] Confirmed `main` remains at the same SHA; no merge or force update was performed.
 - [~] Final requirement-by-requirement reconciliation and physical-device acceptance remain open; automated CI does not validate real device UI/IME behavior.
+
+
+### PROFIT-REPORT-UNBOUNDED-DETAILS-01 — remove hidden 100-invoice detail cap
+- [x] Re-read ReportsScreen.kt and confirmed the report calculation returns all date-filtered invoice profit rows, but the UI rendered only take(100) and merely advised narrowing the date range. This hid valid invoice-level detail in All/custom long-range reports.
+- [x] Changed the report to render every returned invoice/return row as a keyed item in the parent LazyColumn, rather than composing an unbounded nested list inside one card. This removes the arbitrary 100-row cap while retaining lazy composition and stable row keys.
+- [x] Preserved per-invoice revenue, historical cost, gross-profit/unknown-cost presentation, return styling, and calculation-error/empty states.
+- [ ] Validate Kotlin compilation, unit tests, and debug APK build in CI. No UI test framework currently covers this Compose report rendering; physical-device scrolling and large-history check remain outstanding.

@@ -213,57 +213,64 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
             }
         }
 
-        // Per-invoice gross profit keeps each invoice and each sales return independently traceable.
+        // Per-invoice gross profit keeps every invoice and sales return independently traceable.
         item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("ریز سود ناخالص هر فاکتور", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    if (reportCalculationError != null) {
-                        Text("جزئیات سود فاکتورها به دلیل خطای محاسباتی قابل نمایش نیست.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                    } else if (invoiceProfitRows.isEmpty()) {
+            Text(
+                "ریز سود ناخالص هر فاکتور",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        if (reportCalculationError != null) {
+            item {
+                Text(
+                    "جزئیات سود فاکتورها به دلیل خطای محاسباتی قابل نمایش نیست.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        } else if (invoiceProfitRows.isEmpty()) {
+            item {
+                Text(
+                    "در این بازه فاکتور فروش یا برگشت فروش قطعی ثبت نشده است.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        } else {
+            items(
+                items = invoiceProfitRows,
+                key = { row -> "invoice-profit-${row.invoiceId}" }
+            ) { row ->
+                val isReturn = row.type == "برگشت_فروش"
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            "در این بازه فاکتور فروش یا برگشت فروش قطعی ثبت نشده است.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            "${row.invoiceNumber} • ${if (isReturn) "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(PersianDateHelper.formatTimestampToPersian(row.timestamp))}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
                         )
-                    } else {
-                        invoiceProfitRows.take(100).forEach { row ->
-                            val isReturn = row.type == "برگشت_فروش"
-                            Divider(modifier = Modifier.padding(vertical = 6.dp))
-                            Text(
-                                "${row.invoiceNumber} • ${if (isReturn) "برگشت از فروش" else "فروش"} • ${PersianDateHelper.toPersianDigits(PersianDateHelper.formatTimestampToPersian(row.timestamp))}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            ReportLine(
-                                label = if (isReturn) "اثر مبلغ برگشت" else "فروش خالص بدون مالیات",
-                                value = CurrencyFormatter.formatAmount(row.netRevenue, currency),
-                                color = if (isReturn) RoseExpense else EmeraldSuccess
-                            )
-                            ReportLine(
-                                label = "بهای تمام‌شده (با اثر برگشت)",
-                                value = row.costOfGoodsSold?.let { CurrencyFormatter.formatAmount(it, currency) } ?: "نامشخص"
-                            )
-                            ReportLine(
-                                label = "سود ناخالص فاکتور",
-                                value = row.grossProfit?.let { CurrencyFormatter.formatAmount(it, currency) } ?: "نامشخص؛ بهای تاریخی ناقص",
-                                isBold = true,
-                                color = row.grossProfit?.let { if (it >= 0L) EmeraldSuccess else RoseExpense }
-                                    ?: MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (invoiceProfitRows.size > 100) {
-                            Text(
-                                "۱۰۰ فاکتور اخیر نمایش داده شده‌اند؛ فیلتر بازه را محدودتر کنید تا جزئیات بیشتری ببینید.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
+                        Divider(modifier = Modifier.padding(vertical = 6.dp))
+                        ReportLine(
+                            label = if (isReturn) "اثر مبلغ برگشت" else "فروش خالص بدون مالیات",
+                            value = CurrencyFormatter.formatAmount(row.netRevenue, currency),
+                            color = if (isReturn) RoseExpense else EmeraldSuccess
+                        )
+                        ReportLine(
+                            label = "بهای تمام‌شده (با اثر برگشت)",
+                            value = row.costOfGoodsSold?.let { CurrencyFormatter.formatAmount(it, currency) } ?: "نامشخص"
+                        )
+                        ReportLine(
+                            label = "سود ناخالص فاکتور",
+                            value = row.grossProfit?.let { CurrencyFormatter.formatAmount(it, currency) } ?: "نامشخص؛ بهای تاریخی ناقص",
+                            isBold = true,
+                            color = row.grossProfit?.let { if (it >= 0L) EmeraldSuccess else RoseExpense }
+                                ?: MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     }
                 }
             }
