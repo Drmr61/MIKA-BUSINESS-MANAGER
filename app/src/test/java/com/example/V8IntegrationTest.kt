@@ -6177,6 +6177,53 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_finalized_sale_allows_negative_stock_and_records_exact_stock_movement(): Unit = runBlocking {
+        val productId = repository.saveProduct(
+            Product(name = "کالای آزمون موجودی منفی", currentStock = 2.0)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری آزمون موجودی منفی", type = "مشتری")
+        )
+        val invoiceNumber = "NEGATIVE-STOCK-WARNING-01"
+
+        val invoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = invoiceNumber,
+                type = "فروش",
+                customerId = customerId,
+                customerName = "مشتری آزمون موجودی منفی",
+                dateShamsi = "1405/10/31",
+                subtotal = 5_000L,
+                finalTotal = 5_000L,
+                paidAmount = 0L,
+                remainingBalance = 5_000L,
+                status = "قطعی"
+            ),
+            listOf(
+                InvoiceItem(
+                    productId = productId,
+                    productName = "کالای آزمون موجودی منفی",
+                    quantity = 5.0,
+                    unitPrice = 1_000L,
+                    totalPrice = 5_000L
+                )
+            ),
+            emptyList()
+        )
+
+        assertTrue(invoiceId > 0L)
+        assertEquals(-3.0, db.productDao().getProductByIdDirect(productId)!!.currentStock, 0.0001)
+        val movement = db.stockDao().getAllMovementsDirect()
+            .single { it.productId == productId && it.referenceInvoiceNumber == invoiceNumber }
+        assertEquals("خروج_فروش", movement.type)
+        assertEquals(-5.0, movement.quantity, 0.0001)
+        assertEquals(2.0, movement.previousStock, 0.0001)
+        assertEquals(-3.0, movement.newStock, 0.0001)
+        assertEquals("قطعی", db.invoiceDao().getInvoiceByIdDirect(invoiceId)!!.status)
+    }
+
+
+    @Test
     fun test_stock_shortage_aggregates_duplicate_products_and_restores_existing_invoice_quantity() {
         val product = Product(id = 7L, name = "کالای تکراری", currentStock = 3.0)
         val first = InvoiceItem(productId = 7L, productName = product.name, quantity = 2.0)

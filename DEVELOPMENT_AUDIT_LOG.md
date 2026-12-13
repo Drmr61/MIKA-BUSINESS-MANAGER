@@ -338,4 +338,15 @@ Remaining gap / next action:
 - [x] Re-read ReportsScreen.kt and confirmed the report calculation returns all date-filtered invoice profit rows, but the UI rendered only take(100) and merely advised narrowing the date range. This hid valid invoice-level detail in All/custom long-range reports.
 - [x] Changed the report to render every returned invoice/return row as a keyed item in the parent LazyColumn, rather than composing an unbounded nested list inside one card. This removes the arbitrary 100-row cap while retaining lazy composition and stable row keys.
 - [x] Preserved per-invoice revenue, historical cost, gross-profit/unknown-cost presentation, return styling, and calculation-error/empty states.
-- [ ] Validate Kotlin compilation, unit tests, and debug APK build in CI. No UI test framework currently covers this Compose report rendering; physical-device scrolling and large-history check remain outstanding.
+- [x] Run #1219 (`49146050597`) completed successfully for commit `c70f17ba1d991a2e16829c24f4e985283746e36b`: Unit tests and Build debug APK both passed. No UI test framework currently covers this Compose report rendering; physical-device scrolling and large-history check remain outstanding.
+
+
+### NEGATIVE-STOCK-SAVE-01 — repository-level confirmation of negative stock sale
+- [x] Re-read the sale-save UI flow and confirmed a sales invoice with shortages is not saved immediately: the user first receives a warning showing requested quantity and available stock, then must explicitly choose «تأیید و ثبت فاکتور»; returning cancels the save.
+- [x] Re-read `BusinessRepository.saveInvoiceWithItems`, `applyFinalizedInvoiceEffects`, and the physical stock movement path. The repository applies a finite stock delta atomically and does not reject a negative resulting stock; inventory-cost replay also retains shortage quantities rather than silently clamping stock to zero.
+- [x] Existing `test_stock_shortage_aggregates_duplicate_products_and_restores_existing_invoice_quantity` only tested shortage calculation, not actual persistence of a finalized sale into negative stock.
+- [x] Added `test_finalized_sale_allows_negative_stock_and_records_exact_stock_movement` to `V8IntegrationTest.kt`. It starts with stock 2, saves a finalized sale for 5, and asserts final stock -3 plus exact movement type, quantity, previous/new stock, and finalized invoice state.
+- [ ] Validate the new integration test, full Unit tests, and debug APK build in CI.
+- [~] Compose warning confirmation still needs physical-device acceptance; repository integration coverage cannot prove the warning is actually visible and requires explicit user confirmation at runtime.
+
+| 2026-12-13 | NEGATIVE-STOCK-SAVE-01 | UI warning and repository negative-stock persistence audit | CODE + TEST ADDED — CI PENDING | Sales UI blocks immediate save when shortage exists and requires explicit confirmation. Repository persists negative stock and movement history atomically. Added a focused V8 integration test because previous coverage only tested the shortage calculation helper. |
