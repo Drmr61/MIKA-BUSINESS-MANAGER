@@ -319,8 +319,16 @@ Remaining gap / next action:
 - [x] Confirmed `TransactionItemCard` is shared by the general transaction list and individual account statements, and its subtitle previously omitted the persisted `paymentMethod`.
 - [x] Updated the shared card subtitle to display the payment method for every nonblank value. Known values render as «نقدی»، «کارتخوان»، and «حواله بانکی»; unknown values use a readable underscore-to-space fallback. Blank legacy values remain hidden.
 - [~] No separate duplicate persistence test added: run #1215 already covers persistence for customer receipts, expenses, and supplier payments. Visual display still needs physical-device confirmation in both transaction history and account statement.
-- [ ] Validate this code change in the next complete CI run.
+- [x] Run #1217 (`49143874893`) passed both Unit tests and Build debug APK for commit `02a1c807e6de7a0bcc3e7b5e51eef8083e395223`.
 
 | 2026-12-13 | Run #1216 (`49142182874`) / `2be563be` | Previous manual transaction method changes + audit ledger commit | PASS | Both Unit tests and Build debug APK succeeded. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49142182874.
 
-| 2026-12-13 | ACCOUNTING-TRANSACTION-METHOD-VISIBILITY-01 | Display payment method in transaction list and account statements | CODE COMMITTED — CI PENDING | Shared `TransactionItemCard` subtitle now shows payment method for nonblank values; blank legacy values remain unchanged. Existing regression coverage from run #1215 verifies persisted method values and balance effects; no duplicate test added. Physical-device visual check remains outstanding.
+| 2026-12-13 | ACCOUNTING-TRANSACTION-METHOD-VISIBILITY-01 | Display payment method in transaction list and account statements | PASS — CI #1217 GREEN | Shared `TransactionItemCard` subtitle shows payment method for nonblank values; blank legacy values remain unchanged. Existing regression coverage from run #1215 verifies persistence and balance effects. Physical-device visual check remains outstanding.
+
+| 2026-12-13 | Run #1217 (`49143874893`) / `02a1c807` | Payment-method visibility fix validation | PASS | Both Unit tests (job `151174884277`) and Build debug APK (job `151174884457`) completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49143874893.
+
+### FINAL-PR-DIFF-01 — refreshed branch safety and diff inventory
+- [x] Re-fetched PR #1 and compared its head with the current `main` SHA `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR remains Draft/open, not merged, and mergeable. Working head is `02a1c807e6de7a0bcc3e7b5e51eef8083e395223`.
+- [x] Refreshed changed-file inventory: 58 paths; all are added or modified, with no deleted or renamed files. No ZIP path is included. The compare reports the PR branch is ahead of `main` and not behind it.
+- [x] Confirmed `main` remains at the same SHA; no merge or force update was performed.
+- [~] Final requirement-by-requirement reconciliation and physical-device acceptance remain open; automated CI does not validate real device UI/IME behavior.
