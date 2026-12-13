@@ -410,6 +410,10 @@ Remaining gap / next action:
 - [x] Added UI feedback and disabled Add when line discount exceeds gross; valid row totals now use exact subtraction.
 - [x] Added repository-boundary validation for finalized ordinary invoices, with an explicit unchanged-legacy-line exception keyed by persisted row ID and unchanged quantity, unit price, discount, and total.
 - [x] Added pure calculator coverage and a repository integration regression for rejecting new excessive discounts while preserving an unchanged legacy row.
-- [~] CI validation pending for this change; physical-device message/disabled-button presentation remains part of final acceptance.
+- [x] CI #1229 passed both Unit tests and Build debug APK for commit `94116a85697529758218afa6e077ceabb8681758`.
+- [~] Physical-device message/disabled-button presentation remains part of final acceptance.
 
 | 2026-12-14 | INVOICE-LINE-DISCOUNT-BOUNDS-01 | Reject excessive line discounts without rewriting legacy data | CODE COMMITTED — CI PENDING | Updated CreateInvoiceScreen.kt, InvoiceTaxCalculator.kt, BusinessRepository.kt, InvoiceTaxCalculatorTest.kt, and V8IntegrationTest.kt. See tests `invoiceLineDiscountMustNotExceedGrossAndStoredTotalMustMatch` and `test_finalized_invoice_rejects_excessive_line_discount_and_preserves_unchanged_legacy_line`. |
+
+
+| 2026-12-14 | Run #1229 (`49160953328`) / `94116a85` | Invoice line discount bounds validation | PASS | Both Unit tests (job `151229474297`) and Build debug APK (job `151229474045`) completed successfully. The new excessive-discount and unchanged-legacy-line regressions are CI-validated. Physical-device message and disabled-button presentation remain outstanding. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49160953328. |
