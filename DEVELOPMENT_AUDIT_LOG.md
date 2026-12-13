@@ -248,3 +248,26 @@ Remaining gap / next action:
 - [ ] Physical workflow test remains part of final phone-based acceptance: edit a paid invoice, attempt to remove all goods, then register a separate sales return and verify receipts/customer balance remain unchanged while returned stock is restored.
 
 | 2026-12-13 | SALES-RETURN-EDIT-01 | Read-only paid-sales edit and sales-return safeguards audit | PASS — EXISTING IMPLEMENTATION AND TESTS CONFIRMED | Verified UI, repository guard, cancellation prohibition, and existing integration coverage. No app changes or duplicate tests were made. See the physical workflow acceptance gap above.
+
+
+### PROFIT-REPORT-01 — invoice, daily, monthly, yearly, and custom-range profit
+- [x] Re-read `ReportsScreen.kt`, `BusinessViewModel.kt`, `PersianDateHelper.kt`, and the financial aggregation/date tests.
+- [x] Confirmed report filters for today, current Persian month, current Persian year, all time, and inclusive custom Jalali date range; custom dates use automatic separators and invalid/reversed ranges are rejected.
+- [x] Confirmed per-invoice rows show sales and sales returns separately, with signed revenue and signed cost reversal; historical recognized cost is preferred and legacy unit-cost fallback uses the exact shared helper.
+- [x] Confirmed unknown historical cost is not replaced with current purchase price; incomplete invoice margins are shown as unknown and the aggregate report flags incomplete profit.
+- [x] Existing tests cover per-invoice sale/return margin, receipt-only legacy exclusion, exact large-integer cost precision, custom date range inclusivity, and invalid/reversed dates. No duplicate tests or app code changes were needed.
+- [~] UI currently displays at most 100 invoice-profit rows, with a message to narrow the date range for more detail. This is a known display limit, not a calculation limit; consider pagination or export in a later UI pass.
+- [x] Read-only audit completed on 2026-12-13.
+
+| 2026-12-13 | PROFIT-REPORT-01 | Read-only profit-report and date-filter audit | PASS — CORE REQUIREMENTS PRESENT; UI LIMIT RECORDED | Confirmed per-invoice, today, month, year, and inclusive custom Jalali reporting, with historical cost and incomplete-cost safeguards. Existing test coverage found; no code or duplicate tests added. Per-invoice UI is capped at 100 displayed rows. |
+
+### CHEQUE-TRANSFER-REVERSAL-01 — safe reversal of endorsed/spent received cheques
+- [x] Read-only audit of `Cheque.kt`, `ChequeTransferRecord.kt`, `ChequeDao.kt`, `BusinessRepository.kt`, `AccountingScreen.kt`, and existing V8 integration tests.
+- [x] Confirmed purchase-invoice and expense transfer paths create destination financial records and an active transfer ledger; manual transfer creates an active ledger record but has no destination settlement transaction.
+- [x] Confirmed transfer ledger schema has `RETURNED_TO_BUSINESS` and `BANK_BOUNCED` states plus return date/reversal transaction reference fields, but no repository operation currently performs a transfer reversal or uses those fields to atomically reverse destination effects.
+- [x] Confirmed `ChequeStatus.canTransition` rejects every transition from `TRANSFERRED`; repository status changes enforce that rule. Existing integration tests verify bounce rejection, transfer-history preservation, and destination/source invoice protection.
+- [!] A general reversal cannot safely be added as a simple status toggle: PURCHASE_INVOICE must reverse the destination purchase payment, its supplier balance and transaction while preserving the original sale receipt; EXPENSE must reverse the expense transaction and any related financial effects; MANUAL has no linked settlement to reverse and requires an explicit confirmation of what return-to-business means. The exact policy and all destination-specific rollback invariants need to be designed and tested first.
+- [x] No code changed and no tests duplicated. Keep transferred cheques blocked from bounce/refund/void; never call `removeChequePaymentFromInvoice` for a transferred cheque until an atomic destination-aware reversal implementation exists.
+- [ ] Future implementation requires dedicated integration tests for each destination type, duplicate reversal attempts, mismatched/missing ledger links, rollback after partial failure, and backup/restore persistence.
+
+| 2026-12-13 | CHEQUE-TRANSFER-REVERSAL-01 | Read-only audit of transfer reversal accounting paths | GAP CONFIRMED — SAFE BLOCKING RETAINED | Transfer ledger includes unused reversal-state fields, but no complete destination-aware reversal workflow or UI action exists. Current rejection is safer than corrupting source/destination balances. No code change made; reversal design remains an explicit open item. |
