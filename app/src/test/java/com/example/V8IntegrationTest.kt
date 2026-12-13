@@ -589,6 +589,49 @@ class V8IntegrationTest {
     } }
 
     @Test
+    fun test_manual_customer_receipts_preserve_selected_immediate_payment_methods_and_balances(): Unit = runBlocking {
+        val bankId = repository.saveAccount(
+            BankAccount(title = "حساب دریافت مستقل", type = "بانک", currentBalance = 0L)
+        )
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری دریافت مستقل", type = "مشتری", currentBalance = 1_000_000L)
+        )
+
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 100_000L,
+                customerId = customerId,
+                customerName = "مشتری دریافت مستقل",
+                bankAccountId = bankId,
+                bankAccountName = "حساب دریافت مستقل",
+                paymentMethod = "کارتخوان",
+                description = "دریافت کارتخوان مستقل"
+            )
+        )
+        repository.recordTransaction(
+            FinancialTransaction(
+                type = "دریافت_از_مشتری",
+                amount = 200_000L,
+                customerId = customerId,
+                customerName = "مشتری دریافت مستقل",
+                bankAccountId = bankId,
+                bankAccountName = "حساب دریافت مستقل",
+                paymentMethod = "حواله_بانکی",
+                description = "دریافت حواله مستقل"
+            )
+        )
+
+        val saved = repository.getTransactionsForCustomer(customerId).first()
+            .filter { it.description.contains("مستقل") }
+        assertEquals(2, saved.size)
+        assertTrue(saved.any { it.paymentMethod == "کارتخوان" })
+        assertTrue(saved.any { it.paymentMethod == "حواله_بانکی" })
+        assertEquals(300_000L, repository.getAccountByIdDirect(bankId)!!.currentBalance)
+        assertEquals(700_000L, db.customerDao().getCustomerByIdDirect(customerId)!!.currentBalance)
+    }
+
+    @Test
     fun test_customer_statement_filters_out_invoice_transactions_while_keeping_direct_transactions_11(): Unit { runBlocking {
         val bankId = repository.saveAccount(BankAccount(title = "صندوق", type = "صندوق", currentBalance = 0L))
         val custId = repository.saveCustomer(Customer(name = "رضا کریمی", type = "مشتری"))

@@ -2080,6 +2080,26 @@ fun RecordTransactionDialog(
                     }
                 }
 
+                Text("روش پرداخت / دریافت:", style = MaterialTheme.typography.labelMedium)
+                // Cheques use the dedicated cheque/invoice workflow so an un-cleared cheque
+                // is never posted as immediately available cash or bank balance.
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "نقدی" to "نقدی",
+                        "کارتخوان" to "کارتخوان",
+                        "حواله_بانکی" to "حواله بانکی"
+                    ).forEach { (method, label) ->
+                        FilterChip(
+                            selected = paymentMethod == method,
+                            onClick = { paymentMethod = method },
+                            label = { Text(label) }
+                        )
+                    }
+                }
+
                 val activeAccountsList = remember(accounts) { accounts.filter { it.isActive } }
                 val displayAccounts = if (activeAccountsList.isNotEmpty()) activeAccountsList else accounts
                 if (displayAccounts.isNotEmpty()) {

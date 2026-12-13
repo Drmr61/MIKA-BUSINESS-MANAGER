@@ -291,6 +291,17 @@ Remaining gap / next action:
 - [x] Confirmed the reusable RecordTransactionDialog composable still existed, but AccountingScreen did not collect its state or render it; therefore the two actions appeared unresponsive. This was a real UI regression.
 - [x] Restored lifecycle-aware collection of showTransactionDialog, transactionDialogType, and customers, and rendered RecordTransactionDialog with the existing accounts/currency and ViewModel close/save handlers.
 - [x] Added the record_receipt_button test tag; the expense button already had record_expense_button.
-- [~] Automated UI regression test and full CI validation are pending for the resulting commit. Physical-device workflow check remains part of final acceptance.
+- [x] CI run #1213 passed both Unit tests and Build debug APK for commit `21c38cb`; the restored dialog wiring is compile/test validated. Physical-device workflow check remains part of final acceptance.
 
-| 2026-12-13 | ACCOUNTING-TRANSACTION-DIALOG-01 | Restore missing transaction dialog wiring | FIX APPLIED — CI PENDING | Restored the missing dialog state collection and composable call site for expense/customer receipt/supplier payment. Existing ViewModel and dialog implementation were reused; no accounting logic or transaction persistence behavior was changed. CI must pass both Unit tests and Build debug APK before marking validated. |
+| 2026-12-13 | ACCOUNTING-TRANSACTION-DIALOG-01 | Restore missing transaction dialog wiring | PASS — CI #1213 GREEN | Restored the missing dialog state collection and composable call site for expense/customer receipt/supplier payment. Both Unit tests and Build debug APK passed. Physical-device workflow check remains outstanding. |
+
+
+### ACCOUNTING-MANUAL-PAYMENT-METHOD-01 — distinguish immediate receipt/payment methods
+- [x] Audited RecordTransactionDialog, FinancialTransaction, BusinessRepository.recordTransaction, CreateInvoiceScreen payment choices, and existing integration coverage.
+- [x] Found that the standalone transaction dialog initialized paymentMethod to "نقدی" and never exposed a selector, so manually recorded customer receipts, supplier payments, and expenses could not retain POS or bank-transfer classification even though the data model supported it.
+- [x] Confirmed recordTransaction immediately adjusts the selected account balance and customer balance for standalone receipts/payments. Therefore a received cheque must not be added as a simple method in this dialog: cheque identity, bank, due date, and pending/clearing lifecycle are handled by the dedicated cheque/invoice workflow; treating it as a normal receipt would overstate available bank/cash balance.
+- [x] Added explicit selection for cash, POS, and bank transfer in the standalone transaction dialog. Cheques remain intentionally excluded from this immediate-settlement form.
+- [x] Added integration coverage proving POS and bank-transfer classifications persist and the account/customer balances adjust exactly once.
+- [~] CI validation for the method selector and new integration test is pending. Physical-device UI check remains outstanding.
+
+| 2026-12-13 | ACCOUNTING-MANUAL-PAYMENT-METHOD-01 | Manual transaction method selection and balance integrity | FIX APPLIED — CI PENDING | Added cash/POS/bank-transfer selection for standalone expenses, receipts, and supplier payments. Cheques remain in the dedicated cheque workflow to prevent premature balance recognition. Added repository integration test for method persistence and balance effects. |
