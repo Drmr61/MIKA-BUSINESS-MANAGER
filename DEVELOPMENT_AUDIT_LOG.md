@@ -364,3 +364,11 @@ Remaining gap / next action:
 | 2026-12-13 | Run #1221 (`49148885490`) / `7ceee758` | Negative-stock repository integration regression | PASS | Both Unit tests (325 tests) and Build debug APK completed successfully. The negative-stock test now verifies persisted stock -3 and exact movement history after a finalized sale. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49148885490. |
 
 | 2026-12-13 | RETURN-DISCOUNT-PRECISION-01 | Align return-invoice UI discount arithmetic with repository | CODE COMMITTED — CI PENDING | Replaced the UI's Double-based invoice-level return discount calculation with the shared BigDecimal helper already enforced by the repository. Existing exact arithmetic tests cover large values; CI pending. |
+
+
+## Return invoice monetary precision — line discount and gross amount
+- [x] Run #1222 (49154049960) passed both Unit tests and Build debug APK for commit `c7e43d49133880b6d2018f83076c2f8a69420e10`; prior return-invoice discount precision change is validated.
+- [x] Replaced both UI proportional line-discount calculations with the shared `prorateInvoiceLineDiscount` BigDecimal helper already used by repository validation.
+- [x] Added `calculateInvoiceLineGrossAmount` using BigDecimal multiplication, truncation toward zero for nonnegative values, and exact Long range checking. The UI preview/save paths and both sales-return and purchase-return repository validation now use this shared calculation.
+- [x] Added `invoiceLineGrossUsesExactDecimalArithmeticAndRejectsOverflow` covering fractional quantities, truncation, Long.MAX_VALUE, overflow, NaN, negative quantity, and negative unit price. Existing exact line-discount tests were reused; no duplicate discount test was added.
+- [~] CI pending for this commit. Physical-device return invoice workflow remains unverified.

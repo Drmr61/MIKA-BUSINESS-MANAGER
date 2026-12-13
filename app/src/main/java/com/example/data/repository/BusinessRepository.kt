@@ -441,11 +441,8 @@ class BusinessRepository(private val database: AppDatabase) {
                     returnedQuantity = returnedItem.quantity,
                     sourceQuantity = sourceItem.quantity
                 )
-                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
-                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
-                    "مبلغ ردیف برگشت از محدوده عددی معتبر خارج است."
-                }
-                val expectedLineTotal = Math.subtractExact(rawLineGross.toLong(), expectedLineDiscount).coerceAtLeast(0L)
+                val rawLineGross = calculateInvoiceLineGrossAmount(returnedItem.quantity, sourceItem.unitPrice)
+                val expectedLineTotal = Math.subtractExact(rawLineGross, expectedLineDiscount).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت باید متناسب با ردیف فاکتور اصلی باشد."
                 }
@@ -566,11 +563,8 @@ class BusinessRepository(private val database: AppDatabase) {
                     returnedQuantity = returnedItem.quantity,
                     sourceQuantity = sourceItem.quantity
                 )
-                val rawLineGross = returnedItem.quantity * sourceItem.unitPrice.toDouble()
-                require(rawLineGross.isFinite() && rawLineGross <= Long.MAX_VALUE.toDouble()) {
-                    "مبلغ ردیف برگشت خرید از محدوده عددی معتبر خارج است."
-                }
-                val expectedLineTotal = Math.subtractExact(rawLineGross.toLong(), expectedLineDiscount).coerceAtLeast(0L)
+                val rawLineGross = calculateInvoiceLineGrossAmount(returnedItem.quantity, sourceItem.unitPrice)
+                val expectedLineTotal = Math.subtractExact(rawLineGross, expectedLineDiscount).coerceAtLeast(0L)
                 require(returnedItem.discount == expectedLineDiscount && returnedItem.totalPrice == expectedLineTotal) {
                     "تخفیف و مبلغ ردیف برگشت خرید باید متناسب با ردیف فاکتور اصلی باشد."
                 }

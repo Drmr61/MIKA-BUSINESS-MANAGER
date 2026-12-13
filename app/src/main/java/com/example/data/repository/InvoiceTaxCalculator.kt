@@ -3,6 +3,17 @@ package com.example.data.repository
 import java.math.BigDecimal
 import java.math.RoundingMode
 
+/** Calculates quantity × unit price exactly, truncating fractional currency units. */
+internal fun calculateInvoiceLineGrossAmount(quantity: Double, unitPrice: Long): Long {
+    require(quantity.isFinite() && quantity >= 0.0 && unitPrice >= 0L) {
+        "مقدار و قیمت ردیف فاکتور باید معتبر و غیرمنفی باشند."
+    }
+    return BigDecimal.valueOf(quantity)
+        .multiply(BigDecimal.valueOf(unitPrice))
+        .setScale(0, RoundingMode.DOWN)
+        .longValueExact()
+}
+
 /**
  * Formats the best available percentage for legacy invoices that stored only
  * the tax amount. Extra precision avoids the old one-decimal reconstruction loss.

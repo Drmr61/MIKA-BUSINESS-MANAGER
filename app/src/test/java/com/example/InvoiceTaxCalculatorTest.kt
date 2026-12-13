@@ -8,6 +8,7 @@ import com.example.data.repository.validateInvoiceTotals
 import com.example.data.repository.sumInvoicePaymentAmounts
 import com.example.data.repository.sumInvoiceAmounts
 import com.example.data.repository.prorateInvoiceLineDiscount
+import com.example.data.repository.calculateInvoiceLineGrossAmount
 import com.example.data.repository.prorateInvoiceReturnDiscount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
@@ -160,6 +161,26 @@ class InvoiceTaxCalculatorTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             prorateInvoiceReturnDiscount(10L, 11L, 10L)
+        }
+    }
+
+    @Test
+    fun invoiceLineGrossUsesExactDecimalArithmeticAndRejectsOverflow() {
+        assertEquals(1L, calculateInvoiceLineGrossAmount(0.1, 10L))
+        assertEquals(123L, calculateInvoiceLineGrossAmount(1.239, 100L))
+        assertEquals(Long.MAX_VALUE, calculateInvoiceLineGrossAmount(1.0, Long.MAX_VALUE))
+        assertEquals(0L, calculateInvoiceLineGrossAmount(0.0, Long.MAX_VALUE))
+        assertThrows(ArithmeticException::class.java) {
+            calculateInvoiceLineGrossAmount(2.0, Long.MAX_VALUE)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculateInvoiceLineGrossAmount(Double.NaN, 10L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculateInvoiceLineGrossAmount(-1.0, 10L)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            calculateInvoiceLineGrossAmount(1.0, -1L)
         }
     }
 

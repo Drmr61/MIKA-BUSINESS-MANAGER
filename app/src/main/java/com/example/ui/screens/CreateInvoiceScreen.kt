@@ -32,6 +32,8 @@ import com.example.ui.viewmodel.BusinessViewModel
 import com.example.data.repository.calculateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceTaxAmount
 import com.example.data.repository.prorateInvoiceReturnDiscount
+import com.example.data.repository.prorateInvoiceLineDiscount
+import com.example.data.repository.calculateInvoiceLineGrossAmount
 import com.example.data.repository.allocateCumulativeInvoiceReturnTaxAmount
 import com.example.data.repository.formatLegacyInvoiceTaxPercent
 import com.example.data.repository.shouldPreserveLegacyInvoiceTaxAmount
@@ -1434,7 +1436,7 @@ fun CreateInvoiceScreen(
                                                 val initialReturnQty = minOf(1.0, remaining).coerceAtLeast(0.0)
                                                 quantityInput = CurrencyFormatter.formatQuantityInput(initialReturnQty.toString())
                                                 val proratedDiscount = if (sourceLine.quantity > 0.0) {
-                                                    (sourceLine.discount * initialReturnQty / sourceLine.quantity).toLong().coerceAtLeast(0L)
+                                                    prorateInvoiceLineDiscount(sourceLine.discount, initialReturnQty, sourceLine.quantity)
                                                 } else 0L
                                                 discountItemInput = CurrencyFormatter.formatInput(proratedDiscount.toString())
                                             }
@@ -1496,7 +1498,7 @@ fun CreateInvoiceScreen(
                                     if (isReturnInvoice && selectedSourceLine != null) {
                                         val enteredQty = CurrencyFormatter.parseDoubleInput(quantityInput) ?: 0.0
                                         val proportionalDiscount = if (selectedSourceLine!!.quantity > 0.0 && enteredQty.isFinite()) {
-                                            (selectedSourceLine!!.discount * enteredQty / selectedSourceLine!!.quantity).toLong().coerceAtLeast(0L)
+                                            prorateInvoiceLineDiscount(selectedSourceLine!!.discount, enteredQty, selectedSourceLine!!.quantity)
                                         } else 0L
                                         discountItemInput = CurrencyFormatter.formatInput(proportionalDiscount.toString())
                                     }
@@ -1538,7 +1540,7 @@ fun CreateInvoiceScreen(
                             (selectedSourceLine != null && qty <= sourceRemaining + 1e-9)
                         val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                         val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                        val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+                        val rowTotal = (calculateInvoiceLineGrossAmount(qty, prc) - disc).coerceAtLeast(0L)
 
                         val isStockInsufficient = invoiceType == "فروش" && !selectedProduct!!.isService && qty > selectedProduct!!.currentStock
 
@@ -1622,7 +1624,7 @@ fun CreateInvoiceScreen(
                             val prod = selectedProduct!!
                             val prc = CurrencyFormatter.parseLongInput(unitPriceInput) ?: 0L
                             val disc = CurrencyFormatter.parseLongInput(discountItemInput) ?: 0L
-                            val rowTotal = ((qty * prc).toLong() - disc).coerceAtLeast(0L)
+                            val rowTotal = (calculateInvoiceLineGrossAmount(qty, prc) - disc).coerceAtLeast(0L)
 
                             invoiceItems.add(
                                 InvoiceItem(
