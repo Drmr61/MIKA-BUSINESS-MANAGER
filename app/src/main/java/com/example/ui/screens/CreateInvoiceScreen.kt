@@ -358,7 +358,7 @@ fun CreateInvoiceScreen(
                                 source.taxAmount * 100.0 / (source.subtotal - source.discountAmount)
                             } else 0.0
                         } ?: 0.0
-                        isTaxEnabled -> parsedTaxPercent
+                        isTaxEnabled -> safeTaxPercent
                         else -> 0.0
                     },
                     purchaseTaxRecoverable = if (invoiceType in listOf("خرید", "برگشت_خرید")) {

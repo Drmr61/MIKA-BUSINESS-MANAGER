@@ -390,7 +390,12 @@ Remaining gap / next action:
 - [x] Replaced draft aggregates with checked sum helpers and checked arithmetic; invalid/overflowing calculations now show a Persian validation message and block save. Invalid temporary tax input no longer reaches the strict tax calculator.
 - [x] Receipt-only payment totals and persisted remaining-balance calculation now use checked arithmetic.
 - [x] Added focused tests for normal totals, item-sum overflow, final-total overflow, payment-sum overflow, negative line amounts, and discount greater than subtotal. Existing sum/overflow tests were reused.
-- [~] CI for this change is pending. Physical-device checks for tax editing and large invoice values remain outstanding.
+- [!] Run #1227 failed for two independently diagnosed reasons: `CreateInvoiceScreen.kt:361` passed nullable `Double?` into the non-null invoice `taxPercent` field (Kotlin compile error); Unit tests also could not resolve `com.google.protobuf:protobuf-java:3.25.5` because Maven Central returned HTTP 429. Build log contained no other Kotlin diagnostics. Corrected the compile error by persisting the already range-checked `safeTaxPercent`; the save guard still blocks invalid tax input. The Unit test job requires a retry after the external rate limit clears. Physical-device checks remain outstanding.
 
 | 2026-12-13 | Run #1226 (`49157846842`) | Previous audit checkpoint / UI safe line gross integration | PASS | Both Unit tests and Build debug APK completed successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49157846842. |
+
+
+
+| 2026-12-13 | Run #1227 (`49159288509`) | Draft totals CI diagnosis | FAILED — ROOT CAUSES IDENTIFIED | Unit tests did not start because Maven Central returned HTTP 429 while resolving `com.google.protobuf:protobuf-java:3.25.5`. APK build exposed one Kotlin type error at `CreateInvoiceScreen.kt:361`: nullable parsed tax input was assigned to non-null `taxPercent`. Replaced persistence value with validated `safeTaxPercent`; the pre-save draft validation still rejects invalid input. No other Kotlin compile diagnostics were emitted. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49159288509. |
+| 2026-12-13 | INVOICE-DRAFT-AGGREGATE-OVERFLOW-01 follow-up | Non-null tax-rate persistence correction | CODE COMMITTED — CI PENDING | Invalid temporary tax text is blocked by the existing draftCalculationError guard; only the validated safe rate is assigned to the invoice model. Unit-test retry remains pending due to Maven Central HTTP 429. |
 
