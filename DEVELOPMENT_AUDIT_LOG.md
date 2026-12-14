@@ -687,4 +687,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Added explicit Persian labels in both locations: `خرج چک دریافتی مشتری`; the customer invoice payment line also displays the cheque number in Persian digits. Imported the canonical constant rather than duplicating its persisted string.
 - [x] This is a presentation-only correction; payment identity, transfer ledger, cheque status, account balance, and settlement calculations are unchanged. Existing persistence/integration coverage remains the relevant accounting safeguard; no duplicate test was added for a literal UI label.
 - [~] Physical-device acceptance remains open: verify the wording and cheque number fit/read correctly in customer ledger and transaction history on a narrow phone.
-- CI validation pending for this source change.
+- [x] CI Run #1276 (`49422081949`) completed successfully on `3354f5027f758e6644ee19cd0d0ed9fbd95cb57d`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49422081949.
+- No ZIP files, application source, accounting logic, other branches, or `main` were changed by this audit update.
+
+## Reminder-date read-boundary follow-up (2026-12-15)
+- [x] Re-read `BusinessViewModel.entryReminders`, `normalizeReminderDate`, and `isValidShamsiReminderDate` together with `PersianDateHelper.isValidPersianDate` and its unit tests.
+- [x] Confirmed reminder creation/update paths for notes and loan installments call the Jalali validation guard before persistence; malformed or impossible user-entered dates are rejected before saving.
+- [x] Confirmed read-time reminder matching compares normalized stored values against dates generated from the current calendar. An impossible legacy date cannot match one of those generated valid dates; no incorrect reminder or accounting effect was demonstrated in this pass.
+- [x] Existing `PersianDateHelperTest` covers malformed dates, impossible month/day values, leap-year Esfand boundaries, and Persian/Arabic digit normalization. No duplicate test or source change was justified.
+- [~] Legacy/imported malformed reminder rows are not separately surfaced as data-quality warnings. Keep this as a low-priority defensive follow-up unless concrete legacy data demonstrates a user-visible issue.
+- This was a read-only review; no application code or schema changed.
