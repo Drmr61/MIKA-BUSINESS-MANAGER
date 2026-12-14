@@ -594,3 +594,16 @@ A focused review of `Note`, `NoteDao`, the edit dialog, `BusinessRepository.save
 
 
 | 2026-12-15 | Run #1265 (`49402042954`) / `e3343f23` | Note identity collision rejection during backup restore | PASS — BOTH JOBS GREEN | Unit tests (job `152054197612`) and Build debug APK (job `152054196876`) both completed successfully. The new conflicting-note-ID/different-creation-timestamp test and atomic rollback assertion passed with the full unit-test job. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49402042954.
+
+
+## Cheque-transfer backup restore audit — active-event identity and reference integrity (2026-12-15)
+- [x] Re-read the current restore path for `ChequeTransferRecord` and the V8 integration tests for duplicate and conflicting active transfers.
+- [x] Confirmed source invoice/payment, destination invoice/payment, destination transaction, and reversal transaction references are remapped through their respective restore ID maps and must resolve to known records; unresolved references fail the restore before the transfer record is inserted.
+- [x] Confirmed reused transfer IDs are accepted only for an exactly equal record; same-ID/different-record collisions fail closed.
+- [x] Confirmed active transfer deduplication uses the mapped cheque and accounting/destination identity rather than device-local transfer IDs; an identical active event is idempotent, while a different active event for the same cheque rejects the restore. Multiple conflicting active events within one backup are also rejected.
+- [x] Existing V8 tests cover identical active-transfer deduplication and conflicting active-transfer rollback. No duplicate tests or application changes were needed in this read-only pass.
+- [x] Read-only audit completed on 2026-12-15. This validates backup/restore safety only; it does not implement transfer reversal. The unresolved manual-return business rule and destination-aware reversal design remain open under CHEQUE-TRANSFER-REVERSAL-01.
+
+| 2026-12-15 | CHEQUE-TRANSFER-RESTORE-01 | Active cheque-transfer restore identity and reference validation | PASS — EXISTING GUARDS AND TESTS CONFIRMED | Restore remaps linked references, rejects unresolved/colliding records, deduplicates an identical active transfer, and rolls back a conflicting active transfer. No source change or duplicate test was needed. |
+
+| 2026-12-15 | Run #1266 (`49403088152`) / `5e2fcf72` | CI validation of note-restore audit checkpoint | PASS — BOTH JOBS GREEN | Unit tests (job `152057927666`) and Build debug APK (job `152057926947`) both completed successfully. The run had appeared stale in progress, but the refreshed GitHub status confirms completion at `2026-12-14T22:02:29Z`; both jobs and all listed steps concluded successfully. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49403088152.
