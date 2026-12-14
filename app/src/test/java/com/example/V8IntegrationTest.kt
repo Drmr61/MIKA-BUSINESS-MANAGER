@@ -3051,6 +3051,108 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_maps_cross_device_loan_after_local_metadata_was_edited() = runBlocking {
+        val createdAt = 1_735_689_600_123L
+        val createdDate = "1403/10/20"
+        val localLoanId = repository.saveLoan(
+            Loan(
+                loanName = "وام اولیه",
+                bankName = "بانک اولیه",
+                totalAmount = 8_000_000L,
+                notes = "توضیحات اولیه",
+                createdAt = createdAt,
+                createdDateShamsi = createdDate
+            )
+        )
+        repository.saveLoan(
+            Loan(
+                id = localLoanId,
+                loanName = "وام ویرایش‌شده",
+                bankName = "بانک جدید",
+                totalAmount = 9_500_000L,
+                notes = "توضیحات اصلاح‌شده",
+                createdAt = createdAt,
+                createdDateShamsi = createdDate
+            )
+        )
+        val backup = JSONObject()
+            .put("loans", JSONArray().put(
+                JSONObject()
+                    .put("id", 991_001L)
+                    .put("loanName", "وام اولیه")
+                    .put("bankName", "بانک اولیه")
+                    .put("totalAmount", 8_000_000L)
+                    .put("notes", "توضیحات اولیه")
+                    .put("createdAt", createdAt)
+                    .put("createdDateShamsi", createdDate)
+            ))
+            .put("loan_installments", JSONArray().put(
+                JSONObject()
+                    .put("id", 991_002L)
+                    .put("loanId", 991_001L)
+                    .put("dueDateShamsi", "1405/10/20")
+                    .put("amount", 750_000L)
+                    .put("isPaid", false)
+                    .put("notes", "قسط بازیابی‌شده")
+            ))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val loans = db.loanDao().getAllLoansDirect()
+        val installments = db.loanDao().getAllInstallmentsDirect()
+        assertEquals(1, loans.size)
+        assertEquals(localLoanId, loans.single().id)
+        assertEquals("وام ویرایش‌شده", loans.single().loanName)
+        assertEquals(9_500_000L, loans.single().totalAmount)
+        assertEquals(1, installments.size)
+        assertEquals(localLoanId, installments.single().loanId)
+    }
+
+    @Test
+    fun test_restore_refuses_ambiguous_cross_device_loan_timestamp_without_attaching_installments() = runBlocking {
+        val createdAt = 1_735_689_600_456L
+        val createdDate = "1403/10/20"
+        repository.saveLoan(
+            Loan(
+                loanName = "وام اول",
+                bankName = "بانک الف",
+                totalAmount = 5_000_000L,
+                createdAt = createdAt,
+                createdDateShamsi = createdDate
+            )
+        )
+        repository.saveLoan(
+            Loan(
+                loanName = "وام دوم",
+                bankName = "بانک ب",
+                totalAmount = 7_000_000L,
+                createdAt = createdAt,
+                createdDateShamsi = createdDate
+            )
+        )
+        val backup = JSONObject()
+            .put("loans", JSONArray().put(
+                JSONObject()
+                    .put("id", 992_001L)
+                    .put("loanName", "وام مبدأ")
+                    .put("bankName", "بانک مبدأ")
+                    .put("totalAmount", 6_000_000L)
+                    .put("createdAt", createdAt)
+                    .put("createdDateShamsi", createdDate)
+            ))
+            .put("loan_installments", JSONArray().put(
+                JSONObject()
+                    .put("id", 992_002L)
+                    .put("loanId", 992_001L)
+                    .put("dueDateShamsi", "1405/10/20")
+                    .put("amount", 500_000L)
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(2, db.loanDao().getAllLoansDirect().size)
+        assertTrue(db.loanDao().getAllInstallmentsDirect().isEmpty())
+    }
+
+    @Test
     fun test_restore_maps_cross_device_loan_id_and_keeps_installment_attached_to_existing_loan() = runBlocking {
         val sourceLoan = Loan(
             id = 901L,

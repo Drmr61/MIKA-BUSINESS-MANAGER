@@ -770,22 +770,15 @@ object BackupHelper {
             val createdAt = incoming.optLong("createdAt", 0L)
             if (incomingId <= 0L || createdAt <= 0L) continue
 
-            // Loan names and amounts alone are not unique. Use the immutable creation
-            // timestamp and the full persisted identity to recognize the same loan
-            // across devices; do not merge two separate loans merely because their
-            // labels and principal happen to match.
-            val name = norm(incoming.optString("loanName"))
-            val bank = norm(incoming.optString("bankName"))
-            val amount = incoming.optLong("totalAmount", 0L)
-            val notes = norm(incoming.optString("notes"))
+            // Loan name, bank, principal and notes are editable fields, so they cannot
+            // participate in cross-device identity matching. createdAt is preserved by
+            // edits and is the strongest immutable key available in this legacy schema.
+            // If more than one local loan shares that timestamp/date, fail closed below
+            // rather than attaching installments to an arbitrary loan.
             val createdDate = norm(incoming.optString("createdDateShamsi"))
             val candidates = existingLoans.filter {
-                norm(it.loanName) == name &&
-                    norm(it.bankName) == bank &&
-                    it.totalAmount == amount &&
-                    it.createdAt == createdAt &&
-                    norm(it.createdDateShamsi) == createdDate &&
-                    norm(it.notes) == notes
+                it.createdAt == createdAt &&
+                    (createdDate.isEmpty() || norm(it.createdDateShamsi) == createdDate)
             }
             require(candidates.size <= 1) {
                 "بازیابی متوقف شد: هویت وام در دستگاه مقصد یکتا نیست؛ برای جلوگیری از اتصال اقساط به وام اشتباه، بازیابی انجام نشد."
