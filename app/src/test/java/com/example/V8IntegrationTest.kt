@@ -10075,6 +10075,63 @@ class V8IntegrationTest {
         assertEquals(1, db.customerDao().getAllCustomersDirect().size)
     }
 
+
+    @Test
+    fun test_restore_maps_customer_after_local_name_phone_and_code_edits_using_created_at() = runBlocking {
+        val createdAt = 1_735_689_600_789L
+        val localCustomerId = repository.saveCustomer(
+            Customer(name = "نام اولیه", phone = "09120000001", code = "CUS-OLD-01",
+                type = "مشتری", currentBalance = 825_000L, createdAt = createdAt)
+        )
+        repository.saveCustomer(
+            Customer(id = localCustomerId, name = "نام ویرایش‌شده", phone = "09129999999",
+                code = "CUS-NEW-01", type = "مشتری", currentBalance = 825_000L, createdAt = createdAt)
+        )
+        val sourceCustomerId = 991_101L
+        val backup = JSONObject()
+            .put("customers", JSONArray().put(JSONObject()
+                .put("id", sourceCustomerId).put("name", "نام اولیه")
+                .put("phone", "09120000001").put("code", "CUS-OLD-01")
+                .put("type", "مشتری").put("createdAt", createdAt).put("currentBalance", 0L)))
+            .put("invoices", JSONArray().put(JSONObject()
+                .put("id", 991_102L).put("invoiceNumber", "CUSTOMER-EDITED-RESTORE-01")
+                .put("type", "فروش").put("customerId", sourceCustomerId)
+                .put("customerName", "نام اولیه").put("finalTotal", 1_000L)
+                .put("paidAmount", 0L).put("remainingBalance", 1_000L).put("status", "قطعی")))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val restored = db.customerDao().getCustomerByIdDirect(localCustomerId)!!
+        assertEquals(1, db.customerDao().getAllCustomersDirect().size)
+        assertEquals("نام ویرایش‌شده", restored.name)
+        assertEquals("09129999999", restored.phone)
+        assertEquals("CUS-NEW-01", restored.code)
+        assertEquals(825_000L, restored.currentBalance)
+        assertEquals(localCustomerId,
+            db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-EDITED-RESTORE-01")!!.customerId)
+    }
+
+    @Test
+    fun test_restore_refuses_ambiguous_customer_created_at_without_creating_orphan_invoice() = runBlocking {
+        val createdAt = 1_735_689_601_123L
+        repository.saveCustomer(Customer(name = "طرف حساب اول", code = "CUS-AMB-01",
+            type = "مشتری", createdAt = createdAt))
+        repository.saveCustomer(Customer(name = "طرف حساب دوم", code = "CUS-AMB-02",
+            type = "مشتری", createdAt = createdAt))
+        val backup = JSONObject()
+            .put("customers", JSONArray().put(JSONObject()
+                .put("id", 991_201L).put("name", "طرف حساب قدیمی")
+                .put("type", "مشتری").put("createdAt", createdAt)))
+            .put("invoices", JSONArray().put(JSONObject()
+                .put("id", 991_202L).put("invoiceNumber", "CUSTOMER-AMBIGUOUS-RESTORE-01")
+                .put("type", "فروش").put("customerId", 991_201L)
+                .put("customerName", "طرف حساب قدیمی").put("finalTotal", 500L)
+                .put("paidAmount", 0L).put("remainingBalance", 500L).put("status", "قطعی")))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(2, db.customerDao().getAllCustomersDirect().size)
+        assertNull(db.invoiceDao().getInvoiceByNumberDirect("CUSTOMER-AMBIGUOUS-RESTORE-01"))
+    }
+
     @Test
     fun test_restore_rejects_audit_log_id_collision_after_customer_reference_remap(): Unit = runBlocking {
         val mappedCustomerId = repository.saveCustomer(

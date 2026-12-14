@@ -693,14 +693,21 @@ object BackupHelper {
             val phone = norm(incoming.optString("phone"))
             val name = norm(incoming.optString("name"))
             val incomingType = if (incoming.has("type")) incoming.optString("type") else null
-            val candidates = if (code.isNotEmpty()) {
-                existingCustomers.filter { normCode(it.code) == code }
-            } else if (phone.isNotEmpty() && name.isNotEmpty()) {
-                existingCustomers.filter {
+            val createdAt = incoming.optLong("createdAt", 0L)
+            // Contact details and account codes are editable. Prefer the preserved
+            // creation timestamp; legacy backups without it retain conservative matching.
+            val timestampCandidates = if (createdAt > 0L) {
+                existingCustomers.filter { it.createdAt == createdAt }
+            } else emptyList()
+            val candidates = when {
+                timestampCandidates.isNotEmpty() -> timestampCandidates
+                code.isNotEmpty() -> existingCustomers.filter { normCode(it.code) == code }
+                phone.isNotEmpty() && name.isNotEmpty() -> existingCustomers.filter {
                     norm(it.phone) == phone && norm(it.name) == name &&
                         (incomingType == null || it.type == incomingType)
                 }
-            } else emptyList()
+                else -> emptyList()
+            }
             require(candidates.size <= 1) {
                 "بازیابی متوقف شد: هویت طرف‌حساب در دستگاه مقصد یکتا نیست؛ بازیابی انجام نشد."
             }
@@ -708,22 +715,28 @@ object BackupHelper {
             require(incomingType == null || match.type == incomingType) {
                 "بازیابی متوقف شد: نوع طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد متفاوت است."
             }
-            require(phone.isEmpty() || norm(match.phone).isEmpty() || norm(match.phone) == phone) {
+            require(timestampCandidates.isNotEmpty() ||
+                phone.isEmpty() || norm(match.phone).isEmpty() || norm(match.phone) == phone) {
                 "بازیابی متوقف شد: شماره تماس طرف‌حساب با رکورد هم‌هویت در دستگاه مقصد تعارض دارد."
+            }
+            if (timestampCandidates.isNotEmpty() && code.isNotEmpty()) {
+                require(existingCustomers.none { it.id != match.id && normCode(it.code) == code }) {
+                    "بازیابی متوقف شد: کد حساب طرف‌حساب به شخص دیگری در دستگاه مقصد تعلق دارد."
+                }
             }
             val previousOwner = mappedTargets.put(match.id, incomingId)
             require(previousOwner == null || previousOwner == incomingId) {
                 "بازیابی متوقف شد: چند طرف‌حساب فایل پشتیبان به یک طرف‌حساب مقصد نگاشت می‌شوند."
             }
-            if (incomingId != match.id) {
-                idMap[incomingId] = match.id
-                // Keep the destination's identity authoritative; never import its balance.
-                incoming.put("id", match.id)
-                incoming.put("name", match.name)
-                incoming.put("phone", match.phone)
-                incoming.put("code", match.code)
-                incoming.put("type", match.type)
-            }
+            if (incomingId != match.id) idMap[incomingId] = match.id
+            // Keep the destination's current editable identity fields authoritative
+            // for same-device and cross-device backups; never import its balance.
+            incoming.put("id", match.id)
+            incoming.put("name", match.name)
+            incoming.put("phone", match.phone)
+            incoming.put("code", match.code)
+            incoming.put("type", match.type)
+            incoming.put("createdAt", match.createdAt)
         }
         if (idMap.isEmpty()) return
         listOf("invoices", "transactions", "cheques").forEach { key ->
