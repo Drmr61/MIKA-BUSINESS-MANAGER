@@ -3051,6 +3051,55 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_maps_cross_device_loan_id_and_keeps_installment_attached_to_existing_loan() = runBlocking {
+        val sourceLoan = Loan(
+            id = 901L,
+            loanName = "وام تجهیز",
+            bankName = "بانک آزمون",
+            totalAmount = 8_000_000L,
+            notes = "تسهیلات توسعه",
+            createdAt = 1_735_689_600_000L,
+            createdDateShamsi = "1403/10/20"
+        )
+        val localLoanId = repository.saveLoan(sourceLoan.copy(id = 0L))
+        val backup = JSONObject()
+            .put(
+                "loans",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", sourceLoan.id)
+                        .put("loanName", sourceLoan.loanName)
+                        .put("bankName", sourceLoan.bankName)
+                        .put("totalAmount", sourceLoan.totalAmount)
+                        .put("notes", sourceLoan.notes)
+                        .put("createdAt", sourceLoan.createdAt)
+                        .put("createdDateShamsi", sourceLoan.createdDateShamsi)
+                )
+            )
+            .put(
+                "loan_installments",
+                JSONArray().put(
+                    JSONObject()
+                        .put("id", 902L)
+                        .put("loanId", sourceLoan.id)
+                        .put("dueDateShamsi", "1405/10/20")
+                        .put("amount", 750_000L)
+                        .put("isPaid", false)
+                        .put("notes", "قسط اول")
+                )
+            )
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        val loans = db.loanDao().getAllLoansDirect()
+        val installments = db.loanDao().getAllInstallmentsDirect()
+        assertEquals(1, loans.size)
+        assertEquals(localLoanId, loans.single().id)
+        assertEquals(1, installments.size)
+        assertEquals(localLoanId, installments.single().loanId)
+        assertEquals(750_000L, installments.single().amount)
+    }
+
+    @Test
     fun test_restore_rejects_cheque_identity_collision_with_different_owner_or_account() = runBlocking {
         val ownerId = repository.saveCustomer(Customer(name = "صاحب اصلی چک", type = "مشتری"))
         val otherOwnerId = repository.saveCustomer(Customer(name = "صاحب متفاوت چک", type = "مشتری"))

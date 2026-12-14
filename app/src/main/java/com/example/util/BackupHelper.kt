@@ -753,6 +753,64 @@ object BackupHelper {
      * delete an existing row when a primary-key collision occurs. Refuse obvious
      * cross-record ID collisions before any restore writes are made.
      */
+    private fun remapLoanIdsForRestore(root: JSONObject, currentData: Map<String, Any>) {
+        val incomingLoans = root.optJSONArray("loans") ?: return
+        @Suppress("UNCHECKED_CAST")
+        val existingLoans = currentData["loans"] as? List<Loan> ?: emptyList()
+        if (existingLoans.isEmpty()) return
+
+        fun norm(value: String): String = PersianDateHelper.toEnglishDigits(value.trim())
+            .replace(Regex("\\s+"), " ").lowercase(java.util.Locale.ROOT)
+
+        val mappedIds = linkedMapOf<Long, Long>()
+        val mappedTargets = mutableMapOf<Long, Long>()
+        for (index in 0 until incomingLoans.length()) {
+            val incoming = incomingLoans.optJSONObject(index) ?: continue
+            val incomingId = incoming.optLong("id", 0L)
+            val createdAt = incoming.optLong("createdAt", 0L)
+            if (incomingId <= 0L || createdAt <= 0L) continue
+
+            // Loan names and amounts alone are not unique. Use the immutable creation
+            // timestamp and the full persisted identity to recognize the same loan
+            // across devices; do not merge two separate loans merely because their
+            // labels and principal happen to match.
+            val name = norm(incoming.optString("loanName"))
+            val bank = norm(incoming.optString("bankName"))
+            val amount = incoming.optLong("totalAmount", 0L)
+            val notes = norm(incoming.optString("notes"))
+            val createdDate = norm(incoming.optString("createdDateShamsi"))
+            val candidates = existingLoans.filter {
+                norm(it.loanName) == name &&
+                    norm(it.bankName) == bank &&
+                    it.totalAmount == amount &&
+                    it.createdAt == createdAt &&
+                    norm(it.createdDateShamsi) == createdDate &&
+                    norm(it.notes) == notes
+            }
+            require(candidates.size <= 1) {
+                "بازیابی متوقف شد: هویت وام در دستگاه مقصد یکتا نیست؛ برای جلوگیری از اتصال اقساط به وام اشتباه، بازیابی انجام نشد."
+            }
+            val match = candidates.singleOrNull() ?: continue
+            val previousOwner = mappedTargets.put(match.id, incomingId)
+            require(previousOwner == null || previousOwner == incomingId) {
+                "بازیابی متوقف شد: چند وام فایل پشتیبان به یک وام مقصد نگاشت می‌شوند."
+            }
+            if (incomingId != match.id) {
+                mappedIds[incomingId] = match.id
+                incoming.put("id", match.id)
+            }
+        }
+
+        if (mappedIds.isEmpty()) return
+        root.optJSONArray("loan_installments")?.let { installments ->
+            for (index in 0 until installments.length()) {
+                val installment = installments.optJSONObject(index) ?: continue
+                val mapped = mappedIds[installment.optLong("loanId", 0L)] ?: continue
+                installment.put("loanId", mapped)
+            }
+        }
+    }
+
     private fun rejectIdentityConflicts(root: JSONObject, currentData: Map<String, Any>) {
         // REPLACE inserts can silently discard an earlier item when a malformed backup
         // repeats a primary key inside the same JSON array. Validate the incoming file
