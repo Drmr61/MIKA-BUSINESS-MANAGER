@@ -633,6 +633,9 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [ ] Physical-device acceptance remains open: verify the keyboard stays numeric after the fourth digit and through continued entry, editing in the middle, and IME composition on the target Android keyboard. Code inspection and unit tests cannot prove the behavior of every device/IME.
 - No application code changed in this pass.
 
+- [x] Follow-up requirement review confirmed the installment due-date and amount fields both explicitly use `KeyboardType.Number`; both preserve `TextFieldValue` and avoid rewriting active IME composition; amount grouping uses cursor-preserving formatting.
+- [x] Reconfirmed repository transaction boundaries validate positive installment amounts and normalize/validate Jalali dates on both insert and update; paid installments cannot be edited or deleted through the normal update path.
+- [ ] Physical-device keyboard acceptance remains unverified. Keep open until the target phone confirms numeric keyboard continuity after the fourth digit, through continued input, mid-string editing, and IME composition. No source change was justified by this read-only review.
 
 ## Persian date-entry inventory — cross-screen follow-up (2026-12-15)
 - [x] Enumerated the date-entry UI paths in the current screen sources: invoice date and cheque due date in `CreateInvoiceScreen.kt`; cheque transfer/expense date in `AccountingScreen.kt`; loan-installment due date in `LoansScreen.kt`; note date and reminder date in `NotesScreen.kt`; and custom report start/end dates in `ReportsScreen.kt`.
@@ -666,5 +669,5 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Identified a report-UI gap: the reports screen previously showed inventory book value and unknown-cost counts but did not expose a negative-stock count or product list.
 - [x] Added a dedicated current-inventory section to `ReportsScreen.kt`, sourced directly from the live products flow, excluding services and filtering quantities below the existing floating-point tolerance.
 - [x] Kept the inventory snapshot independent of the profit report date filter; it shows the total number of negative-stock products and up to 10 most-negative products with their signed quantities.
-- [~] Await CI Unit tests and Build debug APK for this UI correction; physical-device layout/scroll acceptance remains open.
+- [x] CI Run #1273 (`49417960090`) completed successfully on `532260fbe53ae6c18f2f654ccd8c98b0687309dc`: Unit tests PASS and Build debug APK PASS; physical-device layout/scroll acceptance remains open. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49417960090.
 - No database, accounting-ledger, stock-posting, or main-branch changes were made in this correction.
