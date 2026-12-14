@@ -658,3 +658,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] CHEQUE-TRANSFER-REVERSAL-01 remains unresolved: do not infer how a manually transferred cheque returned by its recipient should be reinstated, or how purchase-invoice/expense destinations should be reversed. Preserve the fail-closed behavior until the business rule and destination-specific rollback are approved and tested.
 - [x] CI Run #1271 (`49413056754`) completed successfully on `0afd32dc9969ea49139d09ffd595eb26f4a432cc`: Unit tests PASS and Build debug APK PASS.
 - No application source or test code changed in this pass; this entry records a read-only semantic review. The APK has not yet been accepted on a physical Android device.
+
+
+## Current negative-inventory report visibility — UI requirement reconciliation (2026-12-15)
+- [x] Confirmed invoice-entry stock-shortage warning is shown before finalization and requires explicit confirmation; negative stock remains allowed as requested.
+- [x] Confirmed the product/inventory screen displays signed current stock values, including negative quantities.
+- [x] Identified a report-UI gap: the reports screen previously showed inventory book value and unknown-cost counts but did not expose a negative-stock count or product list.
+- [x] Added a dedicated current-inventory section to `ReportsScreen.kt`, sourced directly from the live products flow, excluding services and filtering quantities below the existing floating-point tolerance.
+- [x] Kept the inventory snapshot independent of the profit report date filter; it shows the total number of negative-stock products and up to 10 most-negative products with their signed quantities.
+- [~] Await CI Unit tests and Build debug APK for this UI correction; physical-device layout/scroll acceptance remains open.
+- No database, accounting-ledger, stock-posting, or main-branch changes were made in this correction.

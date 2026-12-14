@@ -94,6 +94,11 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
         } else null
     val invoiceProfitRows = reportCalculations.getOrNull()?.first.orEmpty()
     val expensesByCategory = reportCalculations.getOrNull()?.second.orEmpty()
+    // Inventory levels are a current snapshot, independent of the selected profit-report date range.
+    val negativeStockProducts = remember(products) {
+        products.filter { !it.isService && it.currentStock < -1e-8 }
+            .sortedBy { it.currentStock }
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -374,6 +379,45 @@ fun ReportsScreen(viewModel: BusinessViewModel) {
             }
         }
 
+        // Current negative inventory is shown independently from the selected financial date range.
+        item {
+            Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("موجودی منفی فعلی انبار", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "این فهرست وضعیت فعلی انبار را نشان می‌دهد و با بازه زمانی سود و زیان تغییر نمی‌کند.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    if (negativeStockProducts.isEmpty()) {
+                        Text("در حال حاضر کالایی با موجودی منفی ثبت نشده است.", style = MaterialTheme.typography.bodyMedium)
+                    } else {
+                        ReportLine(
+                            label = "تعداد کالاهای دارای موجودی منفی",
+                            value = CurrencyFormatter.formatInput(negativeStockProducts.size.toString()),
+                            isBold = true,
+                            color = RoseExpense
+                        )
+                        negativeStockProducts.take(10).forEach { product ->
+                            ReportLine(
+                                label = product.name,
+                                value = CurrencyFormatter.formatQuantity(product.currentStock, product.unit),
+                                color = RoseExpense
+                            )
+                        }
+                        if (negativeStockProducts.size > 10) {
+                            Text(
+                                "نمایش ۱۰ مورد از ${negativeStockProducts.size} کالا؛ برای مشاهده همه موارد به صفحه کالا و انبار بروید.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+            }
+        }
         item {
             Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                 Column(Modifier.padding(16.dp)) {
