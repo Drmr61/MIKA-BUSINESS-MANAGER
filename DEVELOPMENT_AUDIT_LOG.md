@@ -622,3 +622,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed notes validate their main date and optional reminder date before saving. Custom report ranges validate both endpoints and reject start-after-end; invalid ranges show a warning and do not match report transactions.
 - [~] UI caret preservation is not uniformly implemented: LoansScreen uses formatDateInputWithCursor and preserves IME composition, while invoice, note, and custom-report fields use the string-only formatter. This may cause caret repositioning during mid-string edits; it is a UI acceptance item, not a confirmed accounting-data defect. Verify on a physical Android device before changing shared input behavior.
 - No application code or tests changed; no new tests were needed for this read-only follow-up. Existing PersianDateHelperTest covers Persian/Arabic digits, automatic separators, caret mapping helper, canonical normalization, leap-year Esfand 30, and malformed/impossible dates. Remaining gaps: physical keyboard/caret/IME acceptance and a complete inventory of all date fields beyond the focused paths reviewed.
+
+
+### Loan installment numeric-keyboard issue — code and regression-test review (2026-12-15)
+- [x] Re-read LoansScreen.InstallmentCreateDialog. Both due-date and amount fields explicitly request KeyboardType.Number.
+- [x] Confirmed both fields retain TextFieldValue and avoid rewriting text while IME composition is active; this avoids interrupting the numeric input method when separators/grouping are inserted.
+- [x] Confirmed amount formatting uses CurrencyFormatter.formatInputWithCursor, not the plain string formatter; cursor mapping tracks the same digit after thousands separators are inserted.
+- [x] Existing CurrencyFormatterTest coverage includes 1,234 at end-of-field, mid-string cursor mapping, and Persian-digit grouping/cursor mapping. No duplicate test was added.
+- [x] ViewModel and repository independently validate positive amount and normalized Jalali due date before saving/updating.
+- [ ] Physical-device acceptance remains open: verify the keyboard stays numeric after the fourth digit and through continued entry, editing in the middle, and IME composition on the target Android keyboard. Code inspection and unit tests cannot prove the behavior of every device/IME.
+- No application code changed in this pass.
