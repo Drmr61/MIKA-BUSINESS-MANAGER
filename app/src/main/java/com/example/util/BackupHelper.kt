@@ -1315,6 +1315,7 @@ object BackupHelper {
                 remapCustomerIdsForRestore(root, currentData)
                 remapBankAccountIdsForRestore(root, currentData)
                 remapChequeBookAndChequeIdsForRestore(root, currentData)
+                remapLoanIdsForRestore(root, currentData)
                 rejectIdentityConflicts(root, currentData)
 
                 // Restore is append-only for existing records: an older backup must never
