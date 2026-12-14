@@ -790,7 +790,17 @@ object BackupHelper {
             }
             if (incomingId != match.id) {
                 mappedIds[incomingId] = match.id
+                // The destination copy is authoritative for editable loan metadata.
+                // Align the remapped backup row before identity-collision validation,
+                // otherwise a legitimate older backup is rejected as a conflicting
+                // record after its ID has been mapped to the existing local loan.
                 incoming.put("id", match.id)
+                incoming.put("loanName", match.loanName)
+                incoming.put("bankName", match.bankName)
+                incoming.put("totalAmount", match.totalAmount)
+                incoming.put("notes", match.notes)
+                incoming.put("createdAt", match.createdAt)
+                incoming.put("createdDateShamsi", match.createdDateShamsi)
             }
         }
 
