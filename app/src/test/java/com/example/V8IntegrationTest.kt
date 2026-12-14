@@ -11060,4 +11060,32 @@ class V8IntegrationTest {
         assertEquals(transactionsBefore, db.transactionDao().getAllTransactionsDirect())
     }
 
+
+    @Test
+    fun test_restore_rejects_note_id_collision_with_different_creation_timestamp_and_rolls_back() = runBlocking {
+        val noteId = repository.saveNote(
+            Note(
+                title = "یادداشت محلی",
+                content = "متن اصلی",
+                dateShamsi = "1405/10/20",
+                timestamp = 1_735_689_600_111L
+            )
+        )
+        val notesBefore = db.noteDao().getAllNotesDirect()
+        val auditBefore = db.auditLogDao().getAllDirect()
+        val backup = JSONObject().put("notes", JSONArray().put(
+            JSONObject()
+                .put("id", noteId)
+                .put("title", "یادداشت دستگاه دیگر")
+                .put("content", "محتوای متفاوت")
+                .put("dateShamsi", "1405/10/21")
+                .put("timestamp", 1_735_689_600_222L)
+        ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(notesBefore, db.noteDao().getAllNotesDirect())
+        assertEquals(auditBefore, db.auditLogDao().getAllDirect())
+        assertEquals("یادداشت محلی", db.noteDao().getNoteByIdDirect(noteId)!!.title)
+    }
+
 }

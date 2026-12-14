@@ -1293,6 +1293,14 @@ object BackupHelper {
                 (incoming.has("timestamp") && old.timestamp != incoming.optLong("timestamp", old.timestamp)) ||
                 (incoming.has("dateShamsi") && old.dateShamsi != incoming.optString("dateShamsi", old.dateShamsi))
         }
+        // Note timestamps are assigned at creation and preserved by the edit flow.
+        // A reused primary key with a different timestamp is therefore an ID collision;
+        // without this check append-only restore would silently skip the incoming note.
+        @Suppress("UNCHECKED_CAST")
+        check("notes", currentData["notes"] as? List<Note> ?: emptyList(),
+            { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
+            incoming.has("timestamp") && old.timestamp != incoming.optLong("timestamp", old.timestamp)
+        }
         @Suppress("UNCHECKED_CAST")
         check("loan_installments", currentData["loan_installments"] as? List<LoanInstallment> ?: emptyList(),
             { it.id }, { it.optLong("id", 0L) }) { old, incoming ->
