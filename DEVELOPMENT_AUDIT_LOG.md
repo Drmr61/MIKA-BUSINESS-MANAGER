@@ -679,3 +679,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] The concern was a narrow-screen accessibility risk from layout inspection, not a reproduced accounting or runtime defect. The change is a defensive UI safeguard.
 - [~] Physical-device acceptance remains open: verify that all payment chips can be reached and selected on a narrow phone, that the dialog scroll remains usable with the keyboard open, and that selected-method fields render correctly for both purchase and sale.
 - No ZIP files, other branches, or main-branch files were changed. No physical-device test is claimed by this source-only correction.
+
+## Received-customer-cheque payment label — statement and transaction UI (2026-12-15)
+- [x] Re-read the canonical `PaymentMethod.RECEIVED_CHEQUE` value in `InvoicePayment.kt`: its persisted value is `چک_دریافتی`.
+- [x] Traced the purchase-invoice settlement path: it stores this method on the invoice payment and writes a linked financial transaction with the same method and cheque tracking number; no immediate bank balance movement is created for the uncollected cheque.
+- [x] Inspected the customer-ledger payment list in `CustomersScreen.kt` and the transaction subtitle in `AccountingScreen.kt`. Both previously fell through to generic raw-string display, causing the customer payment line to show an internal underscore label rather than a clear Persian description.
+- [x] Added explicit Persian labels in both locations: `خرج چک دریافتی مشتری`; the customer invoice payment line also displays the cheque number in Persian digits. Imported the canonical constant rather than duplicating its persisted string.
+- [x] This is a presentation-only correction; payment identity, transfer ledger, cheque status, account balance, and settlement calculations are unchanged. Existing persistence/integration coverage remains the relevant accounting safeguard; no duplicate test was added for a literal UI label.
+- [~] Physical-device acceptance remains open: verify the wording and cheque number fit/read correctly in customer ledger and transaction history on a narrow phone.
+- CI validation pending for this source change.

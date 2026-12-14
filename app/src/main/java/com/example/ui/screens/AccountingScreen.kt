@@ -29,6 +29,7 @@ import com.example.data.local.Customer
 import com.example.data.local.ChequeStatus
 import com.example.data.local.ChequeType
 import com.example.data.local.FinancialTransaction
+import com.example.data.local.PaymentMethod
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.NavyLight
 import com.example.ui.theme.RoseExpense
@@ -1959,6 +1960,7 @@ fun TransactionItemCard(
                         "نقدی" -> "نقدی"
                         "کارتخوان" -> "کارتخوان"
                         "حواله_بانکی" -> "حواله بانکی"
+                        PaymentMethod.RECEIVED_CHEQUE -> "خرج چک دریافتی مشتری"
                         else -> rawPaymentMethod.replace("_", " ")
                     }
                     if (paymentMethodLabel.isNotBlank()) append(" • روش پرداخت: $paymentMethodLabel")

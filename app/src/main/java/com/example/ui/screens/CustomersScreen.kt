@@ -22,6 +22,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.Customer
 import com.example.data.local.FinancialTransaction
 import com.example.data.local.Invoice
+import com.example.data.local.PaymentMethod
 import com.example.data.repository.BusinessRepository
 import com.example.ui.theme.EmeraldSuccess
 import com.example.ui.theme.RoseExpense
@@ -555,6 +556,7 @@ private fun CustomerInvoiceLedgerItem(invoice: Invoice, currency: String, viewMo
                         "کارتخوان" -> "کارتخوان ${payment.bankAccountTitle}"
                         "حواله_بانکی" -> "حواله بانکی ${payment.bankAccountTitle}"
                         "چک" -> "چک ${PersianDateHelper.toPersianDigits(payment.trackingNumber)}"
+                        PaymentMethod.RECEIVED_CHEQUE -> "خرج چک دریافتی مشتری ${PersianDateHelper.toPersianDigits(payment.trackingNumber)}"
                         else -> payment.method
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
