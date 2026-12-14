@@ -1761,7 +1761,7 @@ fun CreateInvoiceScreen(
                     Text(if (isSale) "روش دریافت:" else "روش پرداخت:", style = MaterialTheme.typography.labelMedium)
                     Spacer(modifier = Modifier.height(6.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         (if (invoiceType == "خرید") listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک", PaymentMethod.RECEIVED_CHEQUE) else listOf("نقدی", "کارتخوان", "حواله_بانکی", "چک")).forEach { m ->

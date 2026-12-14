@@ -671,3 +671,11 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Kept the inventory snapshot independent of the profit report date filter; it shows the total number of negative-stock products and up to 10 most-negative products with their signed quantities.
 - [x] CI Run #1273 (`49417960090`) completed successfully on `532260fbe53ae6c18f2f654ccd8c98b0687309dc`: Unit tests PASS and Build debug APK PASS; physical-device layout/scroll acceptance remains open. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49417960090.
 - No database, accounting-ledger, stock-posting, or main-branch changes were made in this correction.
+
+## Invoice payment-method chip accessibility — narrow-screen safeguard (2026-12-15)
+- [x] Re-read the current payment-method selection dialog in `app/src/main/java/com/example/ui/screens/CreateInvoiceScreen.kt` and confirmed the dialog offers four methods for sales and five for purchases, including use of a received customer cheque for purchase settlement.
+- [x] Confirmed the payment-method chip row itself used a fixed-width `fillMaxWidth()` Row without horizontal scrolling. The same file already imports and uses `horizontalScroll` and `rememberScrollState` elsewhere; those APIs are available in this screen.
+- [x] Added horizontal scrolling to this specific payment-method chip row so every method remains reachable on narrow displays. No payment choices, selection state, validation, amount handling, or accounting settlement logic were changed.
+- [x] The concern was a narrow-screen accessibility risk from layout inspection, not a reproduced accounting or runtime defect. The change is a defensive UI safeguard.
+- [~] Physical-device acceptance remains open: verify that all payment chips can be reached and selected on a narrow phone, that the dialog scroll remains usable with the keyboard open, and that selected-method fields render correctly for both purchase and sale.
+- No ZIP files, other branches, or main-branch files were changed. No physical-device test is claimed by this source-only correction.
