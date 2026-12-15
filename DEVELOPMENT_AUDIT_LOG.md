@@ -770,3 +770,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] The separately tracked manual cheque-transfer reversal business-rule question remains unresolved; this audit does not change or bypass its fail-closed behavior.
 - [x] CI Run #1282 (`49620481314`) completed successfully on `305681eb5c59b1aeb6c71262229f65fec8255cfc`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49620481314.
 - This was a read-only application review; only this audit record is being added. No application source, database schema, ZIP files, other branches, or `main` are changed.
+
+
+## Cheque-transfer restore identity — post-CI deep verification (2026-12-15)
+- [x] Re-read the current restore preflight and append-only insertion path in `app/src/main/java/com/example/util/BackupHelper.kt` at commit `a8763dc94c910a8d4db450e3932d0c9b09edecb4`.
+- [x] Verified transfer references are remapped through the resolved cheque, invoice, invoice-payment, and financial-transaction maps before checking that every referenced row exists in the post-restore database snapshot. Missing/unresolvable links fail closed.
+- [x] Verified transfer primary-key collisions are accepted only for an exactly equal stored record; a reused ID representing a different event is rejected before insertion.
+- [x] Verified active-transfer deduplication is based on mapped cheque/accounting identity rather than device-local transfer row ID. A single identical active event is skipped; multiple or different active events for the same cheque are rejected. Terminal historical records are retained rather than incorrectly treated as active duplicates.
+- [x] Re-read `test_restore_deduplicates_identical_active_cheque_transfer_across_devices` and `test_restore_rejects_conflicting_active_cheque_transfer_for_same_cheque_and_rolls_back` in `V8IntegrationTest.kt`. The first asserts one surviving ledger row and local cheque identity; the second asserts failed restore and unchanged cheque/transfer snapshots.
+- [x] No new defect or missing regression case was established in this focused verification; no source or test change was justified.
+- [x] CI Run #1283 (`49622470152`) completed successfully for `a8763dc94c910a8d4db450e3932d0c9b09edecb4`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49622470152.
+- [~] Physical-device acceptance remains outside this restore-only audit; this pass verifies repository logic and automated coverage, not an actual cross-device phone restore.
+- No application source, database schema, ZIP files, other branches, or `main` were changed by this audit.
