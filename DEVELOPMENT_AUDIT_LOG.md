@@ -697,3 +697,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Existing `PersianDateHelperTest` covers malformed dates, impossible month/day values, leap-year Esfand boundaries, and Persian/Arabic digit normalization. No duplicate test or source change was justified.
 - [~] Legacy/imported malformed reminder rows are not separately surfaced as data-quality warnings. Keep this as a low-priority defensive follow-up unless concrete legacy data demonstrates a user-visible issue.
 - This was a read-only review; no application code or schema changed.
+
+## Paid sales invoice — prevent receipt-only conversion and preserve settlement history (2026-12-15)
+- [x] Re-read the Compose edit-state logic in `CreateInvoiceScreen.kt`: a sales invoice that originally had item rows cannot enter the receipt-only edit path; the save action rejects an empty item list and payment controls are locked for the narrowly permitted legacy receipt-only case.
+- [x] Re-read the repository transaction boundary in `BusinessRepository.saveInvoiceWithItems`: when editing a sales invoice with an empty incoming item list, it reloads persisted item rows and rejects removal if any existed. For a genuinely item-free receipt document, it additionally requires the original payment rows to remain identical.
+- [x] Re-read `reverseFinalizedInvoiceEffects` and `cancelInvoice`: finalized sales invoices cannot be cancelled; a sales invoice with finalized returns cannot be edited/cancelled; transferred/cleared cheque and received-cheque settlement paths fail closed rather than silently detaching their ledger history.
+- [x] Verified integration test `test_paid_sales_invoice_cannot_be_converted_to_receipt_only_58` rejects the attempted conversion and asserts the original invoice lines, paid/remaining amounts, payment row identity, bank balance, stock quantity, customer balance, and transaction count remain unchanged.
+- [x] No new source defect was established in this pass; no duplicate test or application-code change was justified. The inspected protections are enforced both in the UI and repository transaction boundary.
+- [~] Physical-device workflow acceptance remains open: edit a paid sales invoice on the target phone, attempt to remove all goods, confirm the warning, then create a separate sales-return invoice and verify the original receipts and customer balance remain intact while returned stock is restored.
+- CI Run #1277 (`49423024386`) completed successfully on `226a8b945bd085b6174791535aa9a121b31ec9e8`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49423024386.
+- No application source, database schema, ZIP files, other branches, or `main` were changed by this audit pass.
