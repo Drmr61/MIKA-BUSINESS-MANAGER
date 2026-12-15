@@ -826,3 +826,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Physical-device acceptance remains open for numeric keyboard continuity, cursor position during middle edits, IME composition, and invalid-date feedback across invoice, cheque, cheque-book, note, loan, and report fields.
 - [x] CI Run #1288 (49656171617) completed successfully for d1494442adb748abb5d995c3ba23ea68bdbcbf2f: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49656171617.
 - [x] This was a source-only audit record update. No application source, database schema, ZIP files, other branches, or main were changed. PR #1 remains open, draft, and unmerged.
+
+
+## Cheque transfer-return workflow — behavior and missing reversal action audit (2026-12-16)
+- [x] Verified CI Run #1289 (49658613923) completed successfully for commit 36f153d64a92986e2a4e1b9d117c46f36503e162; Unit tests PASS and Build debug APK PASS.
+- [x] Re-read ChequeTransferRecord.kt: schema contains ACTIVE, RETURNED_TO_BUSINESS, and BANK_BOUNCED statuses, plus destination invoice/payment/transaction references and a reversal transaction reference.
+- [x] Re-read BusinessRepository.transferReceivableCheque and spendReceivableChequeForExpense: they mark a received cheque TRANSFERRED and create an ACTIVE transfer record; purchase-invoice settlement also creates a destination-linked transfer record.
+- [x] Searched repository and AccountingScreen/BusinessViewModel for RETURNED_TO_BUSINESS, BANK_BOUNCED, reversalFinancialTransactionId, and transfer-return actions. The return/bank-bounced transfer statuses and reversal reference have no active implementation use; no user-facing return-from-recipient action was found in the inspected paths.
+- [!] A recipient-return operation cannot safely be implemented until the business rule is confirmed: for a manual transfer, should the returned cheque become PENDING/available again while the original customer receipt remains applied to the customer's invoice? For transfers linked to a purchase invoice or expense, destination settlement must be reversed independently and consistently. Do not equate recipient refusal/return with a bank bounce.
+- [x] No code behavior was changed in this audit. Preserve fail-closed handling and existing transfer history until the owner confirms the accounting treatment. No ZIP files, schema, main, or other branches changed.
+- [x] PR #1 remains open, draft, and unmerged; main remains 9d92fd8941c537eac5148ecaba6d190e2f6ffebb.
