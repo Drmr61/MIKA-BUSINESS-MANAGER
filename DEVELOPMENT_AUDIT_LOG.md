@@ -814,3 +814,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Legacy malformed reminder rows are not separately surfaced as data-quality warnings. Keep this low-priority unless actual imported data demonstrates a need; invalid dates do not match the valid current-date reminder keys.
 - [x] Read-only audit performed against branch commit `978707470b77c3efa84b65f1777afe31796b75b4`; CI Run #1287 (`49654707151`) had already passed both Unit tests and Build debug APK.
 - [x] No ZIP files, schema, application code, `main`, or PR state changed in this audit.
+
+
+## Editable Persian date-field inventory — UI-to-repository boundary audit (2026-12-16)
+- [x] Re-enumerated the primary Compose screens and editable date fields in AccountingScreen.kt, CreateInvoiceScreen.kt, LoansScreen.kt, NotesScreen.kt, and ReportsScreen.kt; checked the remaining customer/dashboard/product/lock/splash screens for additional date-entry controls. No additional editable date field was found in the latter screens.
+- [x] Matched invoice date and optional invoice due date to BusinessRepository.saveInvoiceWithItems; invoice-created cheque due dates are normalized and validated in the same transaction before cheque insertion.
+- [x] Matched additional cheque-payment due dates to addPaymentToInvoice; standalone cheque due dates to saveCheque; cheque transfer/expense dates to transferReceivableCheque and spendReceivableChequeForExpense; cheque clearing dates to updateChequeStatusWithFinancialEffect; and cheque-book issue dates to saveChequeBook. Each inspected persistence boundary validates the supplied Jalali date before financial/state changes.
+- [x] Matched note date/reminder date to saveNote, loan installment insert/update to their repository methods, and custom report endpoints to normalizeAndValidateDate plus start/end ordering checks.
+- [x] Confirmed UI fields use automatic date formatting in the reviewed editable flows. LoansScreen additionally uses the cursor-aware formatter; several other screens use the string-only formatter, so mid-string caret placement is not uniformly guaranteed.
+- [x] No missing primary date-validation boundary or concrete invalid-date persistence defect was demonstrated. No app source or test change was justified; do not introduce a shared text-field rewrite without reproducing the cursor/IME behavior on the target device.
+- [~] Physical-device acceptance remains open for numeric keyboard continuity, cursor position during middle edits, IME composition, and invalid-date feedback across invoice, cheque, cheque-book, note, loan, and report fields.
+- [x] CI Run #1288 (49656171617) completed successfully for d1494442adb748abb5d995c3ba23ea68bdbcbf2f: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49656171617.
+- [x] This was a source-only audit record update. No application source, database schema, ZIP files, other branches, or main were changed. PR #1 remains open, draft, and unmerged.
