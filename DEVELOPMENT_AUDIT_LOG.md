@@ -718,3 +718,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Physical-device acceptance remains open: verify source-invoice selection, multiple product lines, partial return quantity, and the final returned-stock/customer-balance presentation on the target phone.
 - [x] CI Run #1278 (`49425078999`) completed successfully on `945612e640ab248d493d0eeb5e3fbb645c5bf7b4`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49425078999.
 - No application source, database schema, ZIP files, other branches, or `main` were changed by this read-only audit pass.
+
+
+## Purchase-return source linkage, cumulative quantity and supplier settlement — focused audit (2026-12-15)
+- [x] Re-read the purchase-return repository validation in `BusinessRepository.saveInvoiceWithItems`: the source must exist, be a finalized purchase invoice, and belong to the same supplier. Each return row must reference an actual source line; source-product identity and original purchase unit price are checked, and duplicate source-line references are rejected.
+- [x] Verified cumulative quantity accounting: prior finalized returns linked to the same source invoice are aggregated by source line; the new return cannot exceed the remaining purchased quantity. Legacy finalized purchase returns lacking a source link for the same supplier/products trigger a fail-closed reconciliation error rather than permitting an uncertain over-return.
+- [x] Verified settlement direction in repository paths: purchase returns are incoming settlements from suppliers, recorded as `دریافت_از_تأمین_کننده`; stock movement is `برگشت_خرید` and reduces stock. Pending and cleared cheque handling has dedicated edit/reconciliation tests.
+- [x] Cross-checked `V8IntegrationTest.kt` coverage: partial then full purchase returns, rejection of excess quantity, wrong supplier and unlinked source line, return editing with stock/supplier-balance/receipt replacement, pending cheque replacement, and preservation of unchanged cleared receivable cheques.
+- [x] No new source defect established in this focused pass; repository validation is authoritative and no duplicate code/test was added.
+- [~] Physical-device acceptance remains open: verify purchase-return source selection, supplier identity, multiple return rows, partial quantity, incoming cash/cheque settlement and stock reduction on the target phone.
+- [x] CI Run #1279 (`49427217545`) completed successfully on `4cdec85da49814687250951fe9db9d988e2b0ec1`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49427217545.
+- No application source, database schema, ZIP files, other branches, or `main` were changed by this audit pass.
