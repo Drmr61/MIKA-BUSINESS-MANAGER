@@ -729,3 +729,16 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Physical-device acceptance remains open: verify purchase-return source selection, supplier identity, multiple return rows, partial quantity, incoming cash/cheque settlement and stock reduction on the target phone.
 - [x] CI Run #1279 (`49427217545`) completed successfully on `4cdec85da49814687250951fe9db9d988e2b0ec1`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49427217545.
 - No application source, database schema, ZIP files, other branches, or `main` were changed by this audit pass.
+
+
+## Profit-report tax, discount and historical-cost reconciliation (2026-12-15)
+- [x] Re-read `invoiceNetAmountBeforeTax`: invoices with a stored breakdown use subtotal less invoice discount, excluding tax from sales revenue; legacy/manual records with no subtotal, discount, or tax breakdown retain their historical finalTotal fallback.
+- [x] Re-read `calculateNetSalesAndPurchases`: finalized itemized sales and purchase invoices are accumulated by net-of-tax amounts; finalized sales and purchase returns reverse the corresponding net amount. Receipt-only legacy documents do not create new sales or purchase revenue.
+- [x] Re-read per-invoice gross-profit calculation: finalized sales and sales returns use the same pre-tax net revenue basis; sales returns reverse both revenue and the recognized historical cost. Exact recognized-cost snapshots take precedence, with historical unit-cost fallback for eligible legacy rows; unknown historical costs keep the report explicitly incomplete.
+- [x] Cross-checked `V8IntegrationTest.test_gross_profit_uses_each_item_purchase_cost_and_reverses_sales_returns`: covers different margins, sales-return sign reversal, discount plus tax (expected gross profit 40 from 90 net revenue less 50 cost), unknown legacy cost, exact large-Long snapshots, and aggregate net sales.
+- [x] Cross-checked `test_purchase_discount_and_tax_recoverability_are_reflected_in_inventory_costs`: purchase discount is allocated across inventory lines; non-recoverable purchase tax is capitalized into inventory cost while recoverable tax is excluded.
+- [x] Cross-checked per-invoice tax isolation test: editing one invoice's rate/amount leaves another invoice's tax fields unchanged.
+- [x] No new source defect established in this focused review. No application source or test change was justified; no duplicate tests were added.
+- [~] Physical-device acceptance remains open for report presentation, date filters, and per-invoice profit readability. This code/test review does not certify screen layout or real-device behavior.
+- [x] CI Run #1280 (`49428883126`), attempt 2, completed successfully on `67b0c31fd7383240f0d9a3bf47f18d7bc299c5dc`: Unit tests PASS and Build debug APK PASS. Attempt 1's APK build was blocked by Maven Central HTTP 429; the targeted retry succeeded without source changes. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49428883126.
+- No application source, database schema, ZIP files, other branches, or `main` were changed by this read-only audit pass.
