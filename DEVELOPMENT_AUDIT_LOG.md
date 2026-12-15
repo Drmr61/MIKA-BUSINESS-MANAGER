@@ -782,3 +782,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1283 (`49622470152`) completed successfully for `a8763dc94c910a8d4db450e3932d0c9b09edecb4`: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49622470152.
 - [~] Physical-device acceptance remains outside this restore-only audit; this pass verifies repository logic and automated coverage, not an actual cross-device phone restore.
 - No application source, database schema, ZIP files, other branches, or `main` were changed by this audit.
+
+
+## Return-invoice cross-device restore — focused mapping audit (2026-12-16)
+- [x] Re-read `BackupHelper.kt` invoice restore and item-link mapping at commit `9a4b0b9745f7587987ade0452e3406e1c8607f12`.
+- [x] Verified `upsertInvoicesDirect` processes source invoices before return invoices and builds an incoming-to-local invoice ID map for every invoice type. A return's `sourceInvoiceId` is remapped through that map before insertion.
+- [x] Verified source invoice-item references are resolved against the mapped invoice ID and a unique local source line. When a referenced source line cannot be uniquely matched, restore fails closed instead of attaching the return to an arbitrary row.
+- [x] Re-read `test_cross_device_restore_remaps_sales_return_invoice_and_source_item_ids` and `test_cross_device_restore_rejects_ambiguous_source_invoice_item_mapping`; they cover different local invoice/item IDs and ambiguity rejection.
+- [x] Re-read purchase-return domain tests `test_purchase_return_is_linked_prorated_and_cannot_exceed_original_quantity` and `test_purchase_return_rejects_wrong_supplier_and_unlinked_source_line`, plus purchase-return edit/reversal and settlement coverage.
+- [~] No implementation defect was demonstrated in the shared restore mapping. However, the current cross-device return-specific regression tests exercise sales returns, not a purchase-return fixture with a remapped supplier, source purchase invoice, and source purchase line. Add a dedicated purchase-return cross-device restore regression before marking this coverage fully closed; do not infer a failure from the missing test alone.
+- [x] CI Run #1284 (`49639909975`) completed successfully for `9a4b0b9745f7587987ade0452e3406e1c8607f12`: Unit tests PASS and Build debug APK PASS, including APK artifact upload. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49639909975.
+- [~] Physical-device restore acceptance remains open; this audit validates source logic and automated tests only.
+- No application source, database schema, ZIP files, other branches, or `main` were changed in this audit.
