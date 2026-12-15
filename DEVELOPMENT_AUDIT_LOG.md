@@ -794,3 +794,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1284 (`49639909975`) completed successfully for `9a4b0b9745f7587987ade0452e3406e1c8607f12`: Unit tests PASS and Build debug APK PASS, including APK artifact upload. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49639909975.
 - [~] Physical-device restore acceptance remains open; this audit validates source logic and automated tests only.
 - No application source, database schema, ZIP files, other branches, or `main` were changed in this audit.
+
+
+## Purchase-return cross-device restore regression — CI verification (2026-12-16)
+- [x] Added `test_cross_device_restore_remaps_purchase_return_supplier_invoice_and_source_item_ids` to `V8IntegrationTest.kt`. The fixture uses different source/target supplier, purchase-invoice, and purchase-line IDs, then verifies that restore maps the return to the target supplier and target purchase/source-line IDs without duplicating the supplier or changing the target supplier balance.
+- [x] The change is test-only: one file changed, 145 lines added, no application implementation, schema, ZIP, or other file changes.
+- [x] Commit: `abfea7be15c91146c732e35b2694d9b4c552e69f` (`test(backup): cover cross-device purchase return mapping`).
+- [x] CI Run #1286 (`49653423115`) completed successfully for this commit. Unit tests: PASS. Build debug APK: PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49653423115.
+- [~] Physical-device acceptance remains open. Automated restore coverage does not replace installing the APK and testing a real backup restore between two devices.
+- [x] No changes to `main`; it remains at `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`. PR #1 remains open, draft, and unmerged.
