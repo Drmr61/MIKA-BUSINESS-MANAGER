@@ -803,3 +803,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1286 (`49653423115`) completed successfully for this commit. Unit tests: PASS. Build debug APK: PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49653423115.
 - [~] Physical-device acceptance remains open. Automated restore coverage does not replace installing the APK and testing a real backup restore between two devices.
 - [x] No changes to `main`; it remains at `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`. PR #1 remains open, draft, and unmerged.
+
+
+## Legacy reminder-date read-boundary — focused safety verification (2026-12-16)
+- [x] Re-read `BusinessViewModel.entryReminders` and `normalizeReminderDate`. Reminder candidates are compared only with canonical Jalali dates generated from the current date and the next three calendar days; note reminders are restricted to today's canonical date.
+- [x] Confirmed normalization converts Persian/Arabic digits, accepts slash/dash/dot separators, and zero-pads numeric year/month/day components. Non-numeric or incomplete components are returned without being converted into a valid current-day date key.
+- [x] Confirmed current note and installment write paths validate Jalali dates before persistence. Backup restore retains legacy note date strings as imported; this path does not silently convert an impossible month/day into a valid current-day date key, so no false reminder trigger was demonstrated.
+- [x] Reviewed `PersianDateHelper.normalizeAndValidateDate` and existing `PersianDateHelperTest` coverage for year bounds, month/day limits, leap-year Esfand, Persian/Arabic digits, and malformed values.
+- [x] No concrete legacy-data case or user-visible defect justified changing reminder matching or adding a defensive data migration. No source or test change was made; preserve historical imported values rather than rewriting them during reminder evaluation.
+- [~] Legacy malformed reminder rows are not separately surfaced as data-quality warnings. Keep this low-priority unless actual imported data demonstrates a need; invalid dates do not match the valid current-date reminder keys.
+- [x] Read-only audit performed against branch commit `978707470b77c3efa84b65f1777afe31796b75b4`; CI Run #1287 (`49654707151`) had already passed both Unit tests and Build debug APK.
+- [x] No ZIP files, schema, application code, `main`, or PR state changed in this audit.
