@@ -846,3 +846,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] Source implementation remains pending a dedicated audit of ledger posting, invoice payment links, supplier settlement, cheque custody/status transitions, replacement receipts, partial settlement, and idempotent reversal. Business-rule confirmation alone does not prove current implementation.
 - [x] CI Run #1290 (49660702961) completed successfully for 6d285f7f0c90d7726158d1500e0dce3f638ec672: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49660702961.
 - [x] This commit records the confirmed business rule only; no application source, database schema, ZIP files, main, or other branches were changed. PR #1 remains open, draft, and unmerged.
+
+
+## Returned customer cheque — unresolved custody register requirement (2026-12-16)
+- [x] Owner confirmed that when a supplier/transferee returns a previously transferred customer cheque, the cheque remains physically with the business and the customer's receivable is reopened for the returned amount.
+- [x] The returned cheque must remain in a dedicated **"چک‌های بلاتکلیف" (unresolved cheques)** list until a real resolution event is recorded. Supplier settlement/credit is an independent supplier-account event and must not remove the cheque from this list.
+- [x] The unresolved item must retain links to the original customer receipt, original cheque, transfer-to-recipient event, recipient-return event, and any supplier settlement reference. Preserve the full history; do not overwrite the original transfer or conflate recipient-return with bank bounce.
+- [x] Remove the cheque from unresolved status only after a recorded resolution: original cheque is actually cleared, customer pays/replaces the amount through a separately linked settlement event, or an explicitly authorized and traceable return/disposition is recorded. Returning physical custody to the customer does not by itself erase the reopened customer debt.
+- [!] Implementation audit remains open: verify transactionally correct customer-ledger reopening, independent supplier settlement, distinct cheque status/custody, unresolved-list query/UI, linked replacement payments (including partial payments), and idempotent/rollback-safe resolution. No implementation is inferred from this requirement record.
+- [x] CI Run #1291 (49663129992) completed successfully for 52ee624f93ba63f72f801e17cd3ec31cd55dab11: Unit tests PASS and Build debug APK PASS. Run URL: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/49663129992.
+- [x] This audit-only update changes no application source, schema, ZIP files, main, or other branches. PR #1 remains open, draft, and unmerged.
