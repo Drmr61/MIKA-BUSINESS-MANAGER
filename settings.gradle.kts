@@ -34,6 +34,9 @@ dependencyResolutionManagement {
       name = "MavenCentralGoogleMirror"
       content {
         includeGroup("org.robolectric")
+        // Protobuf runtime utilities are also fetched from Maven Central;
+        // route them through the mirror to avoid Maven Central HTTP 429s in CI.
+        includeGroup("com.google.protobuf")
       }
     }
     google()
