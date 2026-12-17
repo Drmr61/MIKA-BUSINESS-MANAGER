@@ -1119,3 +1119,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Compared the error with settings.gradle.kts: the Google Maven Central mirror already covers Robolectric and Kotlin/KSP plugin groups, but the dependency repository filter did not include com.google.protobuf, so Gradle fell through to repo.maven.apache.org.
 - [x] Applied a targeted repository-routing correction: include com.google.protobuf in the existing Google Maven Central mirror dependency content filter. No application source or business logic changed.
 - [~] Awaiting CI verification of the mirror correction. Do not treat the APK build as successful until both Unit tests and Build debug APK pass on the new commit.
+
+## Returned-cheque ledger schema foundation (2026-12-17)
+- [x] Verified CI run #1307 (49944627073) on commit d8e14025d192f68caaa88bc2bcca742f6c2839bc: Unit tests and Build debug APK both completed successfully.
+- [x] Re-fetched current source and confirmed database schema 22, current transfer ledger without foreign keys, and transaction model without a structured returned-cheque event link.
+- [x] Added Room entities for returned-cheque cases and append-only case events, including restrictive references to customer, original/replacement cheque, transfer record, case, and reversal event. Added unique original cheque, idempotency, replacement receipt, reversal, and transaction-event constraints.
+- [x] Added read/query and ABORT-only insert DAO operations; only the case projection has an update operation. Event update/delete APIs are intentionally absent.
+- [x] Added migration 22-to-23 and registered it in Room. It creates the two ledger tables and adds a nullable unique structured event link to financial_transactions without rewriting legacy transaction rows.
+- [x] Added a Robolectric migration test covering legacy transaction preservation, valid linked case/event/transaction insertion, duplicate idempotency rejection, restrictive case deletion, and FK/index presence.
+- [~] This commit is the schema foundation only. No posting/reversal service or UI is enabled yet. Backup format remains v5 until export plus fully remapped atomic restore for case/event identities is implemented and tested; do not enable case creation before that follow-up is complete.

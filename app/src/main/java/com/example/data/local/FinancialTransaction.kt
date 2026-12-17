@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
@@ -11,7 +12,17 @@ import androidx.room.PrimaryKey
         Index(value = ["customerId"]),
         Index(value = ["bankAccountId"]),
         Index(value = ["toBankAccountId"]),
-        Index(value = ["invoicePaymentId"])
+        Index(value = ["invoicePaymentId"]),
+        Index(value = ["returnedChequeCaseEventId"], unique = true)
+    ],
+    foreignKeys = [
+        ForeignKey(
+            entity = ReturnedChequeCaseEvent::class,
+            parentColumns = ["id"],
+            childColumns = ["returnedChequeCaseEventId"],
+            onDelete = ForeignKey.RESTRICT,
+            onUpdate = ForeignKey.NO_ACTION
+        )
     ]
 )
 data class FinancialTransaction(
@@ -33,5 +44,7 @@ data class FinancialTransaction(
     // Exact source payment row; null for legacy or non-invoice transactions.
     val invoicePaymentId: Long? = null,
     // Destination account for a single-row inter-account transfer; null for other transactions.
-    val toBankAccountId: Long? = null
+    val toBankAccountId: Long? = null,
+    // Structured link to an immutable returned-cheque case event; description is not authoritative.
+    val returnedChequeCaseEventId: Long? = null
 )

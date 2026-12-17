@@ -29,9 +29,11 @@ import kotlinx.coroutines.launch
         AuditLog::class,
         InventoryCostBalance::class,
         InventoryCostMovement::class,
-        ChequeTransferRecord::class
+        ChequeTransferRecord::class,
+        ReturnedChequeCase::class,
+        ReturnedChequeCaseEvent::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -48,6 +50,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun auditLogDao(): AuditLogDao
     abstract fun inventoryCostDao(): InventoryCostDao
     abstract fun chequeTransferDao(): ChequeTransferDao
+    abstract fun returnedChequeCaseDao(): ReturnedChequeCaseDao
 
     companion object {
         @Volatile
@@ -694,6 +697,71 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+
+        /**
+         * Adds an append-only returned-cheque case ledger. Legacy cheque, transfer,
+         * customer, and transaction rows are intentionally left untouched.
+         */
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `returned_cheque_cases` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `originalChequeId` INTEGER NOT NULL,
+                        `customerId` INTEGER NOT NULL,
+                        `originalChequeNumberSnapshot` TEXT NOT NULL,
+                        `drawerNameSnapshot` TEXT NOT NULL,
+                        `faceAmount` INTEGER NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `openedAt` INTEGER NOT NULL,
+                        `openedDateShamsi` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        FOREIGN KEY(`originalChequeId`) REFERENCES `cheques`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`customerId`) REFERENCES `customers`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_returned_cheque_cases_originalChequeId` ON `returned_cheque_cases` (`originalChequeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_cases_customerId` ON `returned_cheque_cases` (`customerId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_cases_state` ON `returned_cheque_cases` (`state`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_cases_updatedAt` ON `returned_cheque_cases` (`updatedAt`)")
+
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `returned_cheque_case_events` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        `caseId` INTEGER NOT NULL,
+                        `eventType` TEXT NOT NULL,
+                        `amount` INTEGER,
+                        `effectiveAt` INTEGER NOT NULL,
+                        `effectiveDateShamsi` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `idempotencyKey` TEXT NOT NULL,
+                        `originalChequeId` INTEGER,
+                        `replacementChequeId` INTEGER,
+                        `sourceTransferRecordId` INTEGER,
+                        `reversesEventId` INTEGER,
+                        `actor` TEXT NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `note` TEXT NOT NULL,
+                        FOREIGN KEY(`caseId`) REFERENCES `returned_cheque_cases`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`originalChequeId`) REFERENCES `cheques`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`replacementChequeId`) REFERENCES `cheques`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`sourceTransferRecordId`) REFERENCES `cheque_transfer_records`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT,
+                        FOREIGN KEY(`reversesEventId`) REFERENCES `returned_cheque_case_events`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_case_events_caseId_effectiveAt_id` ON `returned_cheque_case_events` (`caseId`, `effectiveAt`, `id`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_returned_cheque_case_events_idempotencyKey` ON `returned_cheque_case_events` (`idempotencyKey`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_returned_cheque_case_events_replacementChequeId` ON `returned_cheque_case_events` (`replacementChequeId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_returned_cheque_case_events_reversesEventId` ON `returned_cheque_case_events` (`reversesEventId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_case_events_eventType` ON `returned_cheque_case_events` (`eventType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_case_events_originalChequeId` ON `returned_cheque_case_events` (`originalChequeId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_returned_cheque_case_events_sourceTransferRecordId` ON `returned_cheque_case_events` (`sourceTransferRecordId`)")
+
+                db.execSQL("ALTER TABLE `financial_transactions` ADD COLUMN `returnedChequeCaseEventId` INTEGER REFERENCES `returned_cheque_case_events`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_financial_transactions_returnedChequeCaseEventId` ON `financial_transactions` (`returnedChequeCaseEventId`)")
+            }
+        }
         val MIGRATION_13_14 = object : Migration(13, 14) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("""
@@ -819,7 +887,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_18_19,
                         MIGRATION_19_20,
                         MIGRATION_20_21,
-                        MIGRATION_21_22
+                        MIGRATION_21_22,
+                        MIGRATION_22_23
                     )
                     .addCallback(DatabaseCallback())
                     .build()
