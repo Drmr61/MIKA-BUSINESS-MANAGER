@@ -39,6 +39,13 @@ fun InvoicePreviewDialog(
     val invoice = data.invoice
     val items = data.items
     val currency = settings.currency
+    val invoiceTypeLabel = when (invoice.type) {
+        "فروش" -> "فروش"
+        "خرید" -> "خرید"
+        "برگشت_فروش" -> "برگشت از فروش"
+        "برگشت_خرید" -> "برگشت از خرید"
+        else -> invoice.type
+    }
 
     var showCancelConfirm by remember { mutableStateOf(false) }
 
@@ -119,7 +126,7 @@ fun InvoicePreviewDialog(
                                             color = MaterialTheme.colorScheme.primary
                                         )
                                         Text(
-                                            text = "نوع: فاکتور ${invoice.type}",
+                                            text = "نوع: فاکتور $invoiceTypeLabel",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -238,6 +245,7 @@ fun InvoicePreviewDialog(
                                                 "کارتخوان" -> "• کارتخوان (${p.bankAccountTitle})"
                                                 "حواله_بانکی" -> "• حواله بانکی (${p.bankAccountTitle})"
                                                 "چک" -> "• چک صیادی (${p.trackingNumber})"
+                                                "چک_دریافتی" -> if (p.trackingNumber.isNotBlank()) "• خرج چک دریافتی مشتری (${p.trackingNumber})" else "• خرج چک دریافتی مشتری"
                                                 else -> "• ${p.method}"
                                             }
                                             Text(methodLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -318,7 +326,7 @@ fun InvoicePreviewDialog(
                     }
                 }
 
-                if (invoice.status != "باطل شده") {
+                if (invoice.status != "باطل شده" && invoice.type !in listOf("فروش", "برگشت_فروش")) {
                     Spacer(modifier = Modifier.height(6.dp))
                     TextButton(onClick = { showCancelConfirm = true }, modifier = Modifier.align(Alignment.End)) {
                         Text("ابطال این فاکتور (بازگشت کالا و حساب)", color = RoseExpense, fontSize = 11.sp)

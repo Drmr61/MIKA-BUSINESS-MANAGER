@@ -34,8 +34,20 @@ interface CustomerDao {
     @Delete
     suspend fun deleteCustomer(customer: Customer)
 
-    @Query("UPDATE customers SET currentBalance = currentBalance + :delta WHERE id = :id")
-    suspend fun adjustCustomerBalance(id: Long, delta: Long)
+    @Query("""
+        UPDATE customers
+        SET currentBalance = currentBalance + :delta
+        WHERE id = :id
+          AND currentBalance <= CASE
+              WHEN :delta > 0 THEN 9223372036854775807 - :delta
+              ELSE 9223372036854775807
+          END
+          AND currentBalance >= CASE
+              WHEN :delta < 0 THEN -9223372036854775807 - 1 - :delta
+              ELSE -9223372036854775807 - 1
+          END
+    """)
+    suspend fun adjustCustomerBalance(id: Long, delta: Long): Int
 
     @Query("SELECT * FROM customers WHERE name LIKE '%' || :query || '%' OR phone LIKE '%' || :query || '%' OR code LIKE '%' || :query || '%'")
     fun searchCustomers(query: String): Flow<List<Customer>>

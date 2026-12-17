@@ -84,7 +84,7 @@ fun LockScreen(
 
             val promptInfo = BiometricPrompt.PromptInfo.Builder()
                 .setTitle("ورود با اثر انگشت")
-                .setSubtitle("مدیریت کسب و کار میکا")
+                .setSubtitle("حسابداری هوش مصنوعی میکا")
                 .setNegativeButtonText("ورود با رمز عبور")
                 .build()
 
