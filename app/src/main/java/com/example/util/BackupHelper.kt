@@ -849,6 +849,184 @@ object BackupHelper {
         }
     }
 
+    /**
+     * Validate the versioned JSON envelope before opening a database transaction.
+     * Legacy v1-v5 backups remain valid without returned-cheque ledger arrays.
+     * Version 6 is fail-closed because silently dropping these append-only facts
+     * would corrupt the returned-cheque audit trail.
+     */
+    private fun validateBackupStructureForVersion(root: JSONObject) {
+        fun readVersion(key: String): Int? {
+            if (!root.has(key)) return null
+            val raw = root.get(key)
+            require(raw is Number) { "شماره نسخهٔ فایل پشتیبان معتبر نیست." }
+            val value = raw.toString().toIntOrNull()
+                ?: throw IllegalArgumentException("شماره نسخهٔ فایل پشتیبان باید عدد صحیح باشد.")
+            require(value >= 1) { "شماره نسخهٔ فایل پشتیبان معتبر نیست." }
+            return value
+        }
+
+        val version = readVersion("version")
+        val schemaVersion = readVersion("schemaVersion")
+        require(version == null || schemaVersion == null || version == schemaVersion) {
+            "نسخه و نسخهٔ ساختار فایل پشتیبان با هم سازگار نیستند."
+        }
+        val effectiveVersion = version ?: schemaVersion ?: 1
+        require(effectiveVersion <= 6) { "نسخهٔ فایل پشتیبان از این برنامه جدیدتر است." }
+
+        fun requiredArray(key: String): JSONArray {
+            require(root.has(key) && !root.isNull(key)) {
+                "بخش ضروری «$key» در نسخهٔ ۶ وجود ندارد."
+            }
+            return root.optJSONArray(key)
+                ?: throw IllegalArgumentException("ساختار بخش «$key» معتبر نیست.")
+        }
+
+        fun objectRows(array: JSONArray, key: String): List<JSONObject> =
+            (0 until array.length()).map { index ->
+                array.optJSONObject(index)
+                    ?: throw IllegalArgumentException("رکورد شمارهٔ ${index + 1} در بخش «$key» معتبر نیست.")
+            }
+
+        fun requiredLong(obj: JSONObject, key: String, positive: Boolean = false): Long {
+            require(obj.has(key) && !obj.isNull(key)) { "فیلد ضروری «$key» وجود ندارد." }
+            val raw = obj.get(key)
+            require(raw is Number) { "نوع فیلد «$key» معتبر نیست." }
+            val value = raw.toString().toLongOrNull()
+                ?: throw IllegalArgumentException("فیلد «$key» باید عدد صحیح باشد.")
+            require(!positive || value > 0L) { "مقدار فیلد «$key» باید مثبت باشد." }
+            return value
+        }
+
+        fun requiredText(obj: JSONObject, key: String, nonBlank: Boolean = false): String {
+            require(obj.has(key) && !obj.isNull(key)) { "فیلد ضروری «$key» وجود ندارد." }
+            val raw = obj.get(key)
+            require(raw is String) { "نوع فیلد «$key» معتبر نیست." }
+            require(!nonBlank || raw.isNotBlank()) { "فیلد «$key» نمی‌تواند خالی باشد." }
+            return raw
+        }
+
+        fun optionalPositiveLong(obj: JSONObject, key: String) {
+            if (obj.has(key) && !obj.isNull(key)) requiredLong(obj, key, positive = true)
+        }
+
+        if (effectiveVersion < 6) {
+            listOf("returned_cheque_cases", "returned_cheque_case_events").forEach { key ->
+                if (root.has(key) && !root.isNull(key)) {
+                    val array = root.optJSONArray(key)
+                        ?: throw IllegalArgumentException("ساختار بخش «$key» در فایل پشتیبان معتبر نیست.")
+                    objectRows(array, key)
+                }
+            }
+            return
+        }
+
+        val cases = objectRows(requiredArray("returned_cheque_cases"), "returned_cheque_cases")
+        val events = objectRows(requiredArray("returned_cheque_case_events"), "returned_cheque_case_events")
+        val transactions = objectRows(requiredArray("transactions"), "transactions")
+
+        val caseIds = HashSet<Long>()
+        val caseChequeIds = HashMap<Long, Long>()
+        val originalChequeIds = HashSet<Long>()
+        for (caseRow in cases) {
+            val id = requiredLong(caseRow, "id", positive = true)
+            require(caseIds.add(id)) { "شناسهٔ پروندهٔ چک برگشتی تکراری است." }
+            val originalChequeId = requiredLong(caseRow, "originalChequeId", positive = true)
+            require(originalChequeIds.add(originalChequeId)) { "برای یک چک بیش از یک پروندهٔ برگشتی ثبت شده است." }
+            requiredLong(caseRow, "customerId", positive = true)
+            requiredText(caseRow, "originalChequeNumberSnapshot")
+            requiredText(caseRow, "drawerNameSnapshot")
+            requiredLong(caseRow, "faceAmount", positive = true)
+            requiredText(caseRow, "currency", nonBlank = true)
+            requiredLong(caseRow, "openedAt")
+            requiredText(caseRow, "openedDateShamsi", nonBlank = true)
+            val state = requiredText(caseRow, "state", nonBlank = true)
+            require(state in setOf(
+                ReturnedChequeCaseState.OPEN_UNRESOLVED,
+                ReturnedChequeCaseState.PARTIALLY_SETTLED,
+                ReturnedChequeCaseState.AWAITING_EXCESS_DISPOSITION,
+                ReturnedChequeCaseState.FINANCIALLY_SETTLED_INSTRUMENT_PENDING,
+                ReturnedChequeCaseState.CLOSED
+            )) { "وضعیت پروندهٔ چک برگشتی ناشناخته است." }
+            requiredLong(caseRow, "updatedAt")
+            caseChequeIds[id] = originalChequeId
+        }
+
+        val eventIds = HashSet<Long>()
+        val idempotencyKeys = HashSet<String>()
+        val replacementChequeIds = HashSet<Long>()
+        val reversedEventIds = HashSet<Long>()
+        val eventCaseIds = HashMap<Long, Long>()
+        val allowedEventTypes = setOf(
+            ReturnedChequeCaseEventType.RETURNED_BY_ENDORSER_TO_BUSINESS,
+            ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            ReturnedChequeCaseEventType.SUPPLIER_SETTLEMENT,
+            ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_RECEIVED,
+            ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_CLEARED,
+            ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_BANK_RETURNED,
+            ReturnedChequeCaseEventType.ORIGINAL_CHEQUE_CLEARED,
+            ReturnedChequeCaseEventType.ORIGINAL_CHEQUE_BANK_RETURNED,
+            ReturnedChequeCaseEventType.EXCESS_CREDITED_TO_CUSTOMER,
+            ReturnedChequeCaseEventType.EXCESS_REFUNDED_TO_CUSTOMER,
+            ReturnedChequeCaseEventType.ORIGINAL_CHEQUE_RETURNED_TO_CUSTOMER
+        )
+        for (eventRow in events) {
+            val id = requiredLong(eventRow, "id", positive = true)
+            require(eventIds.add(id)) { "شناسهٔ رویداد چک برگشتی تکراری است." }
+            val caseId = requiredLong(eventRow, "caseId", positive = true)
+            eventCaseIds[id] = caseId
+            val eventType = requiredText(eventRow, "eventType", nonBlank = true)
+            require(eventType in allowedEventTypes) { "نوع رویداد چک برگشتی ناشناخته است." }
+            if (eventRow.has("amount") && !eventRow.isNull("amount")) {
+                requiredLong(eventRow, "amount", positive = true)
+            }
+            requiredLong(eventRow, "effectiveAt")
+            requiredText(eventRow, "effectiveDateShamsi", nonBlank = true)
+            requiredLong(eventRow, "createdAt")
+            val idempotencyKey = requiredText(eventRow, "idempotencyKey", nonBlank = true)
+            require(idempotencyKeys.add(idempotencyKey)) { "کلید یکتای یک رویداد چک برگشتی تکراری است." }
+            optionalPositiveLong(eventRow, "originalChequeId")
+            optionalPositiveLong(eventRow, "replacementChequeId")
+            optionalPositiveLong(eventRow, "sourceTransferRecordId")
+            optionalPositiveLong(eventRow, "reversesEventId")
+            listOf("actor", "source", "note").forEach { field ->
+                if (eventRow.has(field) && !eventRow.isNull(field)) requiredText(eventRow, field)
+            }
+            if (eventRow.has("replacementChequeId") && !eventRow.isNull("replacementChequeId")) {
+                val replacementId = requiredLong(eventRow, "replacementChequeId", positive = true)
+                require(replacementChequeIds.add(replacementId)) { "چک جایگزین به بیش از یک رویداد متصل شده است." }
+            }
+            if (eventRow.has("reversesEventId") && !eventRow.isNull("reversesEventId")) {
+                val reversedId = requiredLong(eventRow, "reversesEventId", positive = true)
+                require(reversedEventIds.add(reversedId)) { "یک رویداد بیش از یک بار معکوس شده است." }
+            }
+        }
+
+        events.forEach { eventRow ->
+            val caseId = requiredLong(eventRow, "caseId", positive = true)
+            require(caseId in caseIds) { "رویداد چک برگشتی به پروندهٔ موجود در فایل پشتیبان متصل نیست." }
+            if (eventRow.has("originalChequeId") && !eventRow.isNull("originalChequeId")) {
+                require(requiredLong(eventRow, "originalChequeId", positive = true) == caseChequeIds[caseId]) {
+                    "رویداد به چک اصلی پروندهٔ دیگری اشاره می‌کند."
+                }
+            }
+            if (eventRow.has("reversesEventId") && !eventRow.isNull("reversesEventId")) {
+                val reversedId = requiredLong(eventRow, "reversesEventId", positive = true)
+                require(reversedId in eventIds && reversedId != requiredLong(eventRow, "id", positive = true)) {
+                    "ارجاع رویداد معکوس‌شده معتبر نیست."
+                }
+                require(eventCaseIds[reversedId] == caseId) { "رویداد معکوس‌شده متعلق به پروندهٔ دیگری است." }
+            }
+        }
+
+        transactions.forEach { transaction ->
+            if (transaction.has("returnedChequeCaseEventId") && !transaction.isNull("returnedChequeCaseEventId")) {
+                val eventId = requiredLong(transaction, "returnedChequeCaseEventId", positive = true)
+                require(eventId in eventIds) { "تراکنش مالی به رویداد چک برگشتی موجود در فایل پشتیبان متصل نیست." }
+            }
+        }
+    }
+
     private fun rejectIdentityConflicts(root: JSONObject, currentData: Map<String, Any>) {
         // REPLACE inserts can silently discard an earlier item when a malformed backup
         // repeats a primary key inside the same JSON array. Validate the incoming file
@@ -1353,6 +1531,7 @@ object BackupHelper {
     suspend fun restoreBackupFromJson(jsonString: String, repository: BusinessRepository): Boolean {
         return try {
             val root = JSONObject(jsonString)
+            validateBackupStructureForVersion(root)
 
             // Keep the preflight snapshot, identity-conflict checks, and every restore
             // write in one transaction so concurrent changes cannot invalidate the

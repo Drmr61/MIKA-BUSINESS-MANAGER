@@ -153,6 +153,82 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_accepts_legacy_v5_without_returned_cheque_arrays() {
+        val legacy = JSONObject().put("version", 5).put("schemaVersion", 5)
+        assertTrue(BackupHelper.restoreBackupFromJson(legacy.toString(), repository))
+    }
+
+    @Test
+    fun test_v6_restore_rejects_missing_returned_cheque_arrays_before_any_write() {
+        val before = repository.getSettingsDirect()
+        val backup = JSONObject()
+            .put("version", 6)
+            .put("schemaVersion", 6)
+            .put("settings", JSONObject().put("businessName", "نباید اعمال شود"))
+            .put("transactions", JSONArray())
+            .put("returned_cheque_cases", JSONArray())
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(before, repository.getSettingsDirect())
+    }
+
+    @Test
+    fun test_v6_restore_rejects_wrong_array_type_and_malformed_case_before_any_write() {
+        val before = repository.getSettingsDirect()
+        val wrongType = JSONObject()
+            .put("version", 6).put("schemaVersion", 6)
+            .put("settings", JSONObject().put("businessName", "نباید اعمال شود"))
+            .put("returned_cheque_cases", "not-an-array")
+            .put("returned_cheque_case_events", JSONArray())
+            .put("transactions", JSONArray())
+        assertFalse(BackupHelper.restoreBackupFromJson(wrongType.toString(), repository))
+        assertEquals(before, repository.getSettingsDirect())
+
+        val malformedRow = JSONObject()
+            .put("version", 6).put("schemaVersion", 6)
+            .put("settings", JSONObject().put("businessName", "نباید اعمال شود"))
+            .put("returned_cheque_cases", JSONArray().put(JSONObject().put("id", 1)))
+            .put("returned_cheque_case_events", JSONArray())
+            .put("transactions", JSONArray())
+        assertFalse(BackupHelper.restoreBackupFromJson(malformedRow.toString(), repository))
+        assertEquals(before, repository.getSettingsDirect())
+    }
+
+    @Test
+    fun test_v6_restore_rejects_event_with_missing_case_reference_before_any_write() {
+        val before = repository.getSettingsDirect()
+        val caseRow = JSONObject()
+            .put("id", 1L)
+            .put("originalChequeId", 10L)
+            .put("customerId", 20L)
+            .put("originalChequeNumberSnapshot", "CHK-10")
+            .put("drawerNameSnapshot", "مشتری آزمون")
+            .put("faceAmount", 1_000L)
+            .put("currency", "IRR")
+            .put("openedAt", 100L)
+            .put("openedDateShamsi", "1405/10/01")
+            .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED)
+            .put("updatedAt", 100L)
+        val eventRow = JSONObject()
+            .put("id", 2L)
+            .put("caseId", 999L)
+            .put("eventType", ReturnedChequeCaseEventType.RETURNED_BY_ENDORSER_TO_BUSINESS)
+            .put("effectiveAt", 110L)
+            .put("effectiveDateShamsi", "1405/10/02")
+            .put("createdAt", 110L)
+            .put("idempotencyKey", "case-1-returned")
+        val backup = JSONObject()
+            .put("version", 6).put("schemaVersion", 6)
+            .put("settings", JSONObject().put("businessName", "نباید اعمال شود"))
+            .put("returned_cheque_cases", JSONArray().put(caseRow))
+            .put("returned_cheque_case_events", JSONArray().put(eventRow))
+            .put("transactions", JSONArray())
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(before, repository.getSettingsDirect())
+    }
+
+    @Test
     fun test_restore_refuses_conflicting_customer_id_without_overwriting_current_data_1(): Unit = runBlocking {
         val customerId = repository.saveCustomer(
             Customer(name = "مشتری فعلی", phone = "09120000001", code = "CUS-001", currentBalance = 750_000L)

@@ -1196,6 +1196,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Source was changed only on `review/negative-stock-warning`; main, PR merge state, ZIP files, and other branches were not changed or deleted.
 
 
+## Returned-cheque v6 version-aware preflight (2026-12-19)
+- [x] Verified CI run #1315 for exact HEAD `eca49f64c3ed8dfc05ac47647c4e9defcb5232e3`: workflow success; Unit tests and Build debug APK both completed successfully, including APK upload. Run: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/50532296583.
+- [x] Refreshed branch, main, and PR state before implementation: working branch HEAD is `eca49f64c3ed8dfc05ac47647c4e9defcb5232e3`; main remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.
+- [x] Added a version-aware JSON structure preflight immediately after parsing and before opening the Room transaction. Versions 1-5 remain compatible when returned-cheque arrays are absent; conflicting version/schemaVersion values, unsupported future versions, and malformed optional legacy arrays fail closed.
+- [x] For v6, preflight requires both returned-cheque arrays and the transactions array; validates object rows, required case/event fields and types, known states/event types, positive identities and references, unique case/event IDs, original-cheque ownership, idempotency keys, replacement-cheque links and reversal links, case ownership, reversal ownership, and transaction-to-event references.
+- [x] Added Robolectric tests for v5 compatibility, v6 missing arrays, wrong array type, malformed case row, and unresolved event-to-case reference. Each rejected v6 fixture also verifies settings remain unchanged, proving rejection occurs before restore writes.
+- [~] This step intentionally does not bump the writer from v5 and does not implement case/event insertion or serialization. Those remain blocked until identity mapping and dependency-safe restore are implemented.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.
+
 ## Returned-cheque backup v6 restore-readiness deep audit (2026-12-19)
 - [x] Verified CI run #1314 against exact HEAD `0f1d5e454ef1824d5fd4b757689eac505aa25110`: overall success; Unit tests and Build debug APK both completed successfully, including APK upload. Run: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/50531618859.
 - [x] Refreshed repository state: working branch HEAD remains `0f1d5e454ef1824d5fd4b757689eac505aa25110`; main remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged. No queued/in-progress run was present in the latest workflow list.
