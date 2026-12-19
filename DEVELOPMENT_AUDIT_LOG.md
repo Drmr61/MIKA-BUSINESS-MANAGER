@@ -1196,6 +1196,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Source was changed only on `review/negative-stock-warning`; main, PR merge state, ZIP files, and other branches were not changed or deleted.
 
 
+## Returned-cheque v6 preflight CI compile correction (2026-12-19)
+- [!] Run #1316 (`50533401428`) failed in `compileDebugUnitTestKotlin`; Build debug APK job passed and uploaded the APK. Unit test compilation failed because four new tests called suspend functions `restoreBackupFromJson` and `getSettingsDirect` outside a coroutine. Exact affected file: `app/src/test/java/com/example/V8IntegrationTest.kt`, lines 158-228.
+- [x] Inspected the existing integration-test convention: suspend-capable tests declare `(): Unit = runBlocking { ... }`; the file already imports `kotlinx.coroutines.runBlocking`.
+- [x] Updated the four newly added v5/v6 preflight tests to use the established `runBlocking` test pattern. No production source logic changed in this correction.
+- [~] Re-run Unit tests and Build debug APK on the correction commit; only mark the preflight tests verified after both jobs pass.
+- [x] Confirmed no CI run was queued or in progress before preparing this correction; main remains unchanged and PR #1 remains Draft/open/unmerged.
+
 ## Returned-cheque v6 version-aware preflight (2026-12-19)
 - [x] Verified CI run #1315 for exact HEAD `eca49f64c3ed8dfc05ac47647c4e9defcb5232e3`: workflow success; Unit tests and Build debug APK both completed successfully, including APK upload. Run: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/50532296583.
 - [x] Refreshed branch, main, and PR state before implementation: working branch HEAD is `eca49f64c3ed8dfc05ac47647c4e9defcb5232e3`; main remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.

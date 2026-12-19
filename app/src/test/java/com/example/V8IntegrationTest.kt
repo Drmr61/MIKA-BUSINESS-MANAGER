@@ -153,13 +153,13 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_restore_accepts_legacy_v5_without_returned_cheque_arrays() {
+    fun test_restore_accepts_legacy_v5_without_returned_cheque_arrays(): Unit = runBlocking {
         val legacy = JSONObject().put("version", 5).put("schemaVersion", 5)
         assertTrue(BackupHelper.restoreBackupFromJson(legacy.toString(), repository))
     }
 
     @Test
-    fun test_v6_restore_rejects_missing_returned_cheque_arrays_before_any_write() {
+    fun test_v6_restore_rejects_missing_returned_cheque_arrays_before_any_write(): Unit = runBlocking {
         val before = repository.getSettingsDirect()
         val backup = JSONObject()
             .put("version", 6)
@@ -173,7 +173,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_v6_restore_rejects_wrong_array_type_and_malformed_case_before_any_write() {
+    fun test_v6_restore_rejects_wrong_array_type_and_malformed_case_before_any_write(): Unit = runBlocking {
         val before = repository.getSettingsDirect()
         val wrongType = JSONObject()
             .put("version", 6).put("schemaVersion", 6)
@@ -195,7 +195,7 @@ class V8IntegrationTest {
     }
 
     @Test
-    fun test_v6_restore_rejects_event_with_missing_case_reference_before_any_write() {
+    fun test_v6_restore_rejects_event_with_missing_case_reference_before_any_write(): Unit = runBlocking {
         val before = repository.getSettingsDirect()
         val caseRow = JSONObject()
             .put("id", 1L)
