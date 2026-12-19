@@ -21,6 +21,7 @@ class BusinessRepository(private val database: AppDatabase) {
     private val loanDao = database.loanDao()
     private val auditLogDao = database.auditLogDao()
     private val inventoryCostDao = database.inventoryCostDao()
+    private val returnedChequeCaseDao = database.returnedChequeCaseDao()
 
     private suspend fun recordChequeTransfer(
         cheque: Cheque,
@@ -3165,6 +3166,14 @@ class BusinessRepository(private val database: AppDatabase) {
         chequeTransferDao.insertTransfers(records)
     }
 
+    suspend fun insertReturnedChequeCasesDirect(cases: List<ReturnedChequeCase>): List<Long> {
+        return returnedChequeCaseDao.insertCases(cases)
+    }
+
+    suspend fun appendReturnedChequeCaseEventsDirect(events: List<ReturnedChequeCaseEvent>): List<Long> {
+        return returnedChequeCaseDao.appendEvents(events)
+    }
+
     // --- ChequeBooks Operations ---
     suspend fun saveChequeBook(book: ChequeBook): Long = database.withTransaction {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }
@@ -3671,6 +3680,8 @@ class BusinessRepository(private val database: AppDatabase) {
             "settings" to sanitizedSettings,
             "cheques" to chequeDao.getAllChequesDirect(),
             "cheque_transfers" to chequeTransferDao.getAllTransfersDirect(),
+            "returned_cheque_cases" to returnedChequeCaseDao.getAllCasesDirect(),
+            "returned_cheque_case_events" to returnedChequeCaseDao.getAllEventsDirect(),
             "payments" to invoiceDao.getAllInvoicePaymentsDirect(),
             "cheque_books" to chequeBookDao.getAllChequeBooksDirect(),
             "notes" to noteDao.getAllNotesDirect(),

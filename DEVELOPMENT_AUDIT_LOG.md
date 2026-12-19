@@ -1162,3 +1162,11 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed v1-v5 compatibility can be preserved by treating absent case/event arrays and absent transaction event-link fields as empty/null; versions 1-5 must not be rejected solely because they lack the v6 fields. Conversely, a v6 file containing only some of the required case/event/transaction structures must be rejected as malformed, not partially restored.
 - [~] Implementation is not yet started. Remaining work: add case/event DAOs to repository snapshot and insertion methods; serialize v6 case/event rows and transaction event links; add strict v6 preflight validation and collision/idempotency logic; defer and restore case-linked transactions after events; add round-trip, cross-device remapping, legacy compatibility, and atomic rollback tests. Only then change writer version/schemaVersion to 6.
 - [x] This was a source-and-CI audit checkpoint only. No application source, tests, ZIP files, other branches, main, or PR merge state changed.
+
+
+## Returned-cheque backup repository foundation (2026-12-19)
+- [x] Verified CI run #1311 for exact branch HEAD `f97e460800898f1f36393443b853686c2cee86cd`: workflow completed successfully; Unit tests and Build debug APK both passed. Run: https://github.com/Drmr61/MIKA-BUSINESS-MANAGER/actions/runs/50526484248.
+- [x] Added the returned-cheque case DAO to the repository's atomic backup snapshot and exposed both case and event rows under dedicated snapshot keys. The snapshot still reads all tables inside the existing Room transaction.
+- [x] Added batch case/event insertion methods using the DAO's ABORT conflict policy, plus ordered direct snapshot reads. Existing single-row append methods remain unchanged; no event update/delete path was added.
+- [~] This is repository/DAO groundwork only. Backup JSON writer remains v5 and restore has not yet been extended; do not treat the data as safely transferable until v6 export, identity remapping, deferred transaction restore, and round-trip/legacy/rollback tests are complete.
+- [x] No schema version, writer version, posting logic, UI, main branch, other branch, ZIP file, or PR merge state was changed.

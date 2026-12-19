@@ -35,6 +35,18 @@ interface ReturnedChequeCaseDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun appendEvent(event: ReturnedChequeCaseEvent): Long
 
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCases(cases: List<ReturnedChequeCase>): List<Long>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun appendEvents(events: List<ReturnedChequeCaseEvent>): List<Long>
+
+    @Query("SELECT * FROM returned_cheque_cases ORDER BY id ASC")
+    suspend fun getAllCasesDirect(): List<ReturnedChequeCase>
+
+    @Query("SELECT * FROM returned_cheque_case_events ORDER BY id ASC")
+    suspend fun getAllEventsDirect(): List<ReturnedChequeCaseEvent>
+
     @Query("UPDATE returned_cheque_cases SET state = :state, updatedAt = :updatedAt WHERE id = :caseId")
     suspend fun updateProjection(caseId: Long, state: String, updatedAt: Long): Int
 }
