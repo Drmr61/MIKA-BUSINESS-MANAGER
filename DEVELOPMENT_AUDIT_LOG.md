@@ -1316,3 +1316,10 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Correct the fixture using explicit representative values; rerun both CI jobs. Do not start v6 writer/restore integration until this correction is green.
 - [x] Confirmed branch head was `adff277cd067ffb1b0fd20a8dba50ab4c47d7dcc`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`. PR #1 remains open and unmerged.
 - [x] No ZIP files or branches were deleted; no changes made to `main`.
+
+## CI failure correction — returned-cheque event dependency ordering (2026-12-20)
+- [x] Inspected Run #1326 (`50544097547`) on HEAD `68a6a4b3400ccd4711d8889432ca83df5ab179ce`: Build debug APK PASS; Unit tests had 353 tests with exactly one failure.
+- [x] Root cause: `planReturnedChequeEventRestore` required a reversal predecessor to appear in `eventMap`. That map intentionally contains only rows already existing on destination; newly planned predecessor rows have no local generated ID until insertion. A valid reversal chain was falsely rejected.
+- [~] Corrected topological readiness to use a separate processed-source-ID set; `eventMap` remains reserved for existing destination rows. New reversal rows retain the source predecessor ID for later remapping after insert.
+- [x] No v6 writer/restore integration claimed; keep emitted backup version unchanged until end-to-end implementation and tests.
+- [x] Main remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, unmerged. No ZIP files or branches deleted.

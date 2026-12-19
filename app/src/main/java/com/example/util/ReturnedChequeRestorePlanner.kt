@@ -147,6 +147,7 @@ internal fun planReturnedChequeEventRestore(
     }
     val pending = incomingEvents.associateBy { it.id }.toMutableMap()
     val eventMap = linkedMapOf<Long, Long>()
+    val processedSourceIds = mutableSetOf<Long>()
     val insertItems = mutableListOf<ReturnedChequeEventRestoreItem>()
 
     incomingEvents.forEach { event ->
@@ -165,7 +166,7 @@ internal fun planReturnedChequeEventRestore(
 
     while (pending.isNotEmpty()) {
         val ready = pending.values.filter { event ->
-            event.reversesEventId == null || event.reversesEventId in eventMap
+            event.reversesEventId == null || event.reversesEventId in processedSourceIds
         }.sortedWith(compareBy<ReturnedChequeCaseEvent> { it.effectiveAt }.thenBy { it.id })
         require(ready.isNotEmpty()) {
             "زنجیره ارجاع رویدادهای چک برگشتی دارای چرخه یا ارجاع حل‌نشده است."
@@ -194,6 +195,7 @@ internal fun planReturnedChequeEventRestore(
                     reversesSourceEventId = source.reversesEventId
                 )
             }
+            processedSourceIds += source.id
             pending.remove(source.id)
         }
     }
