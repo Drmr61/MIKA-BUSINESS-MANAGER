@@ -14,6 +14,8 @@ import com.example.util.BackupHelper
 import com.example.util.CurrencyFormatter
 import com.example.util.PersianDateHelper
 import com.example.util.planChequeTransferRestore
+import com.example.util.planReturnedChequeRestore
+import com.example.util.planReturnedChequeEventRestore
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateInvoiceGrossProfits
 import com.example.ui.viewmodel.calculateNetProfit
@@ -11375,6 +11377,102 @@ class V8IntegrationTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             planChequeTransferRestore(listOf(first.copy(recipientName = "تعارض")), listOf(first))
+        }
+    }
+
+    @Test
+    fun test_returned_cheque_case_restore_maps_cross_device_case_and_requires_exact_snapshot() {
+        val local = ReturnedChequeCase(
+            id = 41L, originalChequeId = 51L, customerId = 61L,
+            originalChequeNumberSnapshot = "CHK-51", drawerNameSnapshot = "مشتری",
+            faceAmount = 900_000L, currency = "IRR", openedAt = 100L,
+            openedDateShamsi = "1405/10/01"
+        )
+        val source = local.copy(id = 91L, state = ReturnedChequeCaseState.PARTIALLY_SETTLED, updatedAt = 500L)
+        val plan = planReturnedChequeRestore(listOf(source), listOf(local), emptyList(), emptyList(), emptyMap())
+        assertEquals(41L, plan.caseSourceToLocalId[91L])
+        assertTrue(plan.casesToInsert.isEmpty())
+
+        assertThrows(IllegalArgumentException::class.java) {
+            planReturnedChequeRestore(
+                listOf(source.copy(faceAmount = 901_000L)), listOf(local),
+                emptyList(), emptyList(), emptyMap()
+            )
+        }
+    }
+
+    @Test
+    fun test_returned_cheque_event_restore_maps_transfer_and_existing_idempotent_event() {
+        val localCase = ReturnedChequeCase(
+            id = 10L, originalChequeId = 20L, customerId = 30L,
+            originalChequeNumberSnapshot = "CHK-20", drawerNameSnapshot = "مشتری",
+            faceAmount = 1_000L, currency = "IRR", openedAt = 100L,
+            openedDateShamsi = "1405/10/01"
+        )
+        val sourceCase = localCase.copy(id = 110L)
+        val transfer = ChequeTransferRecord(id = 700L, chequeId = 20L, destinationType = ChequeTransferDestination.MANUAL)
+        val localEvent = ReturnedChequeCaseEvent(
+            id = 800L, caseId = 10L,
+            eventType = ReturnedChequeCaseEventType.RETURNED_BY_ENDORSER_TO_BUSINESS,
+            effectiveAt = 120L, effectiveDateShamsi = "1405/10/02",
+            createdAt = 121L, idempotencyKey = "return-event-1",
+            originalChequeId = 20L, sourceTransferRecordId = 700L
+        )
+        val sourceEvent = localEvent.copy(id = 900L, caseId = 110L, sourceTransferRecordId = 77L)
+        val casePlan = planReturnedChequeRestore(
+            listOf(sourceCase), listOf(localCase), listOf(sourceEvent), listOf(localEvent),
+            mapOf(77L to transfer.id)
+        )
+        val (toInsert, eventMap) = planReturnedChequeEventRestore(
+            listOf(sourceEvent), listOf(localEvent), casePlan.caseSourceToLocalId, mapOf(77L to transfer.id)
+        )
+        assertTrue(toInsert.isEmpty())
+        assertEquals(800L, eventMap[900L])
+    }
+
+    @Test
+    fun test_returned_cheque_event_restore_rejects_same_idempotency_key_with_different_payload() {
+        val localCase = ReturnedChequeCase(
+            id = 10L, originalChequeId = 20L, customerId = 30L,
+            originalChequeNumberSnapshot = "CHK-20", drawerNameSnapshot = "مشتری",
+            faceAmount = 1_000L, currency = "IRR", openedAt = 100L,
+            openedDateShamsi = "1405/10/01"
+        )
+        val localEvent = ReturnedChequeCaseEvent(
+            id = 800L, caseId = 10L,
+            eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            amount = 100L, effectiveAt = 120L, effectiveDateShamsi = "1405/10/02",
+            createdAt = 121L, idempotencyKey = "same-key"
+        )
+        val conflict = localEvent.copy(id = 900L, amount = 200L)
+        assertThrows(IllegalArgumentException::class.java) {
+            planReturnedChequeEventRestore(listOf(conflict), listOf(localEvent), mapOf(110L to 10L), emptyMap())
+        }
+    }
+
+    @Test
+    fun test_returned_cheque_event_restore_orders_reversal_dependencies_and_rejects_missing_transfer_map() {
+        val base = ReturnedChequeCaseEvent(
+            id = 100L, caseId = 10L,
+            eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            amount = 100L, effectiveAt = 120L, effectiveDateShamsi = "1405/10/02",
+            createdAt = 121L, idempotencyKey = "base-event"
+        )
+        val reversal = base.copy(
+            id = 101L, eventType = ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_BANK_RETURNED,
+            amount = null, effectiveAt = 130L, createdAt = 131L,
+            idempotencyKey = "reverse-event", reversesEventId = 100L
+        )
+        val (items, mapped) = planReturnedChequeEventRestore(
+            listOf(reversal, base), emptyList(), mapOf(10L to 20L), emptyMap()
+        )
+        assertEquals(listOf(100L, 101L), items.map { it.sourceId })
+        assertEquals(100L, items[1].reversesSourceEventId)
+        assertTrue(mapped.isEmpty())
+
+        val transferLinked = base.copy(id = 102L, idempotencyKey = "transfer-linked", sourceTransferRecordId = 55L)
+        assertThrows(IllegalArgumentException::class.java) {
+            planReturnedChequeEventRestore(listOf(transferLinked), emptyList(), mapOf(10L to 20L), emptyMap())
         }
     }
 
