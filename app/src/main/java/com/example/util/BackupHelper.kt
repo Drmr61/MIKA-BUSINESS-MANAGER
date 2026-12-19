@@ -671,6 +671,26 @@ object BackupHelper {
                     transfer.put("chequeId", mapped)
                 }
             }
+            // Returned-cheque lifecycle rows must follow the exact same cheque map.
+            // These are structured foreign keys, never inferred from cheque numbers
+            // or descriptions during restore.
+            root.optJSONArray("returned_cheque_cases")?.let { cases ->
+                for (index in 0 until cases.length()) {
+                    val case = cases.optJSONObject(index) ?: continue
+                    val sourceId = case.optLong("originalChequeId", 0L)
+                    chequeIdMap[sourceId]?.let { case.put("originalChequeId", it) }
+                }
+            }
+            root.optJSONArray("returned_cheque_case_events")?.let { events ->
+                for (index in 0 until events.length()) {
+                    val event = events.optJSONObject(index) ?: continue
+                    listOf("originalChequeId", "replacementChequeId").forEach { field ->
+                        if (!event.has(field) || event.isNull(field)) return@forEach
+                        val sourceId = event.optLong(field, 0L)
+                        chequeIdMap[sourceId]?.let { event.put(field, it) }
+                    }
+                }
+            }
         }
     }
 
@@ -739,7 +759,9 @@ object BackupHelper {
             incoming.put("createdAt", match.createdAt)
         }
         if (idMap.isEmpty()) return
-        listOf("invoices", "transactions", "cheques").forEach { key ->
+        // Returned-cheque case headers carry the customer FK; remap it with the
+        // same customer identity map used by invoices and cheque records.
+        listOf("invoices", "transactions", "cheques", "returned_cheque_cases").forEach { key ->
             val array = root.optJSONArray(key) ?: return@forEach
             for (index in 0 until array.length()) {
                 val record = array.optJSONObject(index) ?: continue
@@ -834,7 +856,8 @@ object BackupHelper {
         val identityArrays = listOf(
             "accounts", "customers", "products", "invoices", "invoice_items", "payments",
             "stock_movements", "transactions", "cheques", "cheque_books", "notes",
-            "loans", "loan_installments", "audit_logs"
+            "loans", "loan_installments", "audit_logs",
+            "returned_cheque_cases", "returned_cheque_case_events"
         )
         identityArrays.forEach { key ->
             val array = root.optJSONArray(key) ?: return@forEach

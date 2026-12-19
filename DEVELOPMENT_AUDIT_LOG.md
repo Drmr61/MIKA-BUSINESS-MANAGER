@@ -1185,3 +1185,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed repository snapshot and batch ABORT insertion APIs are already present from `f73e9f8`; no additional repository API is needed merely to read/insert the case and event rows.
 - [~] Restore implementation is still pending. Required next implementation stage: add a strict version-aware v6 preflight; extend customer/cheque remappers; match case identity using remapped original cheque plus immutable snapshot fields; map event IDs by idempotency key and canonical event payload; resolve reversal, replacement-cheque, and exact transfer-record references; defer case-linked transactions until cases/events exist; validate actual destination rows and one-to-one transaction/event links; add v1-v5 compatibility, v6 round-trip/cross-device, collision, duplicate replay, malformed-input, and transaction-rollback tests.
 - [x] This checkpoint changed only the audit ledger. No application source, tests, ZIP files, other branches, main, or PR merge state changed.
+
+
+## Returned-cheque restore identity remapping foundation (2026-12-19)
+- [x] CI #1313 for `ceb4c7b491499afd64c66927fcb1c561c53bca36` completed successfully: Unit tests and Build debug APK both passed; APK upload succeeded.
+- [x] Added returned-cheque case/event arrays to the incoming primary-key duplicate/negative-ID preflight list. This prevents duplicate event/case IDs from reaching Room insert logic once those arrays are present.
+- [x] Extended customer ID remapping to case headers, so `returned_cheque_cases.customerId` follows the same validated customer identity map as invoices, transactions, and cheques.
+- [x] Extended cheque ID remapping to `returned_cheque_cases.originalChequeId`, `returned_cheque_case_events.originalChequeId`, and nullable `replacementChequeId`. This is strictly based on the existing cheque identity map; no description or display-number guessing is used.
+- [~] This is a compatibility-safe foundation only: current backups still write v5 and do not serialize case/event arrays. No v6 writer or restore insertion was enabled. Next stage remains strict v6 validation, case/event identity matching, event/reversal/transfer reference resolution, and deferred linked transactions.
+- [x] Source was changed only on `review/negative-stock-warning`; main, PR merge state, ZIP files, and other branches were not changed or deleted.
