@@ -1262,3 +1262,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Implementation remains pending. Required algorithm: validate unique positive source IDs; exact same-ID/exact-row maps to itself; exact active business match maps to the one existing active local row; one incoming active event duplicated within the same backup maps to the one inserted/matched row only if all active identity fields match; different active event or multiple local active candidates abort; historical rows are inserted or exact-ID replayed without broad deduplication. After insertion, re-read persisted transfers and verify every map target exists and matches the expected canonical identity. Keep map in restore scope for subsequent event FK resolution.
 - [!] No application source or tests changed in this checkpoint. Writer remains v5; no event serialization/restore was enabled.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+
+## Cheque-transfer restore plan CI correction (2026-12-20)
+- [x] Inspected failed Run #1321 (`50540309233`): Build debug APK succeeded; Unit tests failed during Kotlin test compilation.
+- [x] Identified the root cause from compiler output: `planChequeTransferRestore` was unresolved at five test call sites in `V8IntegrationTest.kt`. The helper is declared in package `com.example.util`; the test file is in `com.example` and had no explicit import. The secondary type-inference diagnostics were consequences of the unresolved function.
+- [x] Re-read the exact current test file and helper declaration; confirmed the helper is `internal` and available within the same app module. Corrective change: add `import com.example.util.planChequeTransferRestore` to the test imports; no production logic change is needed for this compiler failure.
+- [x] Run #1321 completed before this correction; latest workflow query showed no queued or in-progress run before preparing the commit.
+- [~] Await CI on the corrective commit. Do not mark the transfer-map implementation complete until Unit tests and Build debug APK both pass.
+- [x] Branch remains `review/negative-stock-warning`; main remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`. PR #1 remains open/Draft/unmerged. No ZIP files or branches were deleted.
