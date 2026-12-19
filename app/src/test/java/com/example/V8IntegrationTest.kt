@@ -11309,4 +11309,72 @@ class V8IntegrationTest {
         assertEquals("یادداشت محلی", db.noteDao().getNoteByIdDirect(noteId)!!.title)
     }
 
+
+    @Test
+    fun test_transfer_restore_plan_maps_cross_device_active_duplicate_to_local_id() {
+        val local = ChequeTransferRecord(
+            id = 410L, chequeId = 51L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده", amount = 90_000L, transferredDateShamsi = "1405/09/20"
+        )
+        val source = local.copy(id = 920L, createdAt = local.createdAt + 99L)
+        val plan = planChequeTransferRestore(listOf(source), listOf(local))
+        assertTrue(plan.recordsToInsert.isEmpty())
+        assertEquals(410L, plan.sourceToLocalId[920L])
+    }
+
+    @Test
+    fun test_transfer_restore_plan_maps_duplicate_incoming_active_rows_to_one_insert() {
+        val first = ChequeTransferRecord(
+            id = 501L, chequeId = 61L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده مشترک", amount = 120_000L, transferredDateShamsi = "1405/09/21"
+        )
+        val replay = first.copy(id = 502L, createdAt = first.createdAt + 5L)
+        val plan = planChequeTransferRestore(listOf(first, replay), emptyList())
+        assertEquals(listOf(first), plan.recordsToInsert)
+        assertEquals(501L, plan.sourceToLocalId[501L])
+        assertEquals(501L, plan.sourceToLocalId[502L])
+    }
+
+    @Test
+    fun test_transfer_restore_plan_preserves_distinct_historical_rows() {
+        val historicalOne = ChequeTransferRecord(
+            id = 601L, chequeId = 71L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده", amount = 30_000L, transferredDateShamsi = "1405/08/01",
+            status = ChequeTransferStatus.RETURNED_TO_BUSINESS
+        )
+        val historicalTwo = historicalOne.copy(id = 602L)
+        val plan = planChequeTransferRestore(listOf(historicalOne, historicalTwo), emptyList())
+        assertEquals(listOf(historicalOne, historicalTwo), plan.recordsToInsert)
+        assertEquals(601L, plan.sourceToLocalId[601L])
+        assertEquals(602L, plan.sourceToLocalId[602L])
+    }
+
+    @Test
+    fun test_transfer_restore_plan_rejects_ambiguous_existing_active_rows() {
+        val first = ChequeTransferRecord(
+            id = 701L, chequeId = 81L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده", amount = 45_000L, transferredDateShamsi = "1405/09/22"
+        )
+        val second = first.copy(id = 702L)
+        val source = first.copy(id = 901L)
+        assertThrows(IllegalArgumentException::class.java) {
+            planChequeTransferRestore(listOf(source), listOf(first, second))
+        }
+    }
+
+    @Test
+    fun test_transfer_restore_plan_rejects_duplicate_source_ids_and_conflicting_id_collision() {
+        val first = ChequeTransferRecord(
+            id = 801L, chequeId = 91L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده اول", amount = 55_000L, transferredDateShamsi = "1405/09/23"
+        )
+        val duplicateId = first.copy(recipientName = "گیرنده دوم")
+        assertThrows(IllegalArgumentException::class.java) {
+            planChequeTransferRestore(listOf(first, duplicateId), emptyList())
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            planChequeTransferRestore(listOf(first.copy(recipientName = "تعارض")), listOf(first))
+        }
+    }
+
 }

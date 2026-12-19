@@ -12,6 +12,83 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
+internal data class ChequeTransferRestorePlan(
+    val recordsToInsert: List<ChequeTransferRecord>,
+    val sourceToLocalId: Map<Long, Long>
+)
+
+internal fun planChequeTransferRestore(
+    incoming: List<ChequeTransferRecord>,
+    existing: List<ChequeTransferRecord>
+): ChequeTransferRestorePlan {
+    require(incoming.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
+    require(incoming.map { it.id }.distinct().size == incoming.size) {
+        "فایل پشتیبان دارای شناسه تکراری برای گردش چک است؛ بازیابی متوقف شد."
+    }
+
+    fun sameActiveTransferEvent(left: ChequeTransferRecord, right: ChequeTransferRecord): Boolean =
+        left.chequeId == right.chequeId &&
+            left.destinationType == right.destinationType &&
+            left.sourceInvoiceId == right.sourceInvoiceId &&
+            left.sourceInvoicePaymentId == right.sourceInvoicePaymentId &&
+            left.destinationInvoiceId == right.destinationInvoiceId &&
+            left.destinationInvoicePaymentId == right.destinationInvoicePaymentId &&
+            left.destinationFinancialTransactionId == right.destinationFinancialTransactionId &&
+            left.recipientName.trim() == right.recipientName.trim() &&
+            left.amount == right.amount &&
+            left.transferredDateShamsi == right.transferredDateShamsi
+
+    val existingById = existing.associateBy { it.id }
+    incoming.forEach { row ->
+        val sameId = existingById[row.id]
+        require(sameId == null || sameId == row) {
+            "شناسه گردش چک با سابقه متفاوتی در دستگاه مقصد برخورد دارد؛ بازیابی متوقف شد."
+        }
+    }
+
+    val existingActiveByCheque = existing.filter { it.status == ChequeTransferStatus.ACTIVE }
+        .groupBy { it.chequeId }
+    val incomingActiveByCheque = linkedMapOf<Long, ChequeTransferRecord>()
+    val insert = mutableListOf<ChequeTransferRecord>()
+    val idMap = linkedMapOf<Long, Long>()
+
+    incoming.forEach { row ->
+        val exactIdMatch = existingById[row.id]
+        if (row.status != ChequeTransferStatus.ACTIVE) {
+            if (exactIdMatch != null) {
+                idMap[row.id] = exactIdMatch.id
+            } else {
+                insert += row
+                idMap[row.id] = row.id
+            }
+            return@forEach
+        }
+
+        val existingActive = existingActiveByCheque[row.chequeId].orEmpty()
+        if (existingActive.isNotEmpty()) {
+            require(existingActive.size == 1 && sameActiveTransferEvent(existingActive.single(), row)) {
+                "برای این چک یک واگذاری فعال متفاوت یا مبهم در دستگاه مقصد ثبت شده است؛ بازیابی متوقف شد."
+            }
+            idMap[row.id] = existingActive.single().id
+            return@forEach
+        }
+
+        val priorIncoming = incomingActiveByCheque[row.chequeId]
+        if (priorIncoming == null) {
+            incomingActiveByCheque[row.chequeId] = row
+            insert += row
+            idMap[row.id] = row.id
+        } else {
+            require(sameActiveTransferEvent(priorIncoming, row)) {
+                "فایل پشتیبان برای یک چک چند واگذاری فعال متفاوت دارد؛ بازیابی متوقف شد."
+            }
+            idMap[row.id] = priorIncoming.id
+        }
+    }
+
+    return ChequeTransferRestorePlan(insert, idMap)
+}
+
 object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
@@ -2205,6 +2282,8 @@ object BackupHelper {
                     repository.validateChequeBookLedgersForRestore(chequeBookIdsToValidate)
                 }
 
+                var transferRecordIdMap: Map<Long, Long> = emptyMap()
+
                 // Step 11a: Cheque transfer ledger. Restore only when every link resolves.
                 if (root.has("cheque_transfers")) {
                     val transferArray = root.getJSONArray("cheque_transfers")
@@ -2280,51 +2359,42 @@ object BackupHelper {
                         }
                     }
 
-                    // Transfer IDs are device-local. Detect active-event duplicates by their
-                    // mapped accounting identity instead of the source row ID. createdAt and
-                    // the ledger primary key are intentionally excluded from this identity.
-                    fun sameActiveTransferEvent(left: ChequeTransferRecord, right: ChequeTransferRecord): Boolean =
-                        left.chequeId == right.chequeId &&
-                            left.destinationType == right.destinationType &&
-                            left.sourceInvoiceId == right.sourceInvoiceId &&
-                            left.sourceInvoicePaymentId == right.sourceInvoicePaymentId &&
-                            left.destinationInvoiceId == right.destinationInvoiceId &&
-                            left.destinationInvoicePaymentId == right.destinationInvoicePaymentId &&
-                            left.destinationFinancialTransactionId == right.destinationFinancialTransactionId &&
-                            left.recipientName.trim() == right.recipientName.trim() &&
-                            left.amount == right.amount &&
-                            left.transferredDateShamsi == right.transferredDateShamsi
-
-                    val existingActiveByCheque = existingTransfers
-                        .filter { it.status == ChequeTransferStatus.ACTIVE }
-                        .groupBy { it.chequeId }
-                    val incomingActiveByCheque = linkedMapOf<Long, ChequeTransferRecord>()
-                    val deduplicatedTransfers = transfers.filter { incoming ->
-                        if (incoming.status != ChequeTransferStatus.ACTIVE) return@filter true
-
-                        val existingActive = existingActiveByCheque[incoming.chequeId].orEmpty()
-                        if (existingActive.isNotEmpty()) {
-                            require(existingActive.size == 1 && sameActiveTransferEvent(existingActive.single(), incoming)) {
-                                "برای این چک یک واگذاری فعال متفاوت در دستگاه مقصد ثبت شده است؛ بازیابی برای جلوگیری از گردش تکراری متوقف شد."
-                            }
-                            return@filter false
-                        }
-
-                        val priorIncoming = incomingActiveByCheque[incoming.chequeId]
-                        if (priorIncoming == null) {
-                            incomingActiveByCheque[incoming.chequeId] = incoming
-                            true
-                        } else {
-                            require(sameActiveTransferEvent(priorIncoming, incoming)) {
-                                "فایل پشتیبان برای یک چک چند واگذاری فعال متفاوت دارد؛ بازیابی متوقف شد."
-                            }
-                            false
-                        }
+                    // Build an explicit source-device -> destination-device ID map.
+                    // Active transfers can be replayed against a row with a different local ID;
+                    // historical rows remain append-only and are never broadly deduplicated.
+                    val transferRestorePlan = planChequeTransferRestore(transfers, existingTransfers)
+                    transferRecordIdMap = transferRestorePlan.sourceToLocalId
+                    if (transferRestorePlan.recordsToInsert.isNotEmpty()) {
+                        repository.insertChequeTransfersDirect(transferRestorePlan.recordsToInsert)
                     }
 
-                    val newTransfers = onlyNewRecords(deduplicatedTransfers, existingTransfers) { it.id }
-                    require(newTransfers.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
-                    if (newTransfers.isNotEmpty()) repository.insertChequeTransfersDirect(newTransfers)
+                    // Verify every map target against persisted rows before any later ledger
+                    // (notably returned-cheque events) is allowed to reference it.
+                    @Suppress("UNCHECKED_CAST")
+                    val persistedTransfers = (repository.getAllDataForBackup()["cheque_transfers"]
+                        as? List<ChequeTransferRecord> ?: emptyList()).associateBy { it.id }
+                    transfers.forEach { source ->
+                        val destinationId = transferRecordIdMap[source.id]
+                            ?: throw IllegalArgumentException("شناسه گردش چک در فایل پشتیبان قابل نگاشت نیست.")
+                        val destination = persistedTransfers[destinationId]
+                            ?: throw IllegalArgumentException("رکورد مقصد گردش چک پس از بازیابی پیدا نشد.")
+                        val valid = if (source.status == ChequeTransferStatus.ACTIVE) {
+                            destination.chequeId == source.chequeId &&
+                                destination.destinationType == source.destinationType &&
+                                destination.sourceInvoiceId == source.sourceInvoiceId &&
+                                destination.sourceInvoicePaymentId == source.sourceInvoicePaymentId &&
+                                destination.destinationInvoiceId == source.destinationInvoiceId &&
+                                destination.destinationInvoicePaymentId == source.destinationInvoicePaymentId &&
+                                destination.destinationFinancialTransactionId == source.destinationFinancialTransactionId &&
+                                destination.recipientName.trim() == source.recipientName.trim() &&
+                                destination.amount == source.amount &&
+                                destination.transferredDateShamsi == source.transferredDateShamsi &&
+                                destination.status == ChequeTransferStatus.ACTIVE
+                        } else {
+                            destination == source
+                        }
+                        require(valid) { "نگاشت شناسه گردش چک پس از بازیابی با محتوای رکورد تطبیق ندارد." }
+                    }
                 }
 
                 // Step 12: Notes (دفتر یادداشت)
