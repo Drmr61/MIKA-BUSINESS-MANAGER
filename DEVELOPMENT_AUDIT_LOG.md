@@ -1309,3 +1309,10 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Added focused integration test coverage for cross-device case identity, mutable case projection differences, immutable snapshot conflict, exact event replay with transfer-ID remap, same idempotency key/different payload rejection, reversal dependency ordering, and missing transfer-map rejection.
 - [!] This is a planner/test foundation only. It is not yet wired into `BackupHelper.restoreBackupFromJson`; the backup writer remains v5, and no claim of v6 round-trip support is made. The next step is to finish the planner's two-phase contract for newly inserted cases/events, integrate generated-ID maps and persisted-row verification, then defer linked transactions and add end-to-end backup/restore tests before changing the emitted schema version.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+## CI failure correction — returned-cheque planner foundation (2026-12-20)
+- [x] Inspected failed Run #1325 (`50543322551`) on HEAD `adff277cd067ffb1b0fd20a8dba50ab4c47d7dcc`: Build debug APK PASS; Unit tests failed during Kotlin test compilation.
+- [x] Root cause isolated from compiler output at `V8IntegrationTest.kt:11413`: the new planner test constructed `ChequeTransferRecord` without its three required constructor arguments `recipientName`, `amount`, and `transferredDateShamsi`. This is a test-fixture compile error, not a production-code or planner-algorithm failure.
+- [~] Correct the fixture using explicit representative values; rerun both CI jobs. Do not start v6 writer/restore integration until this correction is green.
+- [x] Confirmed branch head was `adff277cd067ffb1b0fd20a8dba50ab4c47d7dcc`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`. PR #1 remains open and unmerged.
+- [x] No ZIP files or branches were deleted; no changes made to `main`.

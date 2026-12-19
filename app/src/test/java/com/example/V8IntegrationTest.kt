@@ -11410,7 +11410,11 @@ class V8IntegrationTest {
             openedDateShamsi = "1405/10/01"
         )
         val sourceCase = localCase.copy(id = 110L)
-        val transfer = ChequeTransferRecord(id = 700L, chequeId = 20L, destinationType = ChequeTransferDestination.MANUAL)
+        val transfer = ChequeTransferRecord(
+            id = 700L, chequeId = 20L, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "طرف حساب آزمایشی", amount = 1_000L,
+            transferredDateShamsi = "1405/10/02"
+        )
         val localEvent = ReturnedChequeCaseEvent(
             id = 800L, caseId = 10L,
             eventType = ReturnedChequeCaseEventType.RETURNED_BY_ENDORSER_TO_BUSINESS,
