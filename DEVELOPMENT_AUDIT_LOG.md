@@ -1458,5 +1458,9 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1336 (50666086331) for commit `61afcdee7fd830e1c45779c32841e0eef89a9be6`: Unit tests PASS; Build debug APK PASS.
 - [x] Added an end-to-end v6 restore test that inserts a reversal before its predecessor in source order, verifies persisted topological dependency mapping, verifies a financial transaction references the destination event ID, then replays the same logical records with different source IDs and asserts no duplicates.
 - [x] Added an end-to-end rollback test whose colliding transaction shares the same ordinary fields as the incoming row, allowing preflight identity checks to pass; the event-link collision must then fail in the deferred restore phase and roll back the newly inserted case/event.
-- [~] Next: run CI for these tests and inspect any failures. Then add writer serialization for case/event arrays and transaction event FK, export→restore round-trip coverage, and explicit v1-v5 compatibility assertions. Keep writer version/schemaVersion at 5 until all v6 gates pass.
+- [x] CI Run #1337 (50667313671) for commit `dc8b41bc996a32720471cec5c614e2e06c639bd4`: Unit tests PASS; Build debug APK PASS.
+- [x] Confirmed the executor integration tests compile and pass, including topological reversal restore, linked transaction FK remapping, idempotent replay, and atomic rollback on a deferred transaction-ID collision.
+- [x] Added backup-writer serialization for returned-cheque cases, append-only events, and `FinancialTransaction.returnedChequeCaseEventId`; optional event references are omitted when null.
+- [x] Added a writer-payload export→strict-v6-restore integration test using a separate in-memory destination database. Production writer envelope intentionally remains v5 until this test and legacy compatibility checks pass.
+- [~] Next: run CI for writer serialization and round-trip. If green, add/verify explicit v1-v5 compatibility assertions, then bump writer `version` and `schemaVersion` to 6 only after all v6 gates pass.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.

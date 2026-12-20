@@ -298,6 +298,7 @@ object BackupHelper {
             obj.put("dateShamsi", tx.dateShamsi)
             if (tx.invoicePaymentId != null) obj.put("invoicePaymentId", tx.invoicePaymentId)
             if (tx.toBankAccountId != null) obj.put("toBankAccountId", tx.toBankAccountId)
+            if (tx.returnedChequeCaseEventId != null) obj.put("returnedChequeCaseEventId", tx.returnedChequeCaseEventId)
             transactionsArray.put(obj)
         }
         root.put("transactions", transactionsArray)
@@ -356,6 +357,52 @@ object BackupHelper {
             })
         }
         root.put("cheque_transfers", chequeTransfersArray)
+
+        // 10b. Returned-cheque case snapshots and append-only event facts.
+        // Keep the envelope at v5 until the complete v6 export/restore gate passes.
+        @Suppress("UNCHECKED_CAST")
+        val returnedChequeCases = data["returned_cheque_cases"] as? List<ReturnedChequeCase> ?: emptyList()
+        val returnedChequeCasesArray = JSONArray()
+        returnedChequeCases.forEach { chequeCase ->
+            returnedChequeCasesArray.put(JSONObject().apply {
+                put("id", chequeCase.id)
+                put("originalChequeId", chequeCase.originalChequeId)
+                put("customerId", chequeCase.customerId)
+                put("originalChequeNumberSnapshot", chequeCase.originalChequeNumberSnapshot)
+                put("drawerNameSnapshot", chequeCase.drawerNameSnapshot)
+                put("faceAmount", chequeCase.faceAmount)
+                put("currency", chequeCase.currency)
+                put("openedAt", chequeCase.openedAt)
+                put("openedDateShamsi", chequeCase.openedDateShamsi)
+                put("state", chequeCase.state)
+                put("updatedAt", chequeCase.updatedAt)
+            })
+        }
+        root.put("returned_cheque_cases", returnedChequeCasesArray)
+
+        @Suppress("UNCHECKED_CAST")
+        val returnedChequeEvents = data["returned_cheque_case_events"] as? List<ReturnedChequeCaseEvent> ?: emptyList()
+        val returnedChequeEventsArray = JSONArray()
+        returnedChequeEvents.forEach { event ->
+            returnedChequeEventsArray.put(JSONObject().apply {
+                put("id", event.id)
+                put("caseId", event.caseId)
+                put("eventType", event.eventType)
+                event.amount?.let { put("amount", it) }
+                put("effectiveAt", event.effectiveAt)
+                put("effectiveDateShamsi", event.effectiveDateShamsi)
+                put("createdAt", event.createdAt)
+                put("idempotencyKey", event.idempotencyKey)
+                event.originalChequeId?.let { put("originalChequeId", it) }
+                event.replacementChequeId?.let { put("replacementChequeId", it) }
+                event.sourceTransferRecordId?.let { put("sourceTransferRecordId", it) }
+                event.reversesEventId?.let { put("reversesEventId", it) }
+                put("actor", event.actor)
+                put("source", event.source)
+                put("note", event.note)
+            })
+        }
+        root.put("returned_cheque_case_events", returnedChequeEventsArray)
 
         // 11. Cheque Books
         @Suppress("UNCHECKED_CAST")

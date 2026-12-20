@@ -11664,4 +11664,106 @@ class V8IntegrationTest {
         assertNull(preserved.returnedChequeCaseEventId)
     }
 
+
+    @Test
+    fun test_v6_backup_writer_round_trips_returned_cheque_case_event_and_linked_transaction(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون خروجی پشتیبان v6"))
+        val chequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "V6-BACKUP-ROUNDTRIP-01",
+                amount = 3_500L,
+                bankName = "بانک آزمون",
+                drawerName = "مشتری آزمون",
+                dueDateShamsi = "1405/11/20"
+            )
+        )
+        val caseId = repository.insertReturnedChequeCasesDirect(
+            listOf(
+                ReturnedChequeCase(
+                    originalChequeId = chequeId,
+                    customerId = customerId,
+                    originalChequeNumberSnapshot = "V6-BACKUP-ROUNDTRIP-01",
+                    drawerNameSnapshot = "مشتری آزمون",
+                    faceAmount = 3_500L,
+                    currency = "IRR",
+                    openedAt = 700L,
+                    openedDateShamsi = "1405/11/01"
+                )
+            )
+        ).single()
+        val eventId = repository.appendReturnedChequeCaseEventDirect(
+            ReturnedChequeCaseEvent(
+                caseId = caseId,
+                eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+                amount = 500L,
+                effectiveAt = 710L,
+                effectiveDateShamsi = "1405/11/02",
+                createdAt = 711L,
+                idempotencyKey = "v6-backup-roundtrip-receipt",
+                originalChequeId = chequeId,
+                actor = "integration-test",
+                source = "backup-roundtrip"
+            )
+        )
+        repository.insertTransactionsDirect(
+            listOf(
+                FinancialTransaction(
+                    type = "دریافت_از_مشتری",
+                    amount = 500L,
+                    customerId = customerId,
+                    customerName = "مشتری آزمون خروجی پشتیبان v6",
+                    paymentMethod = "نقدی",
+                    description = "تراکنش متصل به رویداد",
+                    timestamp = 711L,
+                    dateShamsi = "1405/11/02",
+                    returnedChequeCaseEventId = eventId
+                )
+            )
+        )
+
+        val exported = JSONObject(BackupHelper.createBackupJson(repository))
+        // The payload is now complete, but the writer version remains v5 until
+        // this round-trip and the legacy compatibility gate pass in CI.
+        assertEquals(5, exported.getInt("version"))
+        assertEquals(5, exported.getInt("schemaVersion"))
+        assertEquals(1, exported.getJSONArray("returned_cheque_cases").length())
+        assertEquals(1, exported.getJSONArray("returned_cheque_case_events").length())
+        assertEquals(
+            eventId,
+            exported.getJSONArray("transactions").getJSONObject(0).getLong("returnedChequeCaseEventId")
+        )
+
+        // Exercise the strict v6 restore path using the exact payload produced by
+        // the writer, without prematurely changing the production envelope version.
+        exported.put("version", 6).put("schemaVersion", 6)
+        val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        try {
+            val restoredRepository = BusinessRepository(restoredDb)
+            assertTrue(BackupHelper.restoreBackupFromJson(exported.toString(), restoredRepository))
+
+            @Suppress("UNCHECKED_CAST")
+            val restored = restoredRepository.getAllDataForBackup()
+            val restoredCases = restored["returned_cheque_cases"] as List<ReturnedChequeCase>
+            val restoredEvents = restored["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>
+            val restoredTransactions = restored["transactions"] as List<FinancialTransaction>
+            assertEquals(1, restoredCases.size)
+            assertEquals(1, restoredEvents.size)
+            assertEquals(1, restoredTransactions.size)
+            val restoredCase = restoredCases.single()
+            val restoredEvent = restoredEvents.single()
+            val restoredTransaction = restoredTransactions.single()
+            assertEquals("V6-BACKUP-ROUNDTRIP-01", restoredEvent.originalChequeId?.let { id ->
+                (restored["cheques"] as List<Cheque>).single { it.id == id }.chequeNumber
+            })
+            assertEquals(restoredCase.id, restoredEvent.caseId)
+            assertEquals(restoredEvent.id, restoredTransaction.returnedChequeCaseEventId)
+            assertEquals(500L, restoredTransaction.amount)
+        } finally {
+            restoredDb.close()
+        }
+    }
+
+
 }
