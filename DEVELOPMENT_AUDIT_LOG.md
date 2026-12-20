@@ -1449,5 +1449,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Verified the case-state constants used by the new regression test exist in the persisted model.
 - [x] Removed repeated full-database backup snapshot reads from the deferred event-linked transaction loop. The transaction ledger is now read once after event restoration; in-memory ID/event indexes are updated after each append so subsequent rows in the same batch see newly inserted links.
 - [x] Added an explicit guard against pre-existing duplicate transaction links to one returned-cheque event and a positive generated-ID check.
-- [~] Next: add focused integration tests for (1) newly inserted predecessor plus reversal, (2) idempotent replay where source and local IDs differ, (3) linked transaction event-FK remapping, and (4) rollback when a post-event linked transaction conflicts. Then implement v6 writer arrays/transaction FK and full round-trip + v1-v5 compatibility tests. Writer remains v5.
+- [x] Added executor-level integration coverage for a newly inserted predecessor/reversal chain, source-to-local event FK remapping on a linked financial transaction, idempotent replay with different source case/event/transaction IDs, and transaction-ID collision rollback after event insertion. Writer remains v5 pending CI and full writer round-trip coverage.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+
+## Returned-cheque restore executor integration tests (2026-12-20)
+
+- [x] CI Run #1336 (50666086331) for commit `61afcdee7fd830e1c45779c32841e0eef89a9be6`: Unit tests PASS; Build debug APK PASS.
+- [x] Added an end-to-end v6 restore test that inserts a reversal before its predecessor in source order, verifies persisted topological dependency mapping, verifies a financial transaction references the destination event ID, then replays the same logical records with different source IDs and asserts no duplicates.
+- [x] Added an end-to-end rollback test whose colliding transaction shares the same ordinary fields as the incoming row, allowing preflight identity checks to pass; the event-link collision must then fail in the deferred restore phase and roll back the newly inserted case/event.
+- [~] Next: run CI for these tests and inspect any failures. Then add writer serialization for case/event arrays and transaction event FK, export→restore round-trip coverage, and explicit v1-v5 compatibility assertions. Keep writer version/schemaVersion at 5 until all v6 gates pass.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.

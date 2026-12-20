@@ -11552,4 +11552,116 @@ class V8IntegrationTest {
     }
 
 
+
+
+    @Test
+    fun test_v6_restore_inserts_reversal_chain_remaps_linked_transaction_and_replays_idempotently(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون بازیابی رویداد"))
+        val chequeId = repository.saveCheque(
+            Cheque(chequeNumber = "V6-RESTORE-CHAIN-01", amount = 1_000L,
+                bankName = "بانک آزمون", drawerName = "مشتری آزمون", dueDateShamsi = "1405/10/20")
+        )
+        fun caseRow(sourceId: Long) = JSONObject()
+            .put("id", sourceId).put("originalChequeId", chequeId).put("customerId", customerId)
+            .put("originalChequeNumberSnapshot", "V6-RESTORE-CHAIN-01")
+            .put("drawerNameSnapshot", "مشتری آزمون").put("faceAmount", 1_000L)
+            .put("currency", "IRR").put("openedAt", 100L).put("openedDateShamsi", "1405/10/01")
+            .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED).put("updatedAt", 100L)
+        fun receiptEvent(sourceId: Long, sourceCaseId: Long) = JSONObject()
+            .put("id", sourceId).put("caseId", sourceCaseId)
+            .put("eventType", ReturnedChequeCaseEventType.CUSTOMER_RECEIPT).put("amount", 100L)
+            .put("effectiveAt", 200L).put("effectiveDateShamsi", "1405/10/02")
+            .put("createdAt", 201L).put("idempotencyKey", "v6-restore-chain-receipt")
+            .put("actor", "test").put("source", "integration")
+        fun reversalEvent(sourceId: Long, sourceCaseId: Long, predecessorId: Long) = JSONObject()
+            .put("id", sourceId).put("caseId", sourceCaseId)
+            .put("eventType", ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_BANK_RETURNED)
+            .put("effectiveAt", 150L).put("effectiveDateShamsi", "1405/10/03")
+            .put("createdAt", 202L).put("idempotencyKey", "v6-restore-chain-reversal")
+            .put("reversesEventId", predecessorId).put("actor", "test").put("source", "integration")
+        fun linkedTransaction(sourceId: Long, sourceEventId: Long) = JSONObject()
+            .put("id", sourceId).put("type", "دریافت_از_مشتری").put("amount", 100L)
+            .put("customerId", customerId).put("customerName", "مشتری آزمون بازیابی رویداد")
+            .put("paymentMethod", "نقدی").put("description", "تراکنش متصل به رویداد")
+            .put("timestamp", 201L).put("dateShamsi", "1405/10/02")
+            .put("returnedChequeCaseEventId", sourceEventId)
+        fun backup(caseId: Long, receiptId: Long, reversalId: Long, txId: Long): String =
+            JSONObject().put("version", 6).put("schemaVersion", 6)
+                .put("returned_cheque_cases", JSONArray().put(caseRow(caseId)))
+                .put("returned_cheque_case_events",
+                    JSONArray().put(reversalEvent(reversalId, caseId, receiptId))
+                        .put(receiptEvent(receiptId, caseId)))
+                .put("transactions", JSONArray().put(linkedTransaction(txId, receiptId))).toString()
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup(5001L, 6001L, 6002L, 7001L), repository))
+        @Suppress("UNCHECKED_CAST")
+        val firstSnapshot = repository.getAllDataForBackup()
+        val casesAfterFirst = firstSnapshot["returned_cheque_cases"] as List<ReturnedChequeCase>
+        val eventsAfterFirst = firstSnapshot["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>
+        val transactionsAfterFirst = firstSnapshot["transactions"] as List<FinancialTransaction>
+        assertEquals(1, casesAfterFirst.size)
+        assertEquals(2, eventsAfterFirst.size)
+        assertEquals(1, transactionsAfterFirst.size)
+        val receipt = eventsAfterFirst.single { it.idempotencyKey == "v6-restore-chain-receipt" }
+        val reversal = eventsAfterFirst.single { it.idempotencyKey == "v6-restore-chain-reversal" }
+        assertEquals(receipt.id, reversal.reversesEventId)
+        val linked = transactionsAfterFirst.single()
+        assertEquals(receipt.id, linked.returnedChequeCaseEventId)
+        assertNotEquals(7001L, linked.id)
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup(5101L, 6101L, 6102L, 7101L), repository))
+        @Suppress("UNCHECKED_CAST")
+        val replaySnapshot = repository.getAllDataForBackup()
+        assertEquals(1, (replaySnapshot["returned_cheque_cases"] as List<ReturnedChequeCase>).size)
+        assertEquals(2, (replaySnapshot["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>).size)
+        assertEquals(1, (replaySnapshot["transactions"] as List<FinancialTransaction>).size)
+    }
+
+    @Test
+    fun test_v6_restore_rolls_back_case_and_events_when_linked_transaction_id_conflicts(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون بازگشت تراکنش"))
+        val chequeId = repository.saveCheque(
+            Cheque(chequeNumber = "V6-RESTORE-ROLLBACK-01", amount = 2_000L,
+                bankName = "بانک آزمون", drawerName = "مشتری آزمون", dueDateShamsi = "1405/10/20")
+        )
+        repository.insertTransactionsDirect(
+            listOf(FinancialTransaction(
+                id = 8801L, type = "دریافت_از_مشتری", amount = 200L,
+                customerId = customerId, customerName = "مشتری آزمون بازگشت تراکنش",
+                paymentMethod = "نقدی", description = "تراکنش متصل به رویداد",
+                timestamp = 311L, dateShamsi = "1405/10/05"
+            ))
+        )
+        val caseRow = JSONObject()
+            .put("id", 5801L).put("originalChequeId", chequeId).put("customerId", customerId)
+            .put("originalChequeNumberSnapshot", "V6-RESTORE-ROLLBACK-01")
+            .put("drawerNameSnapshot", "مشتری آزمون").put("faceAmount", 2_000L)
+            .put("currency", "IRR").put("openedAt", 300L).put("openedDateShamsi", "1405/10/04")
+            .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED).put("updatedAt", 300L)
+        val eventRow = JSONObject()
+            .put("id", 6801L).put("caseId", 5801L)
+            .put("eventType", ReturnedChequeCaseEventType.CUSTOMER_RECEIPT).put("amount", 200L)
+            .put("effectiveAt", 310L).put("effectiveDateShamsi", "1405/10/05")
+            .put("createdAt", 311L).put("idempotencyKey", "v6-restore-rollback-event")
+        val transactionRow = JSONObject()
+            .put("id", 8801L).put("type", "دریافت_از_مشتری").put("amount", 200L)
+            .put("customerId", customerId).put("customerName", "مشتری آزمون بازگشت تراکنش")
+            .put("paymentMethod", "نقدی").put("description", "تراکنش متصل به رویداد")
+            .put("timestamp", 311L).put("dateShamsi", "1405/10/05")
+            .put("returnedChequeCaseEventId", 6801L)
+        val backup = JSONObject().put("version", 6).put("schemaVersion", 6)
+            .put("returned_cheque_cases", JSONArray().put(caseRow))
+            .put("returned_cheque_case_events", JSONArray().put(eventRow))
+            .put("transactions", JSONArray().put(transactionRow))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        @Suppress("UNCHECKED_CAST")
+        val afterFailure = repository.getAllDataForBackup()
+        assertTrue((afterFailure["returned_cheque_cases"] as List<ReturnedChequeCase>).isEmpty())
+        assertTrue((afterFailure["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>).isEmpty())
+        val preserved = (afterFailure["transactions"] as List<FinancialTransaction>).single { it.id == 8801L }
+        assertEquals("دریافت_از_مشتری", preserved.type)
+        assertNull(preserved.returnedChequeCaseEventId)
+    }
+
 }
