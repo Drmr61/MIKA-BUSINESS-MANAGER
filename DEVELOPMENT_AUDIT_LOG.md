@@ -1519,3 +1519,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Re-read `BackupHelper.kt` remapping guard and the cross-device integration fixture. Guard still compares normalized bank title, start number, end number, and total leaves; fixture specifies bank title "بانک ملت", series "CHEQUE-CROSS-BOOK-01", range 8101–8110, 10 leaves. No source changes made.
 - [~] Next: rerun CI after the transient Maven Central rate limit clears; only inspect diagnostic flags if Unit tests actually execute and the targeted test fails. Do not change the matching guard without that evidence.
 - [x] No ZIP files, other branches, or unrelated files were deleted; `main` was not modified; PR #1 was not merged.
+
+
+## CI Run #1345 exact test failure diagnosis (2026-12-20)
+
+- [x] Run #1345 (`50691601807`) on audit commit `99a7a8b7def9a4cc7542bae6ca227d6dc55e1545` completed: Build debug APK PASS; Unit tests FAIL.
+- [x] Unlike Run #1344, this run reached and executed the unit tests. Downloaded artifact `mika-unit-test-reports` (artifact ID `17392322713`): 363 tests were reported across suites; exactly one test failed in `V8IntegrationTest`: `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status`, assertion at line 10298.
+- [x] Extracted Robolectric `binary/output-events.bin`. The targeted restore guard reports: `bankTitle=true, startNumber=false, endNumber=false, totalLeaves=true`. Thus the actual mismatch is specifically both range endpoints, not bank title or total leaf count.
+- [x] Confirmed fixture in `V8IntegrationTest.kt`: local cheque book is created with start=8101, end=8110, totalLeaves=10; incoming backup JSON explicitly carries the same values. The test clears the local cheque after creation and expects its CLEARED status to remain unchanged.
+- [~] Root cause is not yet established. Since the explicit fixture and incoming values agree, next inspect the exact local persisted ChequeBook readback immediately before restore, and trace any mutation/serialization/DB mapping affecting startNumber/endNumber. Do not relax the identity guard or alter the test expectation until the source of the divergent persisted values is proven.
+- [x] Run #1345 confirms diagnostic instrumentation works; Run #1344 was a separate Maven Central 429 dependency-resolution failure and did not execute tests.
+- [x] Build debug APK succeeded. No ZIPs or branches deleted; main unchanged; PR #1 remains unmerged.
