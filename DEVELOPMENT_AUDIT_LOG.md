@@ -1421,3 +1421,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] Review point before CI: event-linked transactions referenced by the cheque-transfer ledger are rejected to avoid a dependency cycle with current restore ordering; this needs a deliberate test and possibly a staged transaction/transfer strategy.
 - [~] Next: compile and run CI; correct any build/test errors from the new restore executor. Then add focused executor tests for inserted predecessor + reversal, idempotent replay across different local IDs, linked transaction FK, and rollback on a post-event failure. After those pass, implement v6 writer serialization and round-trip tests, preserving legacy v1-v5 behavior.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+
+## Returned-cheque restore readback correction (2026-12-20)
+
+- [x] Verified Run #1333 (`50663118930`) for commit `cbb5ed4aa7fa651af2785ebcbab5cd19214c744c`: overall success; Unit tests PASS; Build debug APK PASS.
+- [x] Re-read the current case/event models and confirmed both `state` and `eventType` are persisted as strings; the Step 11b parser types match the entity definitions.
+- [!] Found a readback verification defect in Step 11b: the expected case snapshot copied `state` and `updatedAt` from the persisted row itself, making those two fields impossible to verify against the backup.
+- [x] Corrected the comparison to compare the persisted row (ignoring only the destination-generated primary key) directly with the source case after ID remapping. This now verifies lifecycle projection fields as well as immutable snapshot fields; mismatches fail the enclosing restore transaction.
+- [~] Remaining review: add a focused regression test proving a conflicting persisted case state/timestamp is rejected atomically; inspect repeated full-snapshot reads in the deferred linked-transaction loop and cache safely if no semantic change; then continue v6 writer serialization and round-trip work. Writer remains v5.
+- [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.

@@ -2487,8 +2487,7 @@ object BackupHelper {
                         ?: throw IllegalArgumentException("پرونده چک برگشتی در دستگاه مقصد قابل نگاشت نیست.")
                     val persisted = persistedCaseRows[localId]
                         ?: throw IllegalArgumentException("پرونده چک برگشتی پس از بازیابی در پایگاه داده پیدا نشد.")
-                    val expected = source.copy(id = 0L, state = persisted.state, updatedAt = persisted.updatedAt)
-                    require(persisted.copy(id = 0L) == expected) {
+                    require(persisted.copy(id = 0L) == source.copy(id = 0L)) {
                         "مشخصات ثابت پرونده چک برگشتی پس از بازیابی با فایل پشتیبان تطبیق ندارد."
                     }
                 }
