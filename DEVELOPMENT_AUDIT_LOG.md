@@ -1486,3 +1486,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Added focused tests proving cross-case reversal rejection in both planner paths and rejection of an unmapped source transfer reference.
 - [~] Remaining: add an executor-level dangling replacement-cheque FK rollback test and verify cheque/transfer ID remapping against existing-destination rows; only then close the returned-cheque v6 reference-integrity stage.
 - [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.
+
+## Returned-cheque v6 FK rollback and identity mapping review (2026-12-21)
+
+- [x] CI Run #1341 (50686468667) for HEAD `61a130d98971b18a47ee06983c74e9134c1c9704`: Unit tests PASS; Build debug APK PASS.
+- [x] Reconfirmed branch HEAD, main ref, and PR #1: working branch remains on the review branch; main is unchanged; PR #1 remains open, Draft, and unmerged.
+- [x] Added an executor-level integration test that supplies a valid original cheque but a nonexistent replacement-cheque ID, expects restore failure, and asserts the transaction leaves no partial returned-cheque case/event rows.
+- [~] Pending CI for the dangling replacement-cheque FK rollback test. After it passes, continue source-to-local cheque identity mapping and transfer identity mapping review, including existing-destination match and ambiguous/conflicting-row coverage.
+- [ ] Do not close the returned-cheque v6 reference-integrity stage until cheque and transfer remapping tests are verified.
+- [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.
+

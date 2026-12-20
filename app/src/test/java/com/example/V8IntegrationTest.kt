@@ -11728,6 +11728,46 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_v6_restore_rolls_back_dangling_replacement_cheque_reference() : Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون چک جایگزین ناموجود"))
+        val originalChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "V6-DANGLING-REPLACEMENT-01",
+                amount = 4_000L,
+                bankName = "بانک آزمون",
+                drawerName = "مشتری آزمون",
+                dueDateShamsi = "1405/11/20"
+            )
+        )
+        val caseRow = JSONObject()
+            .put("id", 5901L).put("originalChequeId", originalChequeId).put("customerId", customerId)
+            .put("originalChequeNumberSnapshot", "V6-DANGLING-REPLACEMENT-01")
+            .put("drawerNameSnapshot", "مشتری آزمون").put("faceAmount", 4_000L)
+            .put("currency", "IRR").put("openedAt", 400L).put("openedDateShamsi", "1405/11/04")
+            .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED).put("updatedAt", 400L)
+        val eventRow = JSONObject()
+            .put("id", 6901L).put("caseId", 5901L)
+            .put("eventType", ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_RECEIVED)
+            .put("effectiveAt", 410L).put("effectiveDateShamsi", "1405/11/05")
+            .put("createdAt", 411L).put("idempotencyKey", "v6-dangling-replacement-cheque")
+            .put("originalChequeId", originalChequeId).put("replacementChequeId", 999_999L)
+            .put("actor", "test").put("source", "integration")
+        val backup = JSONObject().put("version", 6).put("schemaVersion", 6)
+            .put("returned_cheque_cases", JSONArray().put(caseRow))
+            .put("returned_cheque_case_events", JSONArray().put(eventRow))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        @Suppress("UNCHECKED_CAST")
+        val afterFailure = repository.getAllDataForBackup()
+        assertTrue((afterFailure["returned_cheque_cases"] as List<ReturnedChequeCase>).isEmpty())
+        assertTrue((afterFailure["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>).isEmpty())
+        assertEquals(
+            "V6-DANGLING-REPLACEMENT-01",
+            (afterFailure["cheques"] as List<Cheque>).single { it.id == originalChequeId }.chequeNumber
+        )
+    }
+
+    @Test
     fun test_v6_backup_writer_round_trips_returned_cheque_case_event_and_linked_transaction(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون خروجی پشتیبان v6"))
         val chequeId = repository.saveCheque(
