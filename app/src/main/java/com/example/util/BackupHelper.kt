@@ -359,7 +359,7 @@ object BackupHelper {
         root.put("cheque_transfers", chequeTransfersArray)
 
         // 10b. Returned-cheque case snapshots and append-only event facts.
-        // Keep the envelope at v5 until the complete v6 export/restore gate passes.
+        // Version 6 is emitted only with both required ledger arrays and mapped event links.
         @Suppress("UNCHECKED_CAST")
         val returnedChequeCases = data["returned_cheque_cases"] as? List<ReturnedChequeCase> ?: emptyList()
         val returnedChequeCasesArray = JSONArray()

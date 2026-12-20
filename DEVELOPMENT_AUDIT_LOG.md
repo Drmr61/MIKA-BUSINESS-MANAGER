@@ -1466,3 +1466,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Bumped backup writer `version` and `schemaVersion` to 6 only after writer serialization, round-trip restore, and strict v6 structure validation were green.
 - [~] Next: run CI for the v6 writer/version bump and legacy compatibility matrix. If green, audit all remaining v6 payload fields and restore semantics, then review user-facing backup/restore behavior before considering the stage complete.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+## Returned-cheque backup v6 finalization and UX review (2026-12-21)
+
+- [x] CI Run #1339 (50681203665) for commit `0bd81802b4d2586e8b2acfa3e39218e2cff43fe1`: Unit tests PASS; Build debug APK PASS.
+- [x] Verified the v6 writer envelope and the explicit v1-v5 compatibility matrix pass together in CI.
+- [x] Field-by-field serialization audit: every persisted field in `ReturnedChequeCase`, `ReturnedChequeCaseEvent`, and `FinancialTransaction` is represented in the backup writer; nullable event/transaction references are emitted only when present.
+- [x] Restore validation checks required v6 arrays, positive/unique IDs, supported event types, unique idempotency/reversal/replacement constraints, event-to-case relationships, and one-to-one transaction-to-event links. Restore executor maps local case/event/transfer references and verifies persisted readback inside the transaction.
+- [x] User-facing backup review: export creates a JSON file and opens Android share chooser. Restore currently requires pasting the JSON text into a multiline field; a document-picker import path is not present. Record this as a usability follow-up rather than changing restore UX in the backup-format change.
+- [~] Next: add focused tests for invalid/dangling source-transfer and replacement-cheque references plus cross-case reversal rejection; then plan the restore document-picker UX separately. Do not mark the returned-cheque backup stage fully complete until those reference-integrity tests pass.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.
