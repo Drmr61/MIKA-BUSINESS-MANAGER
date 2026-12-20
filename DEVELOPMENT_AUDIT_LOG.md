@@ -1461,6 +1461,8 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1337 (50667313671) for commit `dc8b41bc996a32720471cec5c614e2e06c639bd4`: Unit tests PASS; Build debug APK PASS.
 - [x] Confirmed the executor integration tests compile and pass, including topological reversal restore, linked transaction FK remapping, idempotent replay, and atomic rollback on a deferred transaction-ID collision.
 - [x] Added backup-writer serialization for returned-cheque cases, append-only events, and `FinancialTransaction.returnedChequeCaseEventId`; optional event references are omitted when null.
-- [x] Added a writer-payload export→strict-v6-restore integration test using a separate in-memory destination database. Production writer envelope intentionally remains v5 until this test and legacy compatibility checks pass.
-- [~] Next: run CI for writer serialization and round-trip. If green, add/verify explicit v1-v5 compatibility assertions, then bump writer `version` and `schemaVersion` to 6 only after all v6 gates pass.
+- [x] CI Run #1338 (50668434984) for commit `9890eb076fef7f0f54297661dba761b55259b9d0`: Unit tests PASS; Build debug APK PASS. The export→strict-v6-restore round-trip test passed.
+- [x] Added explicit legacy envelope compatibility coverage for every version v1-v5 using isolated in-memory destination databases.
+- [x] Bumped backup writer `version` and `schemaVersion` to 6 only after writer serialization, round-trip restore, and strict v6 structure validation were green.
+- [~] Next: run CI for the v6 writer/version bump and legacy compatibility matrix. If green, audit all remaining v6 payload fields and restore semantics, then review user-facing backup/restore behavior before considering the stage complete.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.

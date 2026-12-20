@@ -163,6 +163,28 @@ class V8IntegrationTest {
         assertTrue(BackupHelper.restoreBackupFromJson(legacy.toString(), repository))
     }
 
+
+    @Test
+    fun test_restore_accepts_legacy_backup_envelopes_v1_through_v5(): Unit = runBlocking {
+        for (legacyVersion in 1..5) {
+            val legacyDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                val legacyRepository = BusinessRepository(legacyDb)
+                val legacy = JSONObject()
+                    .put("version", legacyVersion)
+                    .put("schemaVersion", legacyVersion)
+                assertTrue(
+                    "Legacy backup version $legacyVersion should remain restorable",
+                    BackupHelper.restoreBackupFromJson(legacy.toString(), legacyRepository)
+                )
+            } finally {
+                legacyDb.close()
+            }
+        }
+    }
+
     @Test
     fun test_v6_restore_rejects_missing_returned_cheque_arrays_before_any_write(): Unit = runBlocking {
         val before = repository.getSettingsDirect()
@@ -11722,10 +11744,8 @@ class V8IntegrationTest {
         )
 
         val exported = JSONObject(BackupHelper.createBackupJson(repository))
-        // The payload is now complete, but the writer version remains v5 until
-        // this round-trip and the legacy compatibility gate pass in CI.
-        assertEquals(5, exported.getInt("version"))
-        assertEquals(5, exported.getInt("schemaVersion"))
+        assertEquals(6, exported.getInt("version"))
+        assertEquals(6, exported.getInt("schemaVersion"))
         assertEquals(1, exported.getJSONArray("returned_cheque_cases").length())
         assertEquals(1, exported.getJSONArray("returned_cheque_case_events").length())
         assertEquals(
@@ -11733,9 +11753,6 @@ class V8IntegrationTest {
             exported.getJSONArray("transactions").getJSONObject(0).getLong("returnedChequeCaseEventId")
         )
 
-        // Exercise the strict v6 restore path using the exact payload produced by
-        // the writer, without prematurely changing the production envelope version.
-        exported.put("version", 6).put("schemaVersion", 6)
         val restoredDb = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()

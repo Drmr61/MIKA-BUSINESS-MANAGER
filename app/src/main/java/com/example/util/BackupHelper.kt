@@ -93,8 +93,8 @@ object BackupHelper {
 
     suspend fun createBackupJson(repository: BusinessRepository): String {
         val root = JSONObject()
-        root.put("version", 5)
-        root.put("schemaVersion", 5)
+        root.put("version", 6)
+        root.put("schemaVersion", 6)
         root.put("createdAt", System.currentTimeMillis())
         root.put("createdShamsi", PersianDateHelper.getTodayPersianString())
 
