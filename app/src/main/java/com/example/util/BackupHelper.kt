@@ -686,13 +686,18 @@ object BackupHelper {
                     "بازیابی متوقف شد: هویت دسته‌چک در دستگاه مقصد یکتا نیست."
                 }
                 val match = candidates.singleOrNull() ?: continue
-                require(
-                    norm(match.bankTitle) == norm(incoming.optString("bankTitle", match.bankTitle)) &&
-                        match.startNumber == incoming.optLong("startNumber", match.startNumber) &&
-                        match.endNumber == incoming.optLong("endNumber", match.endNumber) &&
-                        match.totalLeaves == incoming.optInt("totalLeaves", match.totalLeaves)
-                ) {
-                    "بازیابی متوقف شد: مشخصات پایه دسته‌چک هم‌سری با اطلاعات دستگاه مقصد تعارض دارد."
+                val bankTitleMatches =
+                    norm(match.bankTitle) == norm(incoming.optString("bankTitle", match.bankTitle))
+                val startNumberMatches =
+                    match.startNumber == incoming.optLong("startNumber", match.startNumber)
+                val endNumberMatches =
+                    match.endNumber == incoming.optLong("endNumber", match.endNumber)
+                val totalLeavesMatch =
+                    match.totalLeaves == incoming.optInt("totalLeaves", match.totalLeaves)
+                require(bankTitleMatches && startNumberMatches && endNumberMatches && totalLeavesMatch) {
+                    "بازیابی متوقف شد: مشخصات پایه دسته‌چک هم‌سری با اطلاعات دستگاه مقصد تعارض دارد " +
+                        "(bankTitle=$bankTitleMatches, startNumber=$startNumberMatches, " +
+                        "endNumber=$endNumberMatches, totalLeaves=$totalLeavesMatch)."
                 }
                 val previousOwner = mappedBookTargets.put(match.id, incomingId)
                 require(previousOwner == null || previousOwner == incomingId) {

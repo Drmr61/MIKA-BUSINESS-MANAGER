@@ -1499,3 +1499,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 
 - [x] Extended the existing cross-device cheque/book integration test to verify returned-cheque case and event `originalChequeId` references follow the source-to-local cheque ID map; post-restore case/event foreign references are asserted.
 - [~] Pending CI for the returned-cheque case/event cross-device remapping extension. Existing transfer planner and executor tests cover active duplicate mapping, duplicate incoming active rows, ambiguous active rows, conflicting IDs, historical rows, and cheque transfer deduplication; continue reviewing uncovered edge cases after this CI.
+
+## Cross-device returned-cheque remapping failure diagnosis (2026-12-21)
+
+- [x] Retrieved the full JUnit XML artifact for CI Run #1343 (50689904287); the only failing test is `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status`, failing because `restoreBackupFromJson` returned false.
+- [x] Retrieved Robolectric `output-events.bin` from the same artifact and recovered the caught exception: `remapChequeBookAndChequeIdsForRestore` rejects the matched cheque book because at least one of bank title, start number, end number, or total leaves differs.
+- [x] Confirmed the failure is at the existing-destination cheque-book identity consistency guard (BackupHelper.kt around line 689), before returned-cheque case/event insertion; this is not evidence of a returned-cheque event FK failure.
+- [~] Added field-level boolean diagnostics to the guard so the next CI run identifies the exact mismatching property without exposing account/cheque values. No matching rule or restore behavior has been relaxed.
+- [ ] After CI reports the exact mismatch, inspect the originating data/normalization path and apply only a root-cause correction; then rerun the full unit-test and APK-build jobs.
+- [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.
