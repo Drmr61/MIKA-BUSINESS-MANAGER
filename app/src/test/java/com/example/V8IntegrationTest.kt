@@ -10207,6 +10207,9 @@ class V8IntegrationTest {
 
     @Test
     fun test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status() = runBlocking {
+        val customerId = repository.saveCustomer(
+            Customer(name = "مشتری پرونده چک بین دستگاهی", type = "مشتری")
+        )
         val bankId = repository.saveAccount(
             BankAccount(title = "حساب دسته‌چک بین دستگاهی", type = "بانک",
                 accountNumber = "CHEQUE-CROSS-ACCOUNT-01", bankName = "ملت", currentBalance = 650_000L)
@@ -10222,7 +10225,9 @@ class V8IntegrationTest {
             Cheque(
                 chequeNumber = "8101", amount = 125_000L,
                 bankName = "ملت", dueDateShamsi = "1405/11/10",
-                type = ChequeType.PAYABLE, depositedBankAccountId = bankId,
+                type = ChequeType.PAYABLE, customerId = customerId,
+                customerName = "مشتری پرونده چک بین دستگاهی",
+                depositedBankAccountId = bankId,
                 chequeBookId = bookId, status = ChequeStatus.PENDING,
                 invoiceNumber = "CHEQUE-CROSS-INVOICE-01"
             )
@@ -10251,7 +10256,9 @@ class V8IntegrationTest {
             .put("cheques", JSONArray().put(
                 JSONObject().put("id", sourceChequeId).put("chequeNumber", "8101")
                     .put("amount", 125_000L).put("bankName", "ملت").put("dueDateShamsi", "1405/11/10")
-                    .put("type", ChequeType.PAYABLE).put("depositedBankAccountId", 992_100L)
+                    .put("type", ChequeType.PAYABLE).put("customerId", customerId)
+                    .put("customerName", "مشتری پرونده چک بین دستگاهی")
+                    .put("depositedBankAccountId", 992_100L)
                     .put("chequeBookId", sourceBookId).put("status", ChequeStatus.PENDING)
                     .put("invoiceNumber", "CHEQUE-CROSS-INVOICE-01").put("invoiceId", sourceInvoiceId)
             ))
@@ -10267,6 +10274,26 @@ class V8IntegrationTest {
                     .put("amount", 125_000L).put("transferredDateShamsi", "1405/11/01")
                     .put("status", "فعال")
             ))
+            .put("version", 6).put("schemaVersion", 6)
+            .put("returned_cheque_cases", JSONArray().put(
+                JSONObject().put("id", 992_106L).put("originalChequeId", sourceChequeId)
+                    .put("customerId", customerId)
+                    .put("originalChequeNumberSnapshot", "8101")
+                    .put("drawerNameSnapshot", "مشتری پرونده چک بین دستگاهی")
+                    .put("faceAmount", 125_000L).put("currency", "IRR")
+                    .put("openedAt", 1_000L).put("openedDateShamsi", "1405/11/01")
+                    .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED)
+                    .put("updatedAt", 1_000L)
+            ))
+            .put("returned_cheque_case_events", JSONArray().put(
+                JSONObject().put("id", 992_107L).put("caseId", 992_106L)
+                    .put("eventType", ReturnedChequeCaseEventType.CUSTOMER_RECEIPT)
+                    .put("amount", 5_000L).put("effectiveAt", 1_010L)
+                    .put("effectiveDateShamsi", "1405/11/02").put("createdAt", 1_011L)
+                    .put("idempotencyKey", "cross-device-returned-cheque-remap")
+                    .put("originalChequeId", sourceChequeId)
+                    .put("actor", "integration-test").put("source", "backup-remap")
+            ))
 
         assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
         val preservedCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
@@ -10280,6 +10307,16 @@ class V8IntegrationTest {
         val restoredLedger = db.chequeTransferDao().getAllTransfersDirect().single()
         assertEquals(chequeId, restoredLedger.chequeId)
         assertEquals("گیرنده آزمون", restoredLedger.recipientName)
+        @Suppress("UNCHECKED_CAST")
+        val restoredCases = repository.getAllDataForBackup()["returned_cheque_cases"] as List<ReturnedChequeCase>
+        @Suppress("UNCHECKED_CAST")
+        val restoredEvents = repository.getAllDataForBackup()["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>
+        assertEquals(1, restoredCases.size)
+        assertEquals(chequeId, restoredCases.single().originalChequeId)
+        assertEquals(customerId, restoredCases.single().customerId)
+        assertEquals(1, restoredEvents.size)
+        assertEquals(chequeId, restoredEvents.single().originalChequeId)
+        assertEquals(restoredCases.single().id, restoredEvents.single().caseId)
     }
 
     @Test

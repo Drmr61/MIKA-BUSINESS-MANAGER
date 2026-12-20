@@ -1492,7 +1492,10 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] CI Run #1341 (50686468667) for HEAD `61a130d98971b18a47ee06983c74e9134c1c9704`: Unit tests PASS; Build debug APK PASS.
 - [x] Reconfirmed branch HEAD, main ref, and PR #1: working branch remains on the review branch; main is unchanged; PR #1 remains open, Draft, and unmerged.
 - [x] Added an executor-level integration test that supplies a valid original cheque but a nonexistent replacement-cheque ID, expects restore failure, and asserts the transaction leaves no partial returned-cheque case/event rows.
-- [~] Pending CI for the dangling replacement-cheque FK rollback test. After it passes, continue source-to-local cheque identity mapping and transfer identity mapping review, including existing-destination match and ambiguous/conflicting-row coverage.
+- [x] CI Run #1342 (50687308162) for commit `bbe1f03631fb85ef3c2e780b50d8aa9ae4e5f7cd`: Unit tests PASS; Build debug APK PASS.
 - [ ] Do not close the returned-cheque v6 reference-integrity stage until cheque and transfer remapping tests are verified.
 - [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.
 
+
+- [x] Extended the existing cross-device cheque/book integration test to verify returned-cheque case and event `originalChequeId` references follow the source-to-local cheque ID map; post-restore case/event foreign references are asserted.
+- [~] Pending CI for the returned-cheque case/event cross-device remapping extension. Existing transfer planner and executor tests cover active duplicate mapping, duplicate incoming active rows, ambiguous active rows, conflicting IDs, historical rows, and cheque transfer deduplication; continue reviewing uncovered edge cases after this CI.
