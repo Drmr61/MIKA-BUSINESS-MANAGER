@@ -1530,3 +1530,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Root cause is not yet established. Since the explicit fixture and incoming values agree, next inspect the exact local persisted ChequeBook readback immediately before restore, and trace any mutation/serialization/DB mapping affecting startNumber/endNumber. Do not relax the identity guard or alter the test expectation until the source of the divergent persisted values is proven.
 - [x] Run #1345 confirms diagnostic instrumentation works; Run #1344 was a separate Maven Central 429 dependency-resolution failure and did not execute tests.
 - [x] Build debug APK succeeded. No ZIPs or branches deleted; main unchanged; PR #1 remains unmerged.
+
+
+## CI Run #1346 repeat failure and staged readback instrumentation (2026-12-21)
+
+- [x] Run #1346 (`50692177540`) completed for HEAD `46ba3cc80aecab11222910d60af826984b174166`: Build debug APK PASS; Unit tests FAIL.
+- [x] Downloaded and inspected artifact `mika-unit-test-reports` (ID `17392044172`): 363 tests completed, exactly one failed — `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status`.
+- [x] Extracted Robolectric `binary/output-events.bin`: the same identity guard still reports `bankTitle=true, startNumber=false, endNumber=false, totalLeaves=true`. The mismatch is reproducible and is not an intermittent Maven dependency-resolution failure.
+- [x] Re-read `ChequeBook.kt`, `ChequeBookDao.kt`, `BusinessRepository.saveChequeBook`, `clearCheque` / `updateChequeStatusWithFinancialEffect`, `getAllDataForBackup`, and the cheque-book restore matcher. The save path validates and persists the supplied range; cheque issuance increments only `usedLeaves`; clear/status processing does not intentionally edit the range; backup snapshot reads the DAO row directly. No proven production-code mutation found yet.
+- [x] Re-read the Room schema creation path: `cheque_books.startNumber/endNumber` are INTEGER columns and the entity maps to those exact column names. No later migration in the inspected database file alters either range column.
+- [~] Added staged readback assertions to the existing failing integration test: immediately after book creation, after cheque issuance, after cheque clearing, and in the pre-restore backup snapshot. These assertions are diagnostic only; the identity guard remains unchanged.
+- [ ] Next: run CI and use the earliest failing staged assertion to identify whether the divergence originates in initial persistence, cheque issuance, status clearing, or snapshot construction. Only then change production logic if evidence identifies a real mutation.
+- [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.

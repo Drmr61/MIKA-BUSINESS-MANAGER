@@ -10221,6 +10221,10 @@ class V8IntegrationTest {
                 endNumber = 8110L, totalLeaves = 10
             )
         )
+
+        val bookAfterCreation = db.chequeBookDao().getChequeBookByIdDirect(bookId)!!
+        assertEquals("Persisted cheque-book start immediately after save", 8101L, bookAfterCreation.startNumber)
+        assertEquals("Persisted cheque-book end immediately after save", 8110L, bookAfterCreation.endNumber)
         val chequeId = repository.saveCheque(
             Cheque(
                 chequeNumber = "8101", amount = 125_000L,
@@ -10232,7 +10236,16 @@ class V8IntegrationTest {
                 invoiceNumber = "CHEQUE-CROSS-INVOICE-01"
             )
         )
+        val bookAfterChequeIssue = db.chequeBookDao().getChequeBookByIdDirect(bookId)!!
+        assertEquals("Cheque issuance must not change cheque-book start", 8101L, bookAfterChequeIssue.startNumber)
+        assertEquals("Cheque issuance must not change cheque-book end", 8110L, bookAfterChequeIssue.endNumber)
+        assertEquals("One issued leaf must increment only usedLeaves", 1, bookAfterChequeIssue.usedLeaves)
+
         repository.clearCheque(chequeId, bankId, "1405/11/10")
+        val bookAfterClear = db.chequeBookDao().getChequeBookByIdDirect(bookId)!!
+        assertEquals("Cheque clearing must not change cheque-book start", 8101L, bookAfterClear.startNumber)
+        assertEquals("Cheque clearing must not change cheque-book end", 8110L, bookAfterClear.endNumber)
+        assertEquals("Clearing an issued cheque must preserve usedLeaves", 1, bookAfterClear.usedLeaves)
         val sourceBookId = 992_101L
         val sourceChequeId = 992_102L
         val sourceInvoiceId = 992_103L
@@ -10294,6 +10307,12 @@ class V8IntegrationTest {
                     .put("originalChequeId", sourceChequeId)
                     .put("actor", "integration-test").put("source", "backup-remap")
             ))
+
+        @Suppress("UNCHECKED_CAST")
+        val backupBookSnapshot = repository.getAllDataForBackup()["cheque_books"] as List<ChequeBook>
+        val snapshotBook = backupBookSnapshot.single()
+        assertEquals("Backup snapshot start must match persisted cheque book", 8101L, snapshotBook.startNumber)
+        assertEquals("Backup snapshot end must match persisted cheque book", 8110L, snapshotBook.endNumber)
 
         assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
         val preservedCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
