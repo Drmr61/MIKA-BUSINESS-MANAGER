@@ -1508,3 +1508,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Added field-level boolean diagnostics to the guard so the next CI run identifies the exact mismatching property without exposing account/cheque values. No matching rule or restore behavior has been relaxed.
 - [ ] After CI reports the exact mismatch, inspect the originating data/normalization path and apply only a root-cause correction; then rerun the full unit-test and APK-build jobs.
 - [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.
+
+
+## CI Run #1344 infrastructure failure review (2026-12-20)
+
+- [x] Refreshed branch and protected refs: HEAD remains `826a2071c9ccbd522f6329d7fc404a65899936af`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open/Draft/unmerged.
+- [x] Run #1344 (`50690773745`) completed: Build debug APK PASS; Unit tests job FAIL during Gradle dependency resolution.
+- [x] Retrieved Unit tests job logs. Failure is Maven Central HTTP 429 Too Many Requests for `com/google/protobuf/protobuf-java/3.25.5/protobuf-java-3.25.5.pom`. Gradle failed during dependency resolution before test execution; no JUnit XML or test report artifact was produced.
+- [x] Therefore Run #1344 provides no evidence that the cheque-book diagnostic or any application test failed. The exact mismatch flags remain unknown; do not modify application logic based on this infrastructure failure.
+- [x] Re-read `BackupHelper.kt` remapping guard and the cross-device integration fixture. Guard still compares normalized bank title, start number, end number, and total leaves; fixture specifies bank title "بانک ملت", series "CHEQUE-CROSS-BOOK-01", range 8101–8110, 10 leaves. No source changes made.
+- [~] Next: rerun CI after the transient Maven Central rate limit clears; only inspect diagnostic flags if Unit tests actually execute and the targeted test fails. Do not change the matching guard without that evidence.
+- [x] No ZIP files, other branches, or unrelated files were deleted; `main` was not modified; PR #1 was not merged.
