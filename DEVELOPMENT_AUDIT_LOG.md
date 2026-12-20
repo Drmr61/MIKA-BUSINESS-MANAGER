@@ -1542,3 +1542,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Added staged readback assertions to the existing failing integration test: immediately after book creation, after cheque issuance, after cheque clearing, and in the pre-restore backup snapshot. These assertions are diagnostic only; the identity guard remains unchanged.
 - [ ] Next: run CI and use the earliest failing staged assertion to identify whether the divergence originates in initial persistence, cheque issuance, status clearing, or snapshot construction. Only then change production logic if evidence identifies a real mutation.
 - [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.
+
+
+## CI Run #1347 strict-v6 fixture validation and correction (2026-12-21)
+
+- [x] Run #1347 (`50693740366`) completed: Build debug APK PASS; Unit tests FAIL. Downloaded and inspected unit-test artifact `17393482313`; exactly one test failed among the reported 363 tests: `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status`.
+- [x] The failure is now precisely identified at the restore call: strict v6 validation rejects the handcrafted test JSON because the required top-level `transactions` array is absent. The thrown message is `بخش ضروری «transactions» در نسخهٔ ۶ وجود ندارد.` This happens before cheque-book identity matching; earlier cheque-book mismatch exceptions in the same event log belong to separate negative tests and are expected.
+- [x] The new staged assertions after save, cheque issue, clear, and backup snapshot all passed; they did not identify a production persistence mutation. The test snapshot range remained 8101–8110.
+- [x] Confirmed v6 validator explicitly requires `returned_cheque_cases`, `returned_cheque_case_events`, and `transactions` arrays. No production restore guard or accounting logic needs changing for this failure.
+- [~] Corrected the cross-device test fixture by adding an empty `transactions` array, preserving the strict v6 contract. Pending CI rerun to continue the intended cheque-book remapping test.
+- [x] No ZIP files, other branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.

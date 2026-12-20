@@ -10255,6 +10255,7 @@ class V8IntegrationTest {
                     .put("type", "بانک").put("accountNumber", "CHEQUE-CROSS-ACCOUNT-01")
                     .put("bankName", "ملت").put("currentBalance", 0L)
             ))
+            .put("transactions", JSONArray())
             .put("cheque_books", JSONArray().put(
                 JSONObject().put("id", sourceBookId).put("bankAccountId", 992_100L)
                     .put("bankTitle", "بانک ملت").put("seriesNumber", "CHEQUE-CROSS-BOOK-01")
