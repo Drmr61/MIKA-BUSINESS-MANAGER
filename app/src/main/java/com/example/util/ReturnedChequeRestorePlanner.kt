@@ -239,3 +239,17 @@ internal fun orderReturnedChequeEventsForRestore(
     }
     return ordered
 }
+
+/**
+ * Existing destination cases are append-only and may be ahead of an older backup.
+ * Newly inserted cases, however, must match the complete remapped source snapshot.
+ */
+internal fun matchesReturnedChequeCaseRestoreReadback(
+    source: ReturnedChequeCase,
+    persisted: ReturnedChequeCase,
+    existingDestination: ReturnedChequeCase?
+): Boolean = if (existingDestination == null) {
+    persisted.copy(id = 0L) == source.copy(id = 0L)
+} else {
+    persisted == existingDestination
+}

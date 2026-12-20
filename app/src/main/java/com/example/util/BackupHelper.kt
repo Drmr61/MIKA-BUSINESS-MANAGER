@@ -2482,13 +2482,15 @@ object BackupHelper {
                 }
                 val persistedCaseRows = (repository.getAllDataForBackup()["returned_cheque_cases"]
                     as? List<ReturnedChequeCase> ?: emptyList()).associateBy { it.id }
+                val existingCasesById = existingCases.associateBy { it.id }
                 incomingCases.forEach { source ->
                     val localId = caseSourceToLocalId[source.id]
                         ?: throw IllegalArgumentException("پرونده چک برگشتی در دستگاه مقصد قابل نگاشت نیست.")
                     val persisted = persistedCaseRows[localId]
                         ?: throw IllegalArgumentException("پرونده چک برگشتی پس از بازیابی در پایگاه داده پیدا نشد.")
-                    require(persisted.copy(id = 0L) == source.copy(id = 0L)) {
-                        "مشخصات ثابت پرونده چک برگشتی پس از بازیابی با فایل پشتیبان تطبیق ندارد."
+                    val expectedExisting = existingCasesById[localId]
+                    require(matchesReturnedChequeCaseRestoreReadback(source, persisted, expectedExisting)) {
+                        "اطلاعات پرونده چک برگشتی پس از بازیابی با وضعیت مورد انتظار تطبیق ندارد."
                     }
                 }
 

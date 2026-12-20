@@ -1431,3 +1431,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Corrected the comparison to compare the persisted row (ignoring only the destination-generated primary key) directly with the source case after ID remapping. This now verifies lifecycle projection fields as well as immutable snapshot fields; mismatches fail the enclosing restore transaction.
 - [~] Remaining review: add a focused regression test proving a conflicting persisted case state/timestamp is rejected atomically; inspect repeated full-snapshot reads in the deferred linked-transaction loop and cache safely if no semantic change; then continue v6 writer serialization and round-trip work. Writer remains v5.
 - [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.
+
+
+## Returned-cheque case readback semantics correction (2026-12-20)
+
+- [x] Run #1334 (50663960463) for commit e50ae1a72a2814b535a483ab6c906350158616f6: Unit tests PASS and Build debug APK PASS.
+- [!] Deeper append-only review found the previous strict readback comparison could reject a valid restore when the destination already had a more advanced case state/timestamp than an older backup. Existing case rows must never be rolled back by restore.
+- [x] Corrected the readback contract: for an existing mapped case, compare the persisted row to the exact pre-restore destination row; for a newly inserted case, compare every field except generated local primary key to the remapped source row.
+- [x] Added focused regression coverage for preserving an advanced existing state and detecting state/timestamp corruption on a newly inserted row and on an existing row.
+- [~] Next: wait for CI on this correction; then review repeated repository snapshots in the deferred linked-transaction loop and proceed with returned-cheque backup writer v6 serialization only after focused restore executor tests are complete.
+- [x] No ZIP files or other branches were deleted or changed; main remains untouched; PR #1 remains unmerged.

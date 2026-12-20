@@ -17,6 +17,7 @@ import com.example.util.planChequeTransferRestore
 import com.example.util.planReturnedChequeRestore
 import com.example.util.planReturnedChequeEventRestore
 import com.example.util.orderReturnedChequeEventsForRestore
+import com.example.util.matchesReturnedChequeCaseRestoreReadback
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateInvoiceGrossProfits
 import com.example.ui.viewmodel.calculateNetProfit
@@ -11400,6 +11401,32 @@ class V8IntegrationTest {
                 emptyList(), emptyList(), emptyMap()
             )
         }
+    }
+
+    @Test
+    fun test_returned_cheque_case_readback_preserves_newer_existing_state_and_verifies_new_rows() {
+        val existing = ReturnedChequeCase(
+            id = 41L, originalChequeId = 51L, customerId = 61L,
+            originalChequeNumberSnapshot = "CHK-51", drawerNameSnapshot = "مشتری",
+            faceAmount = 900_000L, currency = "IRR", openedAt = 100L,
+            openedDateShamsi = "1405/10/01",
+            state = ReturnedChequeCaseState.PARTIALLY_SETTLED,
+            updatedAt = 700L
+        )
+        val olderSource = existing.copy(
+            id = 91L, state = ReturnedChequeCaseState.OPEN_UNRESOLVED, updatedAt = 300L
+        )
+
+        assertTrue(matchesReturnedChequeCaseRestoreReadback(olderSource, existing, existing))
+        assertFalse(matchesReturnedChequeCaseRestoreReadback(
+            olderSource, existing.copy(state = ReturnedChequeCaseState.CLOSED), existing
+        ))
+
+        val inserted = olderSource.copy(id = 0L)
+        assertTrue(matchesReturnedChequeCaseRestoreReadback(olderSource, inserted.copy(id = 101L), null))
+        assertFalse(matchesReturnedChequeCaseRestoreReadback(
+            olderSource, inserted.copy(id = 101L, updatedAt = 301L), null
+        ))
     }
 
     @Test
