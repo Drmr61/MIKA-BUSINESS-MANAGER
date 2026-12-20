@@ -1096,10 +1096,14 @@ object BackupHelper {
             }
         }
 
+        val linkedEventIds = HashSet<Long>()
         transactions.forEach { transaction ->
             if (transaction.has("returnedChequeCaseEventId") && !transaction.isNull("returnedChequeCaseEventId")) {
                 val eventId = requiredLong(transaction, "returnedChequeCaseEventId", positive = true)
                 require(eventId in eventIds) { "تراکنش مالی به رویداد چک برگشتی موجود در فایل پشتیبان متصل نیست." }
+                require(linkedEventIds.add(eventId)) {
+                    "بیش از یک تراکنش مالی به یک رویداد چک برگشتی متصل شده است."
+                }
             }
         }
     }
@@ -2060,11 +2064,13 @@ object BackupHelper {
                 val currentInvoiceNumbers = (currentData["invoices"] as? List<Invoice> ?: emptyList())
                     .mapTo(HashSet()) { it.invoiceNumber }
                 val transactionsToInsert = mutableListOf<Pair<Long, FinancialTransaction>>()
+                val deferredEventTransactions = mutableListOf<Triple<Long, Long, FinancialTransaction>>()
 
                 fun matchesIncomingTransaction(
                     existing: FinancialTransaction,
                     incoming: JSONObject,
-                    mappedPaymentId: Long?
+                    mappedPaymentId: Long?,
+                    mappedEventId: Long? = null
                 ): Boolean {
                     if (incoming.has("type") && existing.type != incoming.optString("type")) return false
                     if (incoming.has("amount") && existing.amount != incoming.optLong("amount")) return false
@@ -2089,6 +2095,8 @@ object BackupHelper {
                     if (incoming.has("timestamp") && existing.timestamp != incoming.optLong("timestamp")) return false
                     if (incoming.has("dateShamsi") && existing.dateShamsi != incoming.optString("dateShamsi")) return false
                     if (incoming.has("invoicePaymentId") && existing.invoicePaymentId != mappedPaymentId) return false
+                    if (incoming.has("returnedChequeCaseEventId") &&
+                        existing.returnedChequeCaseEventId != mappedEventId) return false
                     if (incoming.has("toBankAccountId")) {
                         val value = if (incoming.isNull("toBankAccountId")) null
                             else incoming.optLong("toBankAccountId").takeIf { it > 0L }
@@ -2124,8 +2132,21 @@ object BackupHelper {
                             timestamp = obj.optLong("timestamp", System.currentTimeMillis()),
                             dateShamsi = obj.optString("dateShamsi"),
                             invoicePaymentId = mappedPaymentId,
-                            toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null
+                            toBankAccountId = if (obj.has("toBankAccountId") && !obj.isNull("toBankAccountId") && obj.optLong("toBankAccountId") > 0L) obj.optLong("toBankAccountId") else null,
+                            returnedChequeCaseEventId = null
                         )
+                        val sourceEventId = obj.optLong("returnedChequeCaseEventId", 0L)
+                            .takeIf { obj.has("returnedChequeCaseEventId") && !obj.isNull("returnedChequeCaseEventId") }
+                        if (sourceEventId != null) {
+                            require(sourceEventId > 0L) {
+                                "شناسه رویداد متصل به تراکنش مالی معتبر نیست؛ بازیابی متوقف شد."
+                            }
+                            require(sourceId !in transferReferencedTransactionIds) {
+                                "تراکنش متصل به رویداد چک برگشتی هم‌زمان در گردش واگذاری چک ارجاع شده است؛ ترتیب بازیابی قابل اطمینان نیست."
+                            }
+                            deferredEventTransactions += Triple(sourceId, sourceEventId, transaction)
+                            continue
+                        }
                         val needsTransferMapping = sourceId in transferReferencedTransactionIds
                         if (needsTransferMapping) {
                             require(sourceId > 0L) {
@@ -2394,6 +2415,156 @@ object BackupHelper {
                             destination == source
                         }
                         require(valid) { "نگاشت شناسه گردش چک پس از بازیابی با محتوای رکورد تطبیق ندارد." }
+                    }
+                }
+
+
+                // Step 11b: Returned-cheque cases and append-only event ledger.
+                // This must follow cheque and transfer restoration so every FK can be
+                // mapped to a persisted destination row before an event is inserted.
+                val incomingCases = root.optJSONArray("returned_cheque_cases")?.let { array ->
+                    (0 until array.length()).map { index ->
+                        val row = array.getJSONObject(index)
+                        ReturnedChequeCase(
+                            id = row.getLong("id"),
+                            originalChequeId = row.getLong("originalChequeId"),
+                            customerId = row.getLong("customerId"),
+                            originalChequeNumberSnapshot = row.getString("originalChequeNumberSnapshot"),
+                            drawerNameSnapshot = row.getString("drawerNameSnapshot"),
+                            faceAmount = row.getLong("faceAmount"),
+                            currency = row.getString("currency"),
+                            openedAt = row.getLong("openedAt"),
+                            openedDateShamsi = row.getString("openedDateShamsi"),
+                            state = row.getString("state"),
+                            updatedAt = row.getLong("updatedAt")
+                        )
+                    }
+                } ?: emptyList()
+                val incomingEvents = root.optJSONArray("returned_cheque_case_events")?.let { array ->
+                    (0 until array.length()).map { index ->
+                        val row = array.getJSONObject(index)
+                        ReturnedChequeCaseEvent(
+                            id = row.getLong("id"),
+                            caseId = row.getLong("caseId"),
+                            eventType = row.getString("eventType"),
+                            amount = if (row.has("amount") && !row.isNull("amount")) row.getLong("amount") else null,
+                            effectiveAt = row.getLong("effectiveAt"),
+                            effectiveDateShamsi = row.getString("effectiveDateShamsi"),
+                            createdAt = row.getLong("createdAt"),
+                            idempotencyKey = row.getString("idempotencyKey"),
+                            originalChequeId = row.optLong("originalChequeId").takeIf { row.has("originalChequeId") && !row.isNull("originalChequeId") },
+                            replacementChequeId = row.optLong("replacementChequeId").takeIf { row.has("replacementChequeId") && !row.isNull("replacementChequeId") },
+                            sourceTransferRecordId = row.optLong("sourceTransferRecordId").takeIf { row.has("sourceTransferRecordId") && !row.isNull("sourceTransferRecordId") },
+                            reversesEventId = row.optLong("reversesEventId").takeIf { row.has("reversesEventId") && !row.isNull("reversesEventId") },
+                            actor = row.optString("actor"),
+                            source = row.optString("source"),
+                            note = row.optString("note")
+                        )
+                    }
+                } ?: emptyList()
+
+                @Suppress("UNCHECKED_CAST")
+                val existingCases = currentData["returned_cheque_cases"] as? List<ReturnedChequeCase> ?: emptyList()
+                @Suppress("UNCHECKED_CAST")
+                val existingEvents = currentData["returned_cheque_case_events"] as? List<ReturnedChequeCaseEvent> ?: emptyList()
+                val casePlan = planReturnedChequeRestore(
+                    incomingCases, existingCases, incomingEvents, existingEvents, transferRecordIdMap
+                )
+                val caseSourceToLocalId = casePlan.caseSourceToLocalId.toMutableMap()
+                if (casePlan.casesToInsert.isNotEmpty()) {
+                    val generatedCaseIds = repository.insertReturnedChequeCasesDirect(casePlan.casesToInsert)
+                    require(generatedCaseIds.size == casePlan.caseSourceIdsToInsert.size) {
+                        "شناسه‌های محلی پرونده‌های چک برگشتی به‌درستی تولید نشدند."
+                    }
+                    casePlan.caseSourceIdsToInsert.forEachIndexed { index, sourceId ->
+                        caseSourceToLocalId[sourceId] = generatedCaseIds[index]
+                    }
+                }
+                val persistedCaseRows = (repository.getAllDataForBackup()["returned_cheque_cases"]
+                    as? List<ReturnedChequeCase> ?: emptyList()).associateBy { it.id }
+                incomingCases.forEach { source ->
+                    val localId = caseSourceToLocalId[source.id]
+                        ?: throw IllegalArgumentException("پرونده چک برگشتی در دستگاه مقصد قابل نگاشت نیست.")
+                    val persisted = persistedCaseRows[localId]
+                        ?: throw IllegalArgumentException("پرونده چک برگشتی پس از بازیابی در پایگاه داده پیدا نشد.")
+                    val expected = source.copy(id = 0L, state = persisted.state, updatedAt = persisted.updatedAt)
+                    require(persisted.copy(id = 0L) == expected) {
+                        "مشخصات ثابت پرونده چک برگشتی پس از بازیابی با فایل پشتیبان تطبیق ندارد."
+                    }
+                }
+
+                val orderedEvents = orderReturnedChequeEventsForRestore(incomingEvents)
+                val eventSourceToLocalId = linkedMapOf<Long, Long>()
+                val persistedEventsByKey = (repository.getAllDataForBackup()["returned_cheque_case_events"]
+                    as? List<ReturnedChequeCaseEvent> ?: emptyList())
+                    .associateBy { it.idempotencyKey }.toMutableMap()
+                orderedEvents.forEach { source ->
+                    val mappedCaseId = caseSourceToLocalId[source.caseId]
+                        ?: throw IllegalArgumentException("شناسه پرونده رویداد چک برگشتی قابل نگاشت نیست.")
+                    val mappedTransferId = source.sourceTransferRecordId?.let { transferRecordIdMap[it]
+                        ?: throw IllegalArgumentException("شناسه گردش چک رویداد قابل نگاشت نیست.") }
+                    val mappedReversalId = source.reversesEventId?.let { eventSourceToLocalId[it]
+                        ?: throw IllegalArgumentException("رویداد مرجع قبل از رویداد معکوس بازیابی نشده است.") }
+                    val candidate = source.copy(
+                        id = 0L,
+                        caseId = mappedCaseId,
+                        sourceTransferRecordId = mappedTransferId,
+                        reversesEventId = mappedReversalId
+                    )
+                    val existing = persistedEventsByKey[source.idempotencyKey]
+                    if (existing != null) {
+                        require(existing.copy(id = 0L) == candidate) {
+                            "کلید تکرارپذیری رویداد قبلاً با محتوای متفاوت ثبت شده است؛ بازیابی متوقف شد."
+                        }
+                        eventSourceToLocalId[source.id] = existing.id
+                    } else {
+                        val generatedId = repository.appendReturnedChequeCaseEventDirect(candidate)
+                        require(generatedId > 0L) { "شناسه محلی رویداد چک برگشتی تولید نشد." }
+                        eventSourceToLocalId[source.id] = generatedId
+                        persistedEventsByKey[source.idempotencyKey] = candidate.copy(id = generatedId)
+                    }
+                }
+
+                val persistedEventRows = (repository.getAllDataForBackup()["returned_cheque_case_events"]
+                    as? List<ReturnedChequeCaseEvent> ?: emptyList()).associateBy { it.id }
+                incomingEvents.forEach { source ->
+                    val localId = eventSourceToLocalId[source.id]
+                        ?: throw IllegalArgumentException("شناسه رویداد چک برگشتی پس از بازیابی قابل نگاشت نیست.")
+                    val mapped = source.copy(
+                        id = localId,
+                        caseId = caseSourceToLocalId[source.caseId]
+                            ?: throw IllegalArgumentException("پرونده رویداد پس از بازیابی پیدا نشد."),
+                        sourceTransferRecordId = source.sourceTransferRecordId?.let { transferRecordIdMap[it] },
+                        reversesEventId = source.reversesEventId?.let { eventSourceToLocalId[it] }
+                    )
+                    require(persistedEventRows[localId] == mapped) {
+                        "محتوای رویداد چک برگشتی یا پیوندهای آن پس از بازیابی با فایل پشتیبان تطبیق ندارد."
+                    }
+                }
+
+                // Event-linked transactions are deliberately inserted only now: their
+                // FK must reference the generated/matched local event ID, never a source ID.
+                deferredEventTransactions.forEach { (sourceTransactionId, sourceEventId, transaction) ->
+                    val mappedEventId = eventSourceToLocalId[sourceEventId]
+                        ?: throw IllegalArgumentException("رویداد مرجع تراکنش مالی در دستگاه مقصد پیدا نشد.")
+                    val candidate = transaction.copy(returnedChequeCaseEventId = mappedEventId)
+                    val existingLinked = persistedEventRows.values.firstOrNull { it.id == mappedEventId }
+                        ?.let { event -> (repository.getAllDataForBackup()["transactions"] as? List<FinancialTransaction>)
+                            ?.firstOrNull { it.returnedChequeCaseEventId == event.id } }
+                    if (existingLinked != null) {
+                        require(existingLinked.copy(id = 0L) == candidate) {
+                            "رویداد چک برگشتی در دستگاه مقصد به تراکنش مالی متفاوتی متصل است."
+                        }
+                        if (sourceTransactionId > 0L) transactionIdMap[sourceTransactionId] = existingLinked.id
+                    } else {
+                        val sameId = (repository.getAllDataForBackup()["transactions"] as? List<FinancialTransaction>)
+                            ?.firstOrNull { sourceTransactionId > 0L && it.id == sourceTransactionId }
+                        require(sameId == null) {
+                            "شناسه تراکنش متصل به رویداد چک برگشتی با سابقه مالی دیگری برخورد دارد."
+                        }
+                        val generatedId = repository.insertTransactionsDirect(listOf(candidate)).singleOrNull()
+                            ?: throw IllegalArgumentException("تراکنش مالی متصل به رویداد درج نشد.")
+                        if (sourceTransactionId > 0L) transactionIdMap[sourceTransactionId] = generatedId
                     }
                 }
 

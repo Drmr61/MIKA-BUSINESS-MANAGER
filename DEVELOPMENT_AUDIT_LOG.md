@@ -1408,3 +1408,16 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] This is an executor foundation only: BackupHelper restore is not yet wired to sequentially resolve/insert/replay events; case/event JSON serialization and deferred transaction-event FK restoration remain incomplete. Backup writer remains v5.
 - [~] Next: integrate the topological helper after Step 11a; for each event resolve mapped case/transfer/predecessor IDs, compare existing idempotency-key rows against the fully mapped canonical payload, otherwise insert one event and immediately capture its generated ID. Then defer and restore linked financial transactions and verify persisted FKs within the enclosing Room transaction.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+
+## Returned-cheque restore executor integration (2026-12-20)
+
+- [x] Run #1332 (`50661112348`) for commit `920cea88a21c21aa171f7cf5a4563d08752533ac` completed successfully; Unit tests PASS and Build debug APK PASS.
+- [x] Implemented Step 11b after persisted cheque-transfer restoration: parse v6 case/event rows, reconcile/insert case headers, build source-case -> local-case IDs, and verify persisted case snapshots.
+- [x] Implemented sequential event replay in dependency order. Each event now resolves local case/transfer/predecessor IDs, compares existing idempotency-key rows using the fully mapped canonical payload, or inserts one event and captures its generated local ID before processing dependent reversals.
+- [x] Added persisted event readback checks for mapped case, transfer, replacement cheque, and reversal references.
+- [x] Deferred financial transactions carrying `returnedChequeCaseEventId` until after event replay, then map the FK to the local event ID and verify/replay the linked transaction. Added v6 preflight rejection for multiple transactions linked to one event.
+- [!] Backup writer intentionally remains v5 and still does not serialize case/event arrays or transaction event FK. No version bump has been made; full round-trip is not ready yet.
+- [!] Review point before CI: event-linked transactions referenced by the cheque-transfer ledger are rejected to avoid a dependency cycle with current restore ordering; this needs a deliberate test and possibly a staged transaction/transfer strategy.
+- [~] Next: compile and run CI; correct any build/test errors from the new restore executor. Then add focused executor tests for inserted predecessor + reversal, idempotent replay across different local IDs, linked transaction FK, and rollback on a post-event failure. After those pass, implement v6 writer serialization and round-trip tests, preserving legacy v1-v5 behavior.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.
