@@ -1552,3 +1552,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed v6 validator explicitly requires `returned_cheque_cases`, `returned_cheque_case_events`, and `transactions` arrays. No production restore guard or accounting logic needs changing for this failure.
 - [~] Corrected the cross-device test fixture by adding an empty `transactions` array, preserving the strict v6 contract. Pending CI rerun to continue the intended cheque-book remapping test.
 - [x] No ZIP files, other branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains open, Draft, and unmerged.
+
+
+## CI Run #1348 success and replacement-cheque remapping coverage (2026-12-21)
+
+- [x] Run #1348 (`50695359303`) completed successfully on commit `8c74f8fd843d56446410cb89c00baffbaf05d3b9`: Unit tests PASS and Build debug APK PASS. Both required jobs and all steps completed successfully.
+- [x] Confirmed the cross-device cheque-book test now proceeds past strict v6 validation; the only Run #1347 failure was the missing required `transactions` fixture array, not a production restore defect.
+- [x] Reviewed the cheque identity remapper: it maps source cheque IDs by cheque number + bank and verifies amount, type, issue/due dates, customer/account/book/invoice identity before applying the map to payment, transfer, case, and event cheque references.
+- [~] Added an end-to-end integration test for a valid replacement cheque already present on the destination device under a different local ID. The test exercises remapping of both originalChequeId and replacementChequeId in the returned-cheque case/event graph, while asserting no duplicate cheque rows are created. Pending CI.
+- [ ] After CI passes, verify the event references the exact destination replacement cheque ID and then continue to the remaining transfer-event deduplication mapping test.
+- [x] main remains unchanged; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.

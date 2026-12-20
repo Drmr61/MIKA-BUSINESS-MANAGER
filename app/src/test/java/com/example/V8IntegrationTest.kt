@@ -11825,6 +11825,95 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_v6_restore_remaps_replacement_cheque_id_across_devices(): Unit = runBlocking {
+        val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون نگاشت چک جایگزین"))
+        val originalChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "V6-REMAP-ORIGINAL-01",
+                amount = 4_000L,
+                bankName = "بانک آزمون",
+                drawerName = "مشتری آزمون",
+                dueDateShamsi = "1405/11/20",
+                customerId = customerId,
+                customerName = "مشتری آزمون نگاشت چک جایگزین"
+            )
+        )
+        val replacementChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "V6-REMAP-REPLACEMENT-01",
+                amount = 4_000L,
+                bankName = "بانک آزمون",
+                drawerName = "مشتری آزمون",
+                dueDateShamsi = "1405/12/20",
+                customerId = customerId,
+                customerName = "مشتری آزمون نگاشت چک جایگزین"
+            )
+        )
+        val sourceOriginalChequeId = 990_101L
+        val sourceReplacementChequeId = 990_102L
+        val sourceCaseId = 990_103L
+        val sourceEventId = 990_104L
+
+        fun sourceCheque(id: Long, number: String, dueDate: String) = JSONObject()
+            .put("id", id)
+            .put("chequeNumber", number)
+            .put("amount", 4_000L)
+            .put("bankName", "بانک آزمون")
+            .put("drawerName", "مشتری آزمون")
+            .put("dueDateShamsi", dueDate)
+            .put("type", ChequeType.RECEIVABLE)
+            .put("customerId", customerId)
+            .put("customerName", "مشتری آزمون نگاشت چک جایگزین")
+
+        val caseRow = JSONObject()
+            .put("id", sourceCaseId)
+            .put("originalChequeId", sourceOriginalChequeId)
+            .put("customerId", customerId)
+            .put("originalChequeNumberSnapshot", "V6-REMAP-ORIGINAL-01")
+            .put("drawerNameSnapshot", "مشتری آزمون")
+            .put("faceAmount", 4_000L)
+            .put("currency", "IRR")
+            .put("openedAt", 500L)
+            .put("openedDateShamsi", "1405/11/04")
+            .put("state", ReturnedChequeCaseState.OPEN_UNRESOLVED)
+            .put("updatedAt", 500L)
+        val eventRow = JSONObject()
+            .put("id", sourceEventId)
+            .put("caseId", sourceCaseId)
+            .put("eventType", ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_RECEIVED)
+            .put("effectiveAt", 510L)
+            .put("effectiveDateShamsi", "1405/11/05")
+            .put("createdAt", 511L)
+            .put("idempotencyKey", "v6-replacement-cheque-cross-device")
+            .put("originalChequeId", sourceOriginalChequeId)
+            .put("replacementChequeId", sourceReplacementChequeId)
+            .put("actor", "integration-test")
+            .put("source", "cross-device-remap")
+        val backup = JSONObject()
+            .put("version", 6)
+            .put("schemaVersion", 6)
+            .put("transactions", JSONArray())
+            .put("cheques", JSONArray()
+                .put(sourceCheque(sourceOriginalChequeId, "V6-REMAP-ORIGINAL-01", "1405/11/20"))
+                .put(sourceCheque(sourceReplacementChequeId, "V6-REMAP-REPLACEMENT-01", "1405/12/20")))
+            .put("returned_cheque_cases", JSONArray().put(caseRow))
+            .put("returned_cheque_case_events", JSONArray().put(eventRow))
+
+        assertTrue(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+
+        @Suppress("UNCHECKED_CAST")
+        val restoredCases = repository.getAllDataForBackup()["returned_cheque_cases"] as List<ReturnedChequeCase>
+        @Suppress("UNCHECKED_CAST")
+        val restoredEvents = repository.getAllDataForBackup()["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>
+        assertEquals(1, restoredCases.size)
+        assertEquals(originalChequeId, restoredCases.single().originalChequeId)
+        assertEquals(1, restoredEvents.size)
+        assertEquals(originalChequeId, restoredEvents.single().originalChequeId)
+        assertEquals(replacementChequeId, restoredEvents.single().replacementChequeId)
+        assertEquals(2, db.chequeDao().getAllChequesDirect().size)
+    }
+
+    @Test
     fun test_v6_backup_writer_round_trips_returned_cheque_case_event_and_linked_transaction(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون خروجی پشتیبان v6"))
         val chequeId = repository.saveCheque(
