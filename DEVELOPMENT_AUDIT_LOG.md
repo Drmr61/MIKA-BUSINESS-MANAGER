@@ -1351,3 +1351,32 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [!] Additional identity check: transaction idempotency comparison currently omits `returnedChequeCaseEventId`; this field must be included after mapping. Cross-device case/event/cheque/customer/transfer mappings must be applied before payload equality is checked.
 - [~] Implementation sequence locked: (1) introduce a topological event-order helper and unit tests covering inserted predecessor + already-existing reversal replay; (2) serialize case/event arrays and nullable transaction event link; (3) after Step 11a, reconcile/insert cases and sequentially replay/insert events while building generated-ID maps; (4) restore deferred linked transactions using the completed event map; (5) verify persisted canonical rows and every FK; (6) bump writer to v6 only after all steps and round-trip tests are in place.
 - [x] No application source files, ZIPs, other branches, `main`, or PR merge state were changed in this audit pass.
+
+
+## CI recovery and full-project audit coverage (2026-12-20)
+
+- [x] Refreshed branch, main, audit file, and PR state before continuing. Working branch HEAD was `05ff392dd5bca9da3840c0833340e031162e8457`; main remained `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remained open, Draft, and unmerged.
+- [x] Verified workflow Run #1329 (`50655376441`) attempt 2 completed successfully for the working-branch HEAD. Unit tests job `156313639891`: PASS. Build debug APK job `156313638437`: PASS.
+- [x] Recorded attempt 1 Build debug APK failure as an external Maven Central HTTP 429 dependency-fetch failure; attempt 2 passed without source changes.
+- [x] Re-fetched current BackupHelper, returned-cheque planner, DAO, case/event models, and transaction model. Their blob SHAs were unchanged at this checkpoint.
+- [!] Returned-cheque backup v6 remains incomplete: writer still declares version/schemaVersion 5; case/event arrays and transaction event FK are not serialized; restore has no case/event insertion stage; linked transaction parser does not read the event FK. Do not bump version until full round-trip is implemented and verified.
+- [!] Restore ordering remains a blocker: Step 9 restores transactions before cheques/transfers/events. Defer v6 transactions with a returned-cheque event FK until after Step 11a and event ID mapping.
+- [!] Existing event planner cannot safely resolve an already-existing reversal when its predecessor is newly inserted in the same restore. Executor must process topologically ordered events sequentially, resolve or insert each event, capture its generated local ID immediately, and use that ID for dependent canonical replay comparisons.
+- [~] Next source implementation must include: topological ordering contract/tests; case serialization and strict restore reconciliation; event serialization and sequential insert/replay; transaction FK serialization/parsing and deferred restore; transaction identity comparison including mapped event FK; persisted row/FK verification; rollback tests; and v1-v5 compatibility tests.
+- [ ] Backup/restore end-to-end round-trip on a clean database and on a database with pre-existing matching records.
+- [ ] Cross-device ID remapping for customers, cheques, cases, events, transfers, transactions, and replacement cheques; verify no source-device PK is reused as a destination FK.
+- [ ] Replay/idempotency matrix: exact replay; same idempotency key with changed payload; duplicate source IDs/keys; reversal whose predecessor is inserted in the same import; reversal whose predecessor already exists; cycles and missing references.
+- [ ] Malformed v6 payload matrix: missing required arrays/fields, invalid IDs, duplicate IDs/keys, unresolved or ambiguous references, invalid amounts, invalid event type, and broken FK graph; all must fail atomically.
+- [ ] Legacy backup compatibility for versions 1-5, including omitted case/event arrays and nullable transaction event FK defaults; verify no legacy records are dropped or misinterpreted.
+- [ ] Financial integrity regression: customer/supplier balances, cash/bank balances, invoice payments, receipt duplication, cheque clearing/return/replacement, transfer/reversal history, and independent supplier settlement.
+- [ ] Sales and inventory regression: sales return invoices, paid invoice edit restrictions, retained receipts, negative-stock warning/allowed registration, stock movement history, and inventory-cost ledger reconciliation.
+- [ ] Cheque circulation regression: received/own cheques, pending/cleared/returned/void states, cheque-book unused numbers, endorsement/transfer history, and returned-cheque unresolved cases.
+- [ ] Accounting calculations: per-invoice tax percentage, purchase/sales tax behavior, profit by invoice/day/month/year/custom range, and differing purchase/sales margins.
+- [ ] Persian date/input regression: automatic separators, Persian/Arabic/Latin digits, leap-year validation, cursor behavior, and all date-entry screens.
+- [ ] UI and usability audit across core flows: invoices, customers/suppliers, products/stock, payments, cheque circulation, reports, loans/installments, settings, backup/restore, and error/empty/loading states.
+- [ ] Loan installment keyboard/input regression and Android device interaction checks.
+- [ ] Database migration audit from supported prior versions; preserve existing rows, indexes, constraints, and foreign keys.
+- [ ] Security/privacy audit: exported backup contents, sensitive local data handling, input validation, logging, and accidental exposure of personal/business data.
+- [ ] Build/release readiness: clean build, unit/integration tests, APK artifact existence and installability, launch/splash/icon verification, and on-device smoke tests.
+- [ ] Final acceptance checklist and user review before any PR merge or main-branch change.
+- [x] No ZIP files or other files were deleted; no branch was deleted; main was not modified; PR #1 was not merged.
