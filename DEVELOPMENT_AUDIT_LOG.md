@@ -1395,3 +1395,16 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Latest CI Run #1330 (`50658554684`) on HEAD `2892117bbf39a2a43f919c4af0ddeef2e3c2208f`: Unit tests PASS; Build debug APK PASS. This run validates the audit-only commit, not any future source change.
 - [~] Next implementation checkpoint: add tested sequential event replay/insert executor and case/event JSON codecs; integrate after Step 11a; defer linked transactions; add full round-trip, idempotency, reversal, malformed-v6, and legacy-v1-v5 compatibility tests. Keep writer version at 5 until all end-to-end gates pass.
 - [x] This pass changed no application source, ZIP, other branch, main, or PR merge state.
+
+
+## Returned-cheque restore executor foundation (2026-12-20)
+
+- [x] Refreshed Run #1331 (`50659874585`) on HEAD `9aad29ceec97b5f55ec3b750cde250ab6aa9f20f`: overall success; Unit tests job `156320050301` PASS; Build debug APK job `156320050622` PASS.
+- [x] Reconfirmed branch HEAD `9aad29ceec97b5f55ec3b750cde250ab6aa9f20f`, main `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`, and PR #1 open/Draft/unmerged. No workflow remained queued or in progress.
+- [x] Re-fetched exact source blobs before editing: planner `66191145333300b17f94f906c3950babbb39f458`; repository `1d336791a603450e36c79e512fd22f9c7d85b058`; integration tests `ff0f8c5ca7b4a07ca841b709f9cb465c2590e804`; audit `96a70410876b0dcc7ff87e864a4d2ff9e8a172f5`.
+- [x] Added a deterministic topological-order helper for returned-cheque events. It validates unique positive source IDs, missing/self references, and cycles, and guarantees a reversal is ordered after its predecessor regardless of timestamps.
+- [x] Added a repository single-event insert method backed by the existing DAO `appendEvent`; this is the necessary primitive for capturing each generated local event ID before processing a dependent reversal.
+- [x] Added integration-test coverage for out-of-timestamp-order predecessor dependencies, independent event ordering, cycles, and missing predecessor references.
+- [!] This is an executor foundation only: BackupHelper restore is not yet wired to sequentially resolve/insert/replay events; case/event JSON serialization and deferred transaction-event FK restoration remain incomplete. Backup writer remains v5.
+- [~] Next: integrate the topological helper after Step 11a; for each event resolve mapped case/transfer/predecessor IDs, compare existing idempotency-key rows against the fully mapped canonical payload, otherwise insert one event and immediately capture its generated ID. Then defer and restore linked financial transactions and verify persisted FKs within the enclosing Room transaction.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.

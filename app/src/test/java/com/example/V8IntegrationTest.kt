@@ -16,6 +16,7 @@ import com.example.util.PersianDateHelper
 import com.example.util.planChequeTransferRestore
 import com.example.util.planReturnedChequeRestore
 import com.example.util.planReturnedChequeEventRestore
+import com.example.util.orderReturnedChequeEventsForRestore
 import com.example.ui.viewmodel.calculateGrossProfit
 import com.example.ui.viewmodel.calculateInvoiceGrossProfits
 import com.example.ui.viewmodel.calculateNetProfit
@@ -11479,5 +11480,49 @@ class V8IntegrationTest {
             planReturnedChequeEventRestore(listOf(transferLinked), emptyList(), mapOf(10L to 20L), emptyMap())
         }
     }
+
+
+    @Test
+    fun test_returned_cheque_event_restore_order_waits_for_predecessor_even_when_timestamp_is_earlier() {
+        val predecessor = ReturnedChequeCaseEvent(
+            id = 501L, caseId = 40L,
+            eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            amount = 250L, effectiveAt = 300L, effectiveDateShamsi = "1405/10/03",
+            createdAt = 301L, idempotencyKey = "ordered-predecessor"
+        )
+        val reversal = predecessor.copy(
+            id = 502L,
+            eventType = ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_BANK_RETURNED,
+            amount = null, effectiveAt = 100L, createdAt = 101L,
+            idempotencyKey = "ordered-reversal", reversesEventId = predecessor.id
+        )
+        val independent = predecessor.copy(
+            id = 503L, effectiveAt = 200L, createdAt = 201L,
+            idempotencyKey = "ordered-independent"
+        )
+
+        val ordered = orderReturnedChequeEventsForRestore(
+            listOf(reversal, independent, predecessor)
+        )
+        assertEquals(listOf(503L, 501L, 502L), ordered.map { it.id })
+        assertEquals(501L, ordered.last().reversesEventId)
+    }
+
+    @Test
+    fun test_returned_cheque_event_restore_order_rejects_cycles_and_missing_predecessors() {
+        val first = ReturnedChequeCaseEvent(
+            id = 601L, caseId = 40L, eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            effectiveAt = 100L, effectiveDateShamsi = "1405/10/01",
+            createdAt = 100L, idempotencyKey = "cycle-first", reversesEventId = 602L
+        )
+        val second = first.copy(id = 602L, idempotencyKey = "cycle-second", reversesEventId = 601L)
+        assertThrows(IllegalArgumentException::class.java) {
+            orderReturnedChequeEventsForRestore(listOf(first, second))
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            orderReturnedChequeEventsForRestore(listOf(first.copy(reversesEventId = 999L)))
+        }
+    }
+
 
 }

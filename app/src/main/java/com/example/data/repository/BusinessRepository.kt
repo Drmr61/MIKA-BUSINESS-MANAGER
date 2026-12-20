@@ -3174,6 +3174,11 @@ class BusinessRepository(private val database: AppDatabase) {
         return returnedChequeCaseDao.appendEvents(events)
     }
 
+    /** Inserts one event so its generated local ID can be mapped before a reversal is replayed. */
+    suspend fun appendReturnedChequeCaseEventDirect(event: ReturnedChequeCaseEvent): Long {
+        return returnedChequeCaseDao.appendEvent(event)
+    }
+
     // --- ChequeBooks Operations ---
     suspend fun saveChequeBook(book: ChequeBook): Long = database.withTransaction {
         require(book.seriesNumber.isNotBlank()) { "شناسه یا سری دسته‌چک الزامی است." }

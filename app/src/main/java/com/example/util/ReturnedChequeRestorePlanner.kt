@@ -201,3 +201,41 @@ internal fun planReturnedChequeEventRestore(
     }
     return insertItems to eventMap
 }
+
+/**
+ * Returns a deterministic topological order for the append-only returned-cheque event
+ * ledger. A reversal can only be processed after its predecessor has a destination ID;
+ * the restore executor must therefore insert/resolve each returned event before moving on.
+ */
+internal fun orderReturnedChequeEventsForRestore(
+    incomingEvents: List<ReturnedChequeCaseEvent>
+): List<ReturnedChequeCaseEvent> {
+    require(incomingEvents.all { it.id > 0L } &&
+        incomingEvents.map { it.id }.distinct().size == incomingEvents.size) {
+        "شناسه رویداد چک برگشتی در فایل پشتیبان معتبر یا یکتا نیست."
+    }
+    val pending = incomingEvents.associateBy { it.id }.toMutableMap()
+    incomingEvents.forEach { event ->
+        event.reversesEventId?.let { predecessorId ->
+            require(predecessorId != event.id && predecessorId in pending) {
+                "رویداد مرجع برای ثبت رویداد معکوس موجود نیست."
+            }
+        }
+    }
+    val ordered = mutableListOf<ReturnedChequeCaseEvent>()
+    val processed = mutableSetOf<Long>()
+    while (pending.isNotEmpty()) {
+        val ready = pending.values.filter { event ->
+            event.reversesEventId == null || event.reversesEventId in processed
+        }.sortedWith(compareBy<ReturnedChequeCaseEvent> { it.effectiveAt }.thenBy { it.id })
+        require(ready.isNotEmpty()) {
+            "زنجیره ارجاع رویدادهای چک برگشتی دارای چرخه یا ارجاع حل‌نشده است."
+        }
+        ready.forEach { event ->
+            ordered += event
+            processed += event.id
+            pending.remove(event.id)
+        }
+    }
+    return ordered
+}
