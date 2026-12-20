@@ -2545,26 +2545,44 @@ object BackupHelper {
 
                 // Event-linked transactions are deliberately inserted only now: their
                 // FK must reference the generated/matched local event ID, never a source ID.
+                // Read the transaction ledger once after event restoration. The loop below
+                // only appends rows, so keep these indexes in sync instead of repeatedly
+                // materializing the entire backup snapshot for every linked transaction.
+                val persistedTransactionsById = (repository.getAllDataForBackup()["transactions"]
+                    as? List<FinancialTransaction> ?: emptyList()).associateBy { it.id }.toMutableMap()
+                val persistedTransactionsByEventId = persistedTransactionsById.values
+                    .filter { it.returnedChequeCaseEventId != null }
+                    .groupBy { it.returnedChequeCaseEventId!! }
+                    .mapValues { (eventId, rows) ->
+                        require(rows.size == 1) {
+                            "بیش از یک تراکنش مالی به یک رویداد چک برگشتی در دستگاه مقصد متصل است: $eventId"
+                        }
+                        rows.single()
+                    }.toMutableMap()
+
                 deferredEventTransactions.forEach { (sourceTransactionId, sourceEventId, transaction) ->
                     val mappedEventId = eventSourceToLocalId[sourceEventId]
                         ?: throw IllegalArgumentException("رویداد مرجع تراکنش مالی در دستگاه مقصد پیدا نشد.")
                     val candidate = transaction.copy(returnedChequeCaseEventId = mappedEventId)
-                    val existingLinked = persistedEventRows.values.firstOrNull { it.id == mappedEventId }
-                        ?.let { event -> (repository.getAllDataForBackup()["transactions"] as? List<FinancialTransaction>)
-                            ?.firstOrNull { it.returnedChequeCaseEventId == event.id } }
+                    val existingLinked = persistedTransactionsByEventId[mappedEventId]
                     if (existingLinked != null) {
                         require(existingLinked.copy(id = 0L) == candidate) {
                             "رویداد چک برگشتی در دستگاه مقصد به تراکنش مالی متفاوتی متصل است."
                         }
                         if (sourceTransactionId > 0L) transactionIdMap[sourceTransactionId] = existingLinked.id
                     } else {
-                        val sameId = (repository.getAllDataForBackup()["transactions"] as? List<FinancialTransaction>)
-                            ?.firstOrNull { sourceTransactionId > 0L && it.id == sourceTransactionId }
+                        val sameId = if (sourceTransactionId > 0L) {
+                            persistedTransactionsById[sourceTransactionId]
+                        } else null
                         require(sameId == null) {
                             "شناسه تراکنش متصل به رویداد چک برگشتی با سابقه مالی دیگری برخورد دارد."
                         }
                         val generatedId = repository.insertTransactionsDirect(listOf(candidate)).singleOrNull()
                             ?: throw IllegalArgumentException("تراکنش مالی متصل به رویداد درج نشد.")
+                        require(generatedId > 0L) { "شناسه محلی تراکنش مالی متصل به رویداد معتبر نیست." }
+                        val persisted = candidate.copy(id = generatedId)
+                        persistedTransactionsById[generatedId] = persisted
+                        persistedTransactionsByEventId[mappedEventId] = persisted
                         if (sourceTransactionId > 0L) transactionIdMap[sourceTransactionId] = generatedId
                     }
                 }

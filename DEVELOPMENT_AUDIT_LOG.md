@@ -1429,7 +1429,7 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Re-read the current case/event models and confirmed both `state` and `eventType` are persisted as strings; the Step 11b parser types match the entity definitions.
 - [!] Found a readback verification defect in Step 11b: the expected case snapshot copied `state` and `updatedAt` from the persisted row itself, making those two fields impossible to verify against the backup.
 - [x] Corrected the comparison to compare the persisted row (ignoring only the destination-generated primary key) directly with the source case after ID remapping. This now verifies lifecycle projection fields as well as immutable snapshot fields; mismatches fail the enclosing restore transaction.
-- [~] Remaining review: add a focused regression test proving a conflicting persisted case state/timestamp is rejected atomically; inspect repeated full-snapshot reads in the deferred linked-transaction loop and cache safely if no semantic change; then continue v6 writer serialization and round-trip work. Writer remains v5.
+- [x] Added a focused case readback regression test covering advanced existing state preservation and state/timestamp mismatch rejection for existing and newly inserted rows.
 - [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.
 
 
@@ -1441,3 +1441,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Added focused regression coverage for preserving an advanced existing state and detecting state/timestamp corruption on a newly inserted row and on an existing row.
 - [~] Next: wait for CI on this correction; then review repeated repository snapshots in the deferred linked-transaction loop and proceed with returned-cheque backup writer v6 serialization only after focused restore executor tests are complete.
 - [x] No ZIP files or other branches were deleted or changed; main remains untouched; PR #1 remains unmerged.
+
+
+## Returned-cheque linked-transaction restore snapshot review (2026-12-20)
+
+- [x] Reconfirmed CI Run #1335 for HEAD `e1302cb8ae179d4fd1467bcab05740c2a2c8b033`: Unit tests PASS; Build debug APK PASS.
+- [x] Verified the case-state constants used by the new regression test exist in the persisted model.
+- [x] Removed repeated full-database backup snapshot reads from the deferred event-linked transaction loop. The transaction ledger is now read once after event restoration; in-memory ID/event indexes are updated after each append so subsequent rows in the same batch see newly inserted links.
+- [x] Added an explicit guard against pre-existing duplicate transaction links to one returned-cheque event and a positive generated-ID check.
+- [~] Next: add focused integration tests for (1) newly inserted predecessor plus reversal, (2) idempotent replay where source and local IDs differ, (3) linked transaction event-FK remapping, and (4) rollback when a post-event linked transaction conflicts. Then implement v6 writer arrays/transaction FK and full round-trip + v1-v5 compatibility tests. Writer remains v5.
+- [x] No ZIP files, other branches, main, or PR merge state were changed.
