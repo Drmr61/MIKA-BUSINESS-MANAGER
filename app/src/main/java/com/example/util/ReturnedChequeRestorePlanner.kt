@@ -157,9 +157,13 @@ internal fun planReturnedChequeEventRestore(
         event.sourceTransferRecordId?.let {
             require(it in transferIdMap) { "شناسه گردش چک مرتبط با رویداد قابل نگاشت نیست." }
         }
-        event.reversesEventId?.let {
-            require(it != event.id && it in sourceIds) {
+        event.reversesEventId?.let { reversedId ->
+            require(reversedId != event.id && reversedId in sourceIds) {
                 "رویداد مرجع برای ثبت رویداد معکوس موجود نیست."
+            }
+            val predecessor = incomingEvents.single { it.id == reversedId }
+            require(predecessor.caseId == event.caseId) {
+                "رویداد معکوس و رویداد مرجع باید متعلق به یک پرونده باشند."
             }
         }
     }
@@ -219,6 +223,9 @@ internal fun orderReturnedChequeEventsForRestore(
         event.reversesEventId?.let { predecessorId ->
             require(predecessorId != event.id && predecessorId in pending) {
                 "رویداد مرجع برای ثبت رویداد معکوس موجود نیست."
+            }
+            require(pending.getValue(predecessorId).caseId == event.caseId) {
+                "رویداد معکوس و رویداد مرجع باید متعلق به یک پرونده باشند."
             }
         }
     }

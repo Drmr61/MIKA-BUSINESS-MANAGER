@@ -1476,3 +1476,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] User-facing backup review: export creates a JSON file and opens Android share chooser. Restore currently requires pasting the JSON text into a multiline field; a document-picker import path is not present. Record this as a usability follow-up rather than changing restore UX in the backup-format change.
 - [~] Next: add focused tests for invalid/dangling source-transfer and replacement-cheque references plus cross-case reversal rejection; then plan the restore document-picker UX separately. Do not mark the returned-cheque backup stage fully complete until those reference-integrity tests pass.
 - [x] No ZIP files, other branches, main, or PR merge state were changed.
+
+
+## Returned-cheque v6 reference-integrity hardening (2026-12-21)
+
+- [x] Rechecked CI Run #1340 (50685405505) for HEAD `e149e84b436ff3bf4f8186cb15a9c0bc20457e88`: Unit tests PASS and Build debug APK PASS.
+- [x] Re-audited the strict v6 validator and corrected the earlier audit interpretation: it already rejects cross-case reversal references by comparing the predecessor event's case ID with the reversal event's case ID.
+- [x] Added a second-line invariant to both event-planning and executor ordering helpers so cross-case reversal remains rejected even when those helpers are called without the JSON preflight validator.
+- [x] Added focused tests proving cross-case reversal rejection in both planner paths and rejection of an unmapped source transfer reference.
+- [~] Remaining: add an executor-level dangling replacement-cheque FK rollback test and verify cheque/transfer ID remapping against existing-destination rows; only then close the returned-cheque v6 reference-integrity stage.
+- [x] No ZIP files or other branches were deleted or changed; `main` remains untouched; PR #1 remains unmerged.

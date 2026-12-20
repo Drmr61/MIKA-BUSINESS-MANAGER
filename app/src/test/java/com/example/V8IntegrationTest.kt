@@ -11577,6 +11577,46 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_returned_cheque_event_planners_reject_cross_case_reversal() {
+        val predecessor = ReturnedChequeCaseEvent(
+            id = 710L, caseId = 40L,
+            eventType = ReturnedChequeCaseEventType.CUSTOMER_RECEIPT,
+            amount = 100L, effectiveAt = 100L, effectiveDateShamsi = "1405/10/01",
+            createdAt = 100L, idempotencyKey = "cross-case-predecessor"
+        )
+        val reversal = predecessor.copy(
+            id = 711L, caseId = 41L,
+            eventType = ReturnedChequeCaseEventType.REPLACEMENT_CHEQUE_BANK_RETURNED,
+            idempotencyKey = "cross-case-reversal", reversesEventId = predecessor.id
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            planReturnedChequeEventRestore(
+                listOf(predecessor, reversal), emptyList(),
+                mapOf(40L to 400L, 41L to 410L), emptyMap()
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            orderReturnedChequeEventsForRestore(listOf(predecessor, reversal))
+        }
+    }
+
+    @Test
+    fun test_returned_cheque_event_restore_rejects_unmapped_transfer_reference() {
+        val transferLinked = ReturnedChequeCaseEvent(
+            id = 720L, caseId = 42L,
+            eventType = ReturnedChequeCaseEventType.SUPPLIER_SETTLEMENT,
+            amount = 100L, effectiveAt = 100L, effectiveDateShamsi = "1405/10/01",
+            createdAt = 100L, idempotencyKey = "dangling-transfer-reference",
+            sourceTransferRecordId = 9999L
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            planReturnedChequeEventRestore(
+                listOf(transferLinked), emptyList(), mapOf(42L to 420L), emptyMap()
+            )
+        }
+    }
+
+    @Test
     fun test_v6_restore_inserts_reversal_chain_remaps_linked_transaction_and_replays_idempotently(): Unit = runBlocking {
         val customerId = repository.saveCustomer(Customer(name = "مشتری آزمون بازیابی رویداد"))
         val chequeId = repository.saveCheque(
