@@ -11308,6 +11308,59 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_unmapped_transfer_invoice_id_collision_and_rolls_back() = runBlocking {
+        val localInvoiceId = repository.saveInvoiceWithItems(
+            Invoice(
+                invoiceNumber = "LOCAL-TRANSFER-INVOICE-IDENTITY-01",
+                type = "خرید",
+                customerName = "فاکتور محلی نامرتبط",
+                dateShamsi = "1405/09/13",
+                finalTotal = 83_000L
+            ),
+            emptyList()
+        )
+        val localChequeId = db.chequeDao().insertCheque(
+            Cheque(
+                chequeNumber = "LOCAL-TRANSFER-CHEQUE-IDENTITY-01",
+                amount = 83_000L,
+                bankName = "بانک آزمون",
+                drawerName = "دارنده چک",
+                dueDateShamsi = "1405/10/23",
+                type = ChequeType.RECEIVABLE,
+                status = ChequeStatus.TRANSFERRED
+            )
+        )
+        val invoicesBefore = db.invoiceDao().getAllInvoicesDirect()
+        val chequesBefore = db.chequeDao().getAllChequesDirect()
+        val transfersBefore = db.chequeTransferDao().getAllTransfersDirect()
+
+        // Deliberately omit the invoices array: this source-device invoice ID
+        // collides numerically with an unrelated invoice already on this device.
+        val backup = JSONObject()
+            .put("version", 6)
+            .put("schemaVersion", 6)
+            .put("transactions", JSONArray())
+            .put("returned_cheque_cases", JSONArray())
+            .put("returned_cheque_case_events", JSONArray())
+            .put("cheque_transfers", JSONArray().put(
+                JSONObject()
+                    .put("id", 990_403L)
+                    .put("chequeId", localChequeId)
+                    .put("sourceInvoiceId", localInvoiceId)
+                    .put("destinationType", ChequeTransferDestination.MANUAL)
+                    .put("recipientName", "گیرنده فایل پشتیبان")
+                    .put("amount", 83_000L)
+                    .put("transferredDateShamsi", "1405/09/13")
+                    .put("status", ChequeTransferStatus.ACTIVE)
+            ))
+
+        assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+        assertEquals(invoicesBefore, db.invoiceDao().getAllInvoicesDirect())
+        assertEquals(chequesBefore, db.chequeDao().getAllChequesDirect())
+        assertEquals(transfersBefore, db.chequeTransferDao().getAllTransfersDirect())
+    }
+
+    @Test
     fun test_restore_rejects_conflicting_active_cheque_transfer_for_same_cheque_and_rolls_back() = runBlocking {
         val localChequeId = db.chequeDao().insertCheque(
             Cheque(

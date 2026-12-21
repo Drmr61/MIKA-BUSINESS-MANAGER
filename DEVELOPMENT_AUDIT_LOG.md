@@ -1586,3 +1586,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Transfer parser validates link membership and the planner validates positive/unique transfer row IDs, but there is no focused full-backup test matrix for malformed nullable link IDs (explicit zero/negative), invalid transfer amount/date/type/status, and transaction-reference collision paths. First determine the entity/DAO/domain invariants and serialization compatibility so tests target real invalid states rather than arbitrary restrictions.
 - [x] No code or test files changed in this read-only audit; no ZIPs or branches deleted; `main` unchanged.
 - [ ] Next: trace invoice ID map completeness and existing-invoice upsert semantics, then design one atomic full-restore test for a stale invoice-ID collision if the map fallback is demonstrably unsafe. Separately define valid transfer-field constraints from model/repository rules before adding malformed-record tests.
+
+## Unmapped invoice identity in cheque-transfer restore (2026-12-21)
+
+- [x] Refreshed branch HEAD and verified CI Run #1352 (50700549504) on exact HEAD ac95cd28ee92db4b4a2d40552f11526ad99f5093: Unit tests PASS and Build debug APK PASS; every step in both jobs succeeded.
+- [x] Traced upsertInvoicesDirect: every positive invoice ID actually present in the incoming invoice array is mapped to its existing or newly inserted destination ID; existing invoices are append-only and never overwritten.
+- [x] Confirmed v6 envelope validation requires returned-cheque cases, returned-cheque events, and transactions, but does not require the invoices array. Therefore a transfer can reach Step 11a with an invoice reference absent from the incoming invoice map.
+- [x] Confirmed the unsafe boundary: Step 11a previously used invoiceIdMap[id] ?: id and only checked whether that number existed locally. A stale source-device ID could therefore resolve to an unrelated local invoice with the same numeric ID.
+- [x] Changed Step 11a source and destination invoice links to fail closed when no incoming invoice mapping exists. Null links remain valid; invoice links included in a normal backup continue to map through upsertInvoicesDirect.
+- [~] Added focused full-restore regression test test_restore_rejects_unmapped_transfer_invoice_id_collision_and_rolls_back: it omits the invoice array, creates a local invoice and cheque, supplies the colliding source invoice ID on a transfer, and asserts restore rejection plus unchanged invoices, cheques, and transfer ledger. Pending CI.
+- [ ] After CI passes, separately audit upsertInvoicesDirect handling of a return invoice whose sourceInvoiceId points to an invoice omitted from the backup; this is a related but distinct reference path.
+- [ ] Continue defining transfer amount/date/type/status invariants from repository workflows before adding malformed-field tests.
+- [x] No ZIP files or branches deleted; main unchanged; PR #1 remains open, Draft, and unmerged.

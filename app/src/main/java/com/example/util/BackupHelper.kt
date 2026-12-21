@@ -2381,13 +2381,21 @@ object BackupHelper {
                         val chequeId = obj.optLong("chequeId", 0L)
                         val sourceInvoiceId = obj.optLong("sourceInvoiceId", 0L)
                             .takeIf { obj.has("sourceInvoiceId") && !obj.isNull("sourceInvoiceId") }
-                            ?.let { invoiceIdMap[it] ?: it }
+                            ?.let { sourceId ->
+                                invoiceIdMap[sourceId] ?: throw IllegalArgumentException(
+                                    "شناسه فاکتور مبدأ گردش چک در فایل پشتیبان قابل نگاشت نیست."
+                                )
+                            }
                         val sourcePaymentId = obj.optLong("sourceInvoicePaymentId", 0L)
                             .takeIf { obj.has("sourceInvoicePaymentId") && !obj.isNull("sourceInvoicePaymentId") && obj.optLong("sourceInvoicePaymentId") > 0L }
                             ?.let { paymentIdMap[it] ?: throw IllegalArgumentException("شناسه پرداخت مبدأ گردش چک قابل نگاشت نیست.") }
                         val destinationInvoiceId = obj.optLong("destinationInvoiceId", 0L)
                             .takeIf { obj.has("destinationInvoiceId") && !obj.isNull("destinationInvoiceId") }
-                            ?.let { invoiceIdMap[it] ?: it }
+                            ?.let { destinationId ->
+                                invoiceIdMap[destinationId] ?: throw IllegalArgumentException(
+                                    "شناسه فاکتور مقصد گردش چک در فایل پشتیبان قابل نگاشت نیست."
+                                )
+                            }
                         val destinationPaymentId = obj.optLong("destinationInvoicePaymentId", 0L)
                             .takeIf { obj.has("destinationInvoicePaymentId") && !obj.isNull("destinationInvoicePaymentId") && obj.optLong("destinationInvoicePaymentId") > 0L }
                             ?.let { paymentIdMap[it] ?: throw IllegalArgumentException("شناسه پرداخت مقصد گردش چک قابل نگاشت نیست.") }
