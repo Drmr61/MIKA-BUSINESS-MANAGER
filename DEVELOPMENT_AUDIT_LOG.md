@@ -1573,3 +1573,16 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Extended the full backup/restore integration test to seed an existing active local transfer (ID `8805`), restore a different source transfer ID (`992105`) as an active duplicate, and attach the source transfer ID to a returned-cheque event. The assertions require the restored event to reference local transfer ID `8805` and ensure no duplicate transfer row exists. Pending CI.
 - [ ] After CI passes, continue auditing restore behavior for ambiguous active transfer matches and unresolved/invalid transfer references at the full backup boundary.
 - [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains unmerged.
+
+
+## CI Run #1351 success and next transfer-boundary audit (2026-12-21)
+
+- [x] Refreshed branch HEAD before work: `873cc63c2d7138a56cbc6a461ce02c814ac44308`; latest workflow Run #1351 (`50699863365`) completed successfully on this exact commit.
+- [x] Verified both required jobs and every step: Unit tests PASS; Build debug APK PASS; APK and unit-test report upload steps PASS.
+- [x] Confirmed no newer queued/in-progress workflow exists at the checkpoint. `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.
+- [x] Read-only audit of `planChequeTransferRestore`, Step 11a transfer parsing/validation, and existing transfer planner tests in `V8IntegrationTest.kt`.
+- [x] Existing planner tests already cover: cross-device active duplicate mapping; duplicate incoming active rows mapping to one insert; preservation of distinct historical rows; ambiguous existing active matches; duplicate source IDs; and conflicting same-ID content. Do not duplicate these tests.
+- [~] Full restore boundary audit found an unresolved identity question: optional `sourceInvoiceId` and `destinationInvoiceId` are mapped with `invoiceIdMap[id] ?: id`, then accepted if the resulting numeric ID exists in the destination invoice set. This may accept a stale source-device invoice ID that collides with an unrelated local invoice when no explicit map entry exists. Inspect `upsertInvoicesDirect` map guarantees and legacy/absent-invoice behavior before changing this fallback; no production behavior changed in this audit.
+- [~] Transfer parser validates link membership and the planner validates positive/unique transfer row IDs, but there is no focused full-backup test matrix for malformed nullable link IDs (explicit zero/negative), invalid transfer amount/date/type/status, and transaction-reference collision paths. First determine the entity/DAO/domain invariants and serialization compatibility so tests target real invalid states rather than arbitrary restrictions.
+- [x] No code or test files changed in this read-only audit; no ZIPs or branches deleted; `main` unchanged.
+- [ ] Next: trace invoice ID map completeness and existing-invoice upsert semantics, then design one atomic full-restore test for a stale invoice-ID collision if the map fallback is demonstrably unsafe. Separately define valid transfer-field constraints from model/repository rules before adding malformed-record tests.
