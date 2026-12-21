@@ -1562,3 +1562,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Added an end-to-end integration test for a valid replacement cheque already present on the destination device under a different local ID. The test exercises remapping of both originalChequeId and replacementChequeId in the returned-cheque case/event graph, while asserting no duplicate cheque rows are created. Pending CI.
 - [ ] After CI passes, verify the event references the exact destination replacement cheque ID and then continue to the remaining transfer-event deduplication mapping test.
 - [x] main remains unchanged; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
+
+
+## Returned-cheque transfer-to-event integration mapping (2026-12-21)
+
+- [x] Rechecked CI Run #1349 (`50696411270`) for HEAD `8fdb98052fdddc4a5f264891c7fd416f106cb40e`: Unit tests PASS and Build debug APK PASS; latest attempt 2 completed successfully.
+- [x] Confirmed branch HEAD is `8fdb98052fdddc4a5f264891c7fd416f106cb40e`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.
+- [~] Strengthened `test_returned_cheque_event_restore_maps_transfer_and_existing_idempotent_event` to obtain source transfer ID `77` → local transfer ID `700` from the real `planChequeTransferRestore` result, assert the duplicate transfer is not inserted, and pass that exact mapping into both returned-cheque case and event planners. Production code is unchanged; pending CI.
+- [ ] After CI passes, confirm the event maps source event ID `900` to existing local event ID `800` without insertion, then continue the remaining returned-cheque transfer/event edge-case audit.
+- [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains unmerged.

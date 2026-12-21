@@ -11529,13 +11529,19 @@ class V8IntegrationTest {
             createdAt = 121L, idempotencyKey = "return-event-1",
             originalChequeId = 20L, sourceTransferRecordId = 700L
         )
+        val sourceTransfer = transfer.copy(id = 77L, createdAt = transfer.createdAt + 99L)
+        val transferPlan = planChequeTransferRestore(listOf(sourceTransfer), listOf(transfer))
+        assertTrue(transferPlan.recordsToInsert.isEmpty())
+        assertEquals(700L, transferPlan.sourceToLocalId[77L])
+
         val sourceEvent = localEvent.copy(id = 900L, caseId = 110L, sourceTransferRecordId = 77L)
         val casePlan = planReturnedChequeRestore(
             listOf(sourceCase), listOf(localCase), listOf(sourceEvent), listOf(localEvent),
-            mapOf(77L to transfer.id)
+            transferPlan.sourceToLocalId
         )
         val (toInsert, eventMap) = planReturnedChequeEventRestore(
-            listOf(sourceEvent), listOf(localEvent), casePlan.caseSourceToLocalId, mapOf(77L to transfer.id)
+            listOf(sourceEvent), listOf(localEvent), casePlan.caseSourceToLocalId,
+            transferPlan.sourceToLocalId
         )
         assertTrue(toInsert.isEmpty())
         assertEquals(800L, eventMap[900L])
