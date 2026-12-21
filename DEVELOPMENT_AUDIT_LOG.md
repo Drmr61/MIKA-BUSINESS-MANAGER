@@ -1559,7 +1559,7 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Run #1348 (`50695359303`) completed successfully on commit `8c74f8fd843d56446410cb89c00baffbaf05d3b9`: Unit tests PASS and Build debug APK PASS. Both required jobs and all steps completed successfully.
 - [x] Confirmed the cross-device cheque-book test now proceeds past strict v6 validation; the only Run #1347 failure was the missing required `transactions` fixture array, not a production restore defect.
 - [x] Reviewed the cheque identity remapper: it maps source cheque IDs by cheque number + bank and verifies amount, type, issue/due dates, customer/account/book/invoice identity before applying the map to payment, transfer, case, and event cheque references.
-- [~] Added an end-to-end integration test for a valid replacement cheque already present on the destination device under a different local ID. The test exercises remapping of both originalChequeId and replacementChequeId in the returned-cheque case/event graph, while asserting no duplicate cheque rows are created. Pending CI.
+- [x] Added and passed `test_v6_restore_remaps_replacement_cheque_id_across_devices` in Run #1348: both originalChequeId and replacementChequeId map to the destination device IDs without duplicate cheque rows.
 - [ ] After CI passes, verify the event references the exact destination replacement cheque ID and then continue to the remaining transfer-event deduplication mapping test.
 - [x] main remains unchanged; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
 
@@ -1567,7 +1567,9 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 ## Returned-cheque transfer-to-event integration mapping (2026-12-21)
 
 - [x] Rechecked CI Run #1349 (`50696411270`) for HEAD `8fdb98052fdddc4a5f264891c7fd416f106cb40e`: Unit tests PASS and Build debug APK PASS; latest attempt 2 completed successfully.
-- [x] Confirmed branch HEAD is `8fdb98052fdddc4a5f264891c7fd416f106cb40e`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.
-- [~] Strengthened `test_returned_cheque_event_restore_maps_transfer_and_existing_idempotent_event` to obtain source transfer ID `77` → local transfer ID `700` from the real `planChequeTransferRestore` result, assert the duplicate transfer is not inserted, and pass that exact mapping into both returned-cheque case and event planners. Production code is unchanged; pending CI.
-- [ ] After CI passes, confirm the event maps source event ID `900` to existing local event ID `800` without insertion, then continue the remaining returned-cheque transfer/event edge-case audit.
+- [x] Run #1350 (`50698787879`) completed on commit `6cfb7b55cb608de41fe0958526b809effa32d42a`: Unit tests PASS and Build debug APK PASS; both required jobs completed successfully and both test-report and APK artifacts were uploaded.
+- [x] Confirmed the branch now points to the tested commit `6cfb7b55cb608de41fe0958526b809effa32d42a`; `main` remains `9d92fd8941c537eac5148ecaba6d190e2f6ffebb`; PR #1 remains open, Draft, and unmerged.
+- [x] Strengthened `test_returned_cheque_event_restore_maps_transfer_and_existing_idempotent_event`: the source transfer ID `77` maps to local ID `700` through the actual `planChequeTransferRestore` output; no duplicate transfer is inserted; the exact map is passed to both case and event planners; event ID `900` maps to existing event ID `800` with no insertion. Run #1350 passed.
+- [~] Extended the full backup/restore integration test to seed an existing active local transfer (ID `8805`), restore a different source transfer ID (`992105`) as an active duplicate, and attach the source transfer ID to a returned-cheque event. The assertions require the restored event to reference local transfer ID `8805` and ensure no duplicate transfer row exists. Pending CI.
+- [ ] After CI passes, continue auditing restore behavior for ambiguous active transfer matches and unresolved/invalid transfer references at the full backup boundary.
 - [x] No ZIP files, branches, or unrelated files were deleted; `main` remains unchanged; PR #1 remains unmerged.

@@ -10242,6 +10242,17 @@ class V8IntegrationTest {
         assertEquals("One issued leaf must increment only usedLeaves", 1, bookAfterChequeIssue.usedLeaves)
 
         repository.clearCheque(chequeId, bankId, "1405/11/10")
+        repository.insertChequeTransfersDirect(
+            listOf(
+                ChequeTransferRecord(
+                    id = 8_805L, chequeId = chequeId,
+                    destinationType = ChequeTransferDestination.MANUAL,
+                    recipientName = "گیرنده آزمون", amount = 125_000L,
+                    transferredDateShamsi = "1405/11/01",
+                    status = ChequeTransferStatus.ACTIVE
+                )
+            )
+        )
         val bookAfterClear = db.chequeBookDao().getChequeBookByIdDirect(bookId)!!
         assertEquals("Cheque clearing must not change cheque-book start", 8101L, bookAfterClear.startNumber)
         assertEquals("Cheque clearing must not change cheque-book end", 8110L, bookAfterClear.endNumber)
@@ -10306,6 +10317,7 @@ class V8IntegrationTest {
                     .put("effectiveDateShamsi", "1405/11/02").put("createdAt", 1_011L)
                     .put("idempotencyKey", "cross-device-returned-cheque-remap")
                     .put("originalChequeId", sourceChequeId)
+                    .put("sourceTransferRecordId", 992_105L)
                     .put("actor", "integration-test").put("source", "backup-remap")
             ))
 
@@ -10327,6 +10339,8 @@ class V8IntegrationTest {
         val restoredLedger = db.chequeTransferDao().getAllTransfersDirect().single()
         assertEquals(chequeId, restoredLedger.chequeId)
         assertEquals("گیرنده آزمون", restoredLedger.recipientName)
+        assertEquals(8_805L, restoredLedger.id)
+        assertEquals(1, db.chequeTransferDao().getAllTransfersDirect().size)
         @Suppress("UNCHECKED_CAST")
         val restoredCases = repository.getAllDataForBackup()["returned_cheque_cases"] as List<ReturnedChequeCase>
         @Suppress("UNCHECKED_CAST")
@@ -10337,6 +10351,8 @@ class V8IntegrationTest {
         assertEquals(1, restoredEvents.size)
         assertEquals(chequeId, restoredEvents.single().originalChequeId)
         assertEquals(restoredCases.single().id, restoredEvents.single().caseId)
+        assertEquals(8_805L, restoredEvents.single().sourceTransferRecordId)
+        assertNotEquals(992_105L, restoredEvents.single().sourceTransferRecordId)
     }
 
     @Test
