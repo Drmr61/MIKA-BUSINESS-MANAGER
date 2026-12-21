@@ -70,6 +70,88 @@ internal fun validateChequeTransferRestoreRecord(record: ChequeTransferRecord) {
     }
 }
 
+
+internal fun validateChequeTransferRestoreRelations(
+    record: ChequeTransferRecord,
+    chequesById: Map<Long, Cheque>,
+    invoicesById: Map<Long, Invoice>,
+    paymentsById: Map<Long, InvoicePayment>,
+    transactionsById: Map<Long, FinancialTransaction>
+) {
+    val cheque = chequesById[record.chequeId]
+        ?: throw IllegalArgumentException("چک مرتبط با گردش در اطلاعات بازیابی‌شده پیدا نشد.")
+    require(cheque.type == ChequeType.RECEIVABLE && cheque.amount == record.amount) {
+        "نوع یا مبلغ چک با گردش ثبت‌شده تطابق ندارد."
+    }
+    record.sourceInvoiceId?.let { sourceInvoiceId ->
+        require(invoicesById.containsKey(sourceInvoiceId) && cheque.invoiceId == sourceInvoiceId) {
+            "فاکتور مبدأ گردش با فاکتور ثبت‌شده روی چک تطابق ندارد."
+        }
+    }
+    record.sourceInvoicePaymentId?.let { paymentId ->
+        val payment = paymentsById[paymentId]
+            ?: throw IllegalArgumentException("پرداخت مبدأ گردش چک پیدا نشد.")
+        require(
+            payment.invoiceId == record.sourceInvoiceId &&
+                payment.chequeId == cheque.id &&
+                payment.amount == record.amount &&
+                payment.method in setOf(PaymentMethod.CHEQUE, PaymentMethod.RECEIVED_CHEQUE) &&
+                (payment.trackingNumber.isBlank() || payment.trackingNumber == cheque.chequeNumber)
+        ) { "پرداخت مبدأ به فاکتور یا چک دیگری تعلق دارد یا مبلغ و روش آن ناسازگار است." }
+    }
+    when (record.destinationType) {
+        ChequeTransferDestination.MANUAL -> Unit
+        ChequeTransferDestination.EXPENSE -> {
+            val destinationTransactionId = requireNotNull(record.destinationFinancialTransactionId)
+            val transaction = transactionsById[destinationTransactionId]
+                ?: throw IllegalArgumentException("تراکنش هزینه مقصد گردش چک پیدا نشد.")
+            require(
+                transaction.type == "هزینه" &&
+                    transaction.amount == record.amount &&
+                    transaction.paymentMethod == PaymentMethod.RECEIVED_CHEQUE &&
+                    transaction.trackingNumber == cheque.chequeNumber &&
+                    transaction.invoicePaymentId == null &&
+                    transaction.referenceInvoiceNumber.isBlank()
+            ) { "تراکنش مقصد با هزینه ثبت‌شده و چک واگذارشده تطابق ندارد." }
+        }
+        ChequeTransferDestination.PURCHASE_INVOICE -> {
+            val invoiceId = requireNotNull(record.destinationInvoiceId)
+            val invoice = invoicesById[invoiceId]
+                ?: throw IllegalArgumentException("فاکتور خرید مقصد گردش چک پیدا نشد.")
+            require(invoice.type == "خرید") { "مقصد گردش چک باید فاکتور خرید باشد." }
+            val destinationTransactionId = requireNotNull(record.destinationFinancialTransactionId)
+            val transaction = transactionsById[destinationTransactionId]
+                ?: throw IllegalArgumentException("تراکنش تسویه فاکتور مقصد پیدا نشد.")
+            val transactionPaymentId = transaction.invoicePaymentId
+            if (record.destinationInvoicePaymentId != null && transactionPaymentId != null) {
+                require(record.destinationInvoicePaymentId == transactionPaymentId) {
+                    "پرداخت مقصد گردش چک با پرداخت متصل به تراکنش تسویه یکسان نیست."
+                }
+            }
+            val linkedPaymentId = record.destinationInvoicePaymentId ?: transactionPaymentId
+            linkedPaymentId?.let { paymentId ->
+                val payment = paymentsById[paymentId]
+                    ?: throw IllegalArgumentException("پرداخت فاکتور خرید مقصد گردش چک پیدا نشد.")
+                require(
+                    payment.invoiceId == invoice.id &&
+                        payment.chequeId == cheque.id &&
+                        payment.amount == record.amount &&
+                        payment.method == PaymentMethod.RECEIVED_CHEQUE &&
+                        (payment.trackingNumber.isBlank() || payment.trackingNumber == cheque.chequeNumber)
+                ) { "پرداخت مقصد به فاکتور یا چک دیگری تعلق دارد یا مبلغ و روش آن ناسازگار است." }
+            }
+            require(
+                transaction.type == "پرداخت_به_تأمین_کننده" &&
+                    transaction.amount == record.amount &&
+                    transaction.paymentMethod == PaymentMethod.RECEIVED_CHEQUE &&
+                    transaction.trackingNumber == cheque.chequeNumber &&
+                    transaction.referenceInvoiceNumber == invoice.invoiceNumber &&
+                    (linkedPaymentId == null || transactionPaymentId == linkedPaymentId)
+            ) { "تراکنش تسویه مقصد با فاکتور خرید یا چک واگذارشده تطابق ندارد." }
+        }
+    }
+}
+
 internal data class ChequeTransferRestorePlan(
     val recordsToInsert: List<ChequeTransferRecord>,
     val sourceToLocalId: Map<Long, Long>
@@ -2427,14 +2509,18 @@ object BackupHelper {
                     // Accepting the backup's stale IDs here would create dangling ledger links.
                     @Suppress("UNCHECKED_CAST")
                     val restoredSnapshot = repository.getAllDataForBackup()
-                    val knownChequeIds = (restoredSnapshot["cheques"] as? List<Cheque> ?: emptyList())
-                        .map { it.id }.toSet()
-                    val knownInvoiceIds = (restoredSnapshot["invoices"] as? List<Invoice> ?: emptyList())
-                        .map { it.id }.toSet()
-                    val knownPaymentIds = (restoredSnapshot["payments"] as? List<InvoicePayment> ?: emptyList())
-                        .map { it.id }.toSet()
-                    val knownTransactionIds = (restoredSnapshot["transactions"] as? List<FinancialTransaction> ?: emptyList())
-                        .map { it.id }.toSet()
+                    val restoredCheques = restoredSnapshot["cheques"] as? List<Cheque> ?: emptyList()
+                    val restoredInvoices = restoredSnapshot["invoices"] as? List<Invoice> ?: emptyList()
+                    val restoredPayments = restoredSnapshot["payments"] as? List<InvoicePayment> ?: emptyList()
+                    val restoredTransactions = restoredSnapshot["transactions"] as? List<FinancialTransaction> ?: emptyList()
+                    val chequesById = restoredCheques.associateBy { it.id }
+                    val invoicesById = restoredInvoices.associateBy { it.id }
+                    val paymentsById = restoredPayments.associateBy { it.id }
+                    val transactionsById = restoredTransactions.associateBy { it.id }
+                    val knownChequeIds = chequesById.keys
+                    val knownInvoiceIds = invoicesById.keys
+                    val knownPaymentIds = paymentsById.keys
+                    val knownTransactionIds = transactionsById.keys
                     for (i in 0 until transferArray.length()) {
                         val obj = transferArray.getJSONObject(i)
                         val chequeId = obj.optLong("chequeId", 0L)
@@ -2473,7 +2559,7 @@ object BackupHelper {
                             (reversalTransactionId == null || reversalTransactionId in knownTransactionIds)) {
                             "شناسه‌های مرتبط با گردش چک در فایل پشتیبان قابل تطبیق نیستند؛ بازیابی برای جلوگیری از اتصال اشتباه متوقف شد."
                         }
-                        transfers.add(ChequeTransferRecord(
+                        val transferRecord = ChequeTransferRecord(
                             id = obj.optLong("id", 0L), chequeId = chequeId,
                             sourceInvoiceId = sourceInvoiceId, sourceInvoicePaymentId = sourcePaymentId,
                             destinationType = obj.optString("destinationType"),
@@ -2486,7 +2572,12 @@ object BackupHelper {
                             returnedDateShamsi = obj.optString("returnedDateShamsi"),
                             reversalFinancialTransactionId = reversalTransactionId,
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                        ))
+                        )
+                        validateChequeTransferRestoreRecord(transferRecord)
+                        validateChequeTransferRestoreRelations(
+                            transferRecord, chequesById, invoicesById, paymentsById, transactionsById
+                        )
+                        transfers.add(transferRecord)
                     }
                     val existingTransfers = currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()
                     val existingTransfersById = existingTransfers.associateBy { it.id }

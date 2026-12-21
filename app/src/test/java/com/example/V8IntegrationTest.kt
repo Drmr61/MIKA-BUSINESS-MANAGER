@@ -41,6 +41,104 @@ import org.robolectric.annotation.Config
 class V8IntegrationTest {
 
     @Test
+    fun test_cheque_transfer_restore_relations_reject_cross_linked_payments_and_transactions() {
+        val cheque = Cheque(
+            id = 11L, chequeNumber = "RELATION-CHECK-11", amount = 50_000L,
+            bankName = "بانک آزمون", dueDateShamsi = "1405/10/20",
+            type = ChequeType.RECEIVABLE, invoiceId = 101L
+        )
+        val sourceInvoice = Invoice(id = 101L, invoiceNumber = "RELATION-SALE-101", type = "فروش")
+        val destinationInvoice = Invoice(id = 202L, invoiceNumber = "RELATION-PURCHASE-202", type = "خرید")
+        val sourcePayment = InvoicePayment(
+            id = 301L, invoiceId = 101L, invoiceNumber = sourceInvoice.invoiceNumber,
+            method = PaymentMethod.CHEQUE, amount = 50_000L, chequeId = 11L,
+            trackingNumber = cheque.chequeNumber
+        )
+        val destinationPayment = InvoicePayment(
+            id = 302L, invoiceId = 202L, invoiceNumber = destinationInvoice.invoiceNumber,
+            method = PaymentMethod.RECEIVED_CHEQUE, amount = 50_000L, chequeId = 11L,
+            trackingNumber = cheque.chequeNumber
+        )
+        val purchaseTransaction = FinancialTransaction(
+            id = 401L, type = "پرداخت_به_تأمین_کننده", amount = 50_000L,
+            paymentMethod = PaymentMethod.RECEIVED_CHEQUE,
+            referenceInvoiceNumber = destinationInvoice.invoiceNumber,
+            trackingNumber = cheque.chequeNumber, invoicePaymentId = destinationPayment.id
+        )
+        val invoiceMap = mapOf(sourceInvoice.id to sourceInvoice, destinationInvoice.id to destinationInvoice)
+        val paymentMap = mapOf(sourcePayment.id to sourcePayment, destinationPayment.id to destinationPayment)
+        val transactionMap = mapOf(purchaseTransaction.id to purchaseTransaction)
+        val chequeMap = mapOf(cheque.id to cheque)
+        val purchaseTransfer = ChequeTransferRecord(
+            id = 501L, chequeId = cheque.id, sourceInvoiceId = sourceInvoice.id,
+            sourceInvoicePaymentId = sourcePayment.id,
+            destinationType = ChequeTransferDestination.PURCHASE_INVOICE,
+            destinationInvoiceId = destinationInvoice.id,
+            destinationInvoicePaymentId = destinationPayment.id,
+            destinationFinancialTransactionId = purchaseTransaction.id,
+            recipientName = "تأمین‌کننده", amount = cheque.amount,
+            transferredDateShamsi = "1405/09/20"
+        )
+        validateChequeTransferRestoreRelations(purchaseTransfer, chequeMap, invoiceMap, paymentMap, transactionMap)
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                purchaseTransfer.copy(sourceInvoicePaymentId = destinationPayment.id),
+                chequeMap, invoiceMap, paymentMap, transactionMap
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                purchaseTransfer.copy(destinationInvoicePaymentId = sourcePayment.id),
+                chequeMap, invoiceMap, paymentMap, transactionMap
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                purchaseTransfer.copy(destinationFinancialTransactionId = 999L),
+                chequeMap, invoiceMap, paymentMap, transactionMap
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                purchaseTransfer, mapOf(cheque.id to cheque.copy(amount = 49_999L)),
+                invoiceMap, paymentMap, transactionMap
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                purchaseTransfer, chequeMap, invoiceMap, paymentMap,
+                mapOf(purchaseTransaction.id to purchaseTransaction.copy(trackingNumber = "OTHER-CHEQUE"))
+            )
+        }
+        val expenseTransaction = FinancialTransaction(
+            id = 402L, type = "هزینه", amount = cheque.amount,
+            paymentMethod = PaymentMethod.RECEIVED_CHEQUE, trackingNumber = cheque.chequeNumber
+        )
+        val expenseTransfer = ChequeTransferRecord(
+            id = 502L, chequeId = cheque.id, destinationType = ChequeTransferDestination.EXPENSE,
+            destinationFinancialTransactionId = expenseTransaction.id,
+            recipientName = "گیرنده هزینه", amount = cheque.amount,
+            transferredDateShamsi = "1405/09/20"
+        )
+        validateChequeTransferRestoreRelations(
+            expenseTransfer, chequeMap, emptyMap(), emptyMap(), mapOf(expenseTransaction.id to expenseTransaction)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            validateChequeTransferRestoreRelations(
+                expenseTransfer, chequeMap, emptyMap(), emptyMap(),
+                mapOf(expenseTransaction.id to expenseTransaction.copy(type = "درآمد_متفرقه"))
+            )
+        }
+        val manualTransfer = ChequeTransferRecord(
+            id = 503L, chequeId = cheque.id, destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده مستقل", amount = cheque.amount, transferredDateShamsi = "1405/09/20"
+        )
+        validateChequeTransferRestoreRelations(manualTransfer, chequeMap, emptyMap(), emptyMap(), emptyMap())
+    }
+
+
+
+    @Test
     fun test_product_edit_cannot_overwrite_stock_and_initial_stock_creates_movement(): Unit = runBlocking {
         val productId = repository.saveProduct(
             Product(name = "کالای محافظت موجودی", currentStock = 5.5)
