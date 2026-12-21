@@ -3078,12 +3078,38 @@ class BusinessRepository(private val database: AppDatabase) {
     ): Map<Long, Long> {
         val idMapping = mutableMapOf<Long, Long>()
 
-        // Restore source sales before their return invoices so source IDs can be remapped
-        // when the receiving device already has the same invoice under a different local ID.
-        for (rawIncoming in invoices.sortedBy { if (it.type == "برگشت_فروش") 1 else 0 }) {
-            val incoming = rawIncoming.copy(
-                sourceInvoiceId = rawIncoming.sourceInvoiceId?.let { idMapping[it] ?: it }
-            )
+        // Restore source invoices before returns so every modern return reference can
+        // be resolved through an invoice that was actually present in this backup.
+        // Never fall back to a raw device-local ID: it may collide with an unrelated
+        // invoice on the receiving device.
+        for (rawIncoming in invoices.sortedBy {
+            if (it.type == "برگشت_فروش" || it.type == "برگشت_خرید") 1 else 0
+        }) {
+            val mappedSourceInvoiceId = when (rawIncoming.type) {
+                "برگشت_فروش", "برگشت_خرید" -> rawIncoming.sourceInvoiceId?.let { sourceId ->
+                    val mappedId = idMapping[sourceId]
+                        ?: throw IllegalArgumentException(
+                            "فاکتور اصلی برگشت در فایل پشتیبان وجود ندارد یا قابل نگاشت نیست؛ بازیابی متوقف شد."
+                        )
+                    val sourceInvoice = invoiceDao.getInvoiceByIdDirect(mappedId)
+                        ?: throw IllegalArgumentException(
+                            "فاکتور اصلی برگشت پس از نگاشت در دستگاه مقصد یافت نشد؛ بازیابی متوقف شد."
+                        )
+                    val expectedSourceType = if (rawIncoming.type == "برگشت_فروش") "فروش" else "خرید"
+                    require(sourceInvoice.type == expectedSourceType && sourceInvoice.status == "قطعی") {
+                        "فاکتور اصلی برگشت باید از نوع $expectedSourceType و قطعی باشد؛ بازیابی متوقف شد."
+                    }
+                    require(
+                        rawIncoming.customerId <= 0L || sourceInvoice.customerId <= 0L ||
+                            rawIncoming.customerId == sourceInvoice.customerId
+                    ) {
+                        "طرف‌حساب فاکتور برگشت با فاکتور اصلی آن یکسان نیست؛ بازیابی متوقف شد."
+                    }
+                    mappedId
+                }
+                else -> rawIncoming.sourceInvoiceId?.let { idMapping[it] ?: it }
+            }
+            val incoming = rawIncoming.copy(sourceInvoiceId = mappedSourceInvoiceId)
             val existingByNumber = incoming.invoiceNumber.takeIf { it.isNotBlank() }
                 ?.let { invoiceDao.getInvoiceByNumberDirect(it) }
             val existingById = incoming.id.takeIf { it > 0L }

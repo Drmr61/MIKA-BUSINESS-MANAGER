@@ -11361,6 +11361,66 @@ class V8IntegrationTest {
     }
 
     @Test
+    fun test_restore_rejects_sales_and_purchase_returns_with_unmapped_source_invoice_id_collisions() = runBlocking {
+        // These destination invoices deliberately use IDs that a partial source backup
+        // claims as source IDs. Their type/status are otherwise valid, so only an actual
+        // source-in-backup mapping can distinguish identity from a numeric collision.
+        db.invoiceDao().insertInvoices(
+            listOf(
+                Invoice(
+                    id = 5_001L,
+                    invoiceNumber = "LOCAL-SALE-SOURCE-ID-COLLISION-01",
+                    type = "فروش",
+                    status = "قطعی"
+                ),
+                Invoice(
+                    id = 5_002L,
+                    invoiceNumber = "LOCAL-PURCHASE-SOURCE-ID-COLLISION-01",
+                    type = "خرید",
+                    status = "قطعی"
+                )
+            )
+        )
+        val invoicesBefore = db.invoiceDao().getAllInvoicesDirect()
+        val customersBefore = db.customerDao().getAllCustomersDirect()
+
+        val cases = listOf(
+            Triple("برگشت_فروش", 5_001L, "UNMAPPED-SALES-RETURN-01"),
+            Triple("برگشت_خرید", 5_002L, "UNMAPPED-PURCHASE-RETURN-01")
+        )
+        cases.forEachIndexed { index, (returnType, sourceInvoiceId, returnNumber) ->
+            val backup = JSONObject()
+                .put("version", 6)
+                .put("schemaVersion", 6)
+                .put("customers", JSONArray().put(
+                    JSONObject()
+                        .put("id", 9_904_100L + index)
+                        .put("name", "طرف حساب آزمایشی بازیابی")
+                        .put("type", "مشتری")
+                        .put("currentBalance", 0L)
+                ))
+                .put("invoices", JSONArray().put(
+                    JSONObject()
+                        .put("id", 9_904_200L + index)
+                        .put("invoiceNumber", returnNumber)
+                        .put("type", returnType)
+                        .put("status", "قطعی")
+                        .put("sourceInvoiceId", sourceInvoiceId)
+                ))
+                .put("transactions", JSONArray())
+                .put("returned_cheque_cases", JSONArray())
+                .put("returned_cheque_case_events", JSONArray())
+
+            // The invoice array contains only the return, not its source. A raw numeric
+            // collision with a local invoice must never be treated as a valid relationship.
+            assertFalse(BackupHelper.restoreBackupFromJson(backup.toString(), repository))
+            assertEquals(invoicesBefore, db.invoiceDao().getAllInvoicesDirect())
+            assertEquals(customersBefore, db.customerDao().getAllCustomersDirect())
+            assertNull(db.invoiceDao().getInvoiceByNumberDirect(returnNumber))
+        }
+    }
+
+    @Test
     fun test_restore_rejects_conflicting_active_cheque_transfer_for_same_cheque_and_rolls_back() = runBlocking {
         val localChequeId = db.chequeDao().insertCheque(
             Cheque(

@@ -1598,3 +1598,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [ ] After CI passes, separately audit upsertInvoicesDirect handling of a return invoice whose sourceInvoiceId points to an invoice omitted from the backup; this is a related but distinct reference path.
 - [ ] Continue defining transfer amount/date/type/status invariants from repository workflows before adding malformed-field tests.
 - [x] No ZIP files or branches deleted; main unchanged; PR #1 remains open, Draft, and unmerged.
+
+
+## Return-invoice source identity validation (2026-12-22)
+
+- [x] Rechecked CI Run #1353 (50888603844), attempt 2, on HEAD `0d5cfd931e14d0280c4073722cebaa6fada49abf`: Unit tests PASS and Build debug APK PASS; all steps in both jobs succeeded. The first attempt's Unit tests failure was dependency-resolution HTTP 429; the rerun completed successfully.
+- [x] Traced `restoreBackupFromJson` Step 5 and `BusinessRepository.upsertInvoicesDirect`: invoice source IDs were parsed before the mapping existed, then return records used `idMapping[id] ?: id`. If a backup omitted its source invoice, a stale source-device ID could silently bind a return invoice to an unrelated local invoice with the same numeric ID.
+- [x] Confirmed normal sales-return and purchase-return creation requires a finalized source invoice of the matching type and the same customer; cross-device restore tests already cover valid source-in-backup mapping for both return types.
+- [~] Changed `upsertInvoicesDirect` to sort both sales and purchase returns after their source invoices; for a return carrying a source ID, require an actual source-in-backup ID mapping, verify the mapped destination invoice exists, has the expected finalized source type, and has a compatible customer ID. Legacy return rows with a null source ID remain unchanged for compatibility.
+- [~] Added `test_restore_rejects_sales_and_purchase_returns_with_unmapped_source_invoice_id_collisions`: both return types reference same-type, finalized but unrelated destination invoices whose numeric IDs collide with omitted source IDs. Each restore attempt also inserts a customer before reaching invoice validation; assertions require rejection and transaction rollback of both customer and invoice state. Pending CI.
+- [ ] After CI passes, continue with the remaining transfer-record amount/date/type/status invariants audit. Do not duplicate existing valid cross-device return mapping tests.
+- [x] `main` remains unchanged; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
