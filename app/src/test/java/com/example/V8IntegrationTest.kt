@@ -11524,6 +11524,51 @@ class V8IntegrationTest {
 
 
     @Test
+    fun test_transfer_restore_plan_rejects_invalid_transfer_fields_and_accepts_supported_destinations() {
+        val base = ChequeTransferRecord(
+            id = 1001L, chequeId = 2001L,
+            destinationType = ChequeTransferDestination.MANUAL,
+            recipientName = "گیرنده", amount = 75_000L,
+            transferredDateShamsi = "1405/10/20"
+        )
+        validateChequeTransferRestoreRecord(base)
+        validateChequeTransferRestoreRecord(base.copy(
+            destinationType = ChequeTransferDestination.EXPENSE,
+            destinationFinancialTransactionId = 3001L
+        ))
+        validateChequeTransferRestoreRecord(base.copy(
+            destinationType = ChequeTransferDestination.PURCHASE_INVOICE,
+            destinationInvoiceId = 4001L,
+            destinationInvoicePaymentId = 5001L,
+            destinationFinancialTransactionId = 6001L
+        ))
+        validateChequeTransferRestoreRecord(base.copy(
+            status = ChequeTransferStatus.RETURNED_TO_BUSINESS,
+            returnedDateShamsi = "1405/10/21"
+        ))
+
+        val invalidRows = listOf(
+            base.copy(chequeId = 0L),
+            base.copy(amount = 0L),
+            base.copy(recipientName = "  "),
+            base.copy(destinationType = "مقصد_ناشناخته"),
+            base.copy(status = "وضعیت_ناشناخته"),
+            base.copy(transferredDateShamsi = "1405/12/30"),
+            base.copy(returnedDateShamsi = "1405/12/30"),
+            base.copy(sourceInvoicePaymentId = 7001L),
+            base.copy(destinationInvoicePaymentId = 8001L),
+            base.copy(destinationType = ChequeTransferDestination.EXPENSE),
+            base.copy(destinationFinancialTransactionId = 9001L),
+            base.copy(destinationType = ChequeTransferDestination.PURCHASE_INVOICE)
+        )
+        invalidRows.forEach { invalid ->
+            assertThrows(IllegalArgumentException::class.java) {
+                planChequeTransferRestore(listOf(invalid), emptyList())
+            }
+        }
+    }
+
+    @Test
     fun test_transfer_restore_plan_maps_cross_device_active_duplicate_to_local_id() {
         val local = ChequeTransferRecord(
             id = 410L, chequeId = 51L, destinationType = ChequeTransferDestination.MANUAL,

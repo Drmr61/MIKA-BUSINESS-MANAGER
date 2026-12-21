@@ -1609,3 +1609,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [~] Added `test_restore_rejects_sales_and_purchase_returns_with_unmapped_source_invoice_id_collisions`: both return types reference same-type, finalized but unrelated destination invoices whose numeric IDs collide with omitted source IDs. Each restore attempt also inserts a customer before reaching invoice validation; assertions require rejection and transaction rollback of both customer and invoice state. Pending CI.
 - [ ] After CI passes, continue with the remaining transfer-record amount/date/type/status invariants audit. Do not duplicate existing valid cross-device return mapping tests.
 - [x] `main` remains unchanged; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
+
+
+## Cheque-transfer restore field invariants (2026-12-22)
+
+- [x] Rechecked current HEAD `9db6193a97c5db0d7bd2aefe6d85150bff4a1318` and confirmed no queued or in-progress workflow before editing.
+- [x] Traced every normal transfer creation path: manual endorsement stores no destination invoice/transaction IDs; expense transfers require a destination financial transaction; purchase-invoice transfers require a destination invoice and destination financial transaction (payment ID is optional for older creation paths).
+- [x] Confirmed supported transfer statuses are exactly active, returned-to-business, and bank-bounced. No production lifecycle path was found that justifies inventing extra historical status/date rules.
+- [x] Added restore validation for positive record/cheque/link IDs, required parent links for payment IDs, supported destination/status values, positive amount, nonblank recipient, valid Jalali transfer/optional return dates, and destination-specific link shape.
+- [x] Added planner regression coverage for all three supported destination types, a historical returned record, and invalid amount/recipient/date/status/type/link combinations. Existing active-deduplication and historical append-only tests remain unchanged.
+- [ ] Run unit tests and APK build; inspect any failure before proceeding. This audit item remains pending until both CI jobs pass.
+- [x] No changes to `main`, no branch/ZIP deletion; PR #1 remains open, Draft, and unmerged.

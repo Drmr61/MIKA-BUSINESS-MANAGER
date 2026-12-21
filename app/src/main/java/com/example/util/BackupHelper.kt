@@ -12,6 +12,64 @@ import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 
+internal fun validateChequeTransferRestoreRecord(record: ChequeTransferRecord) {
+    require(record.id > 0L && record.chequeId > 0L) {
+        "شناسه گردش یا چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد."
+    }
+    require(record.sourceInvoiceId == null || record.sourceInvoiceId > 0L) {
+        "شناسه فاکتور مبدأ گردش چک معتبر نیست."
+    }
+    require(record.sourceInvoicePaymentId == null ||
+        (record.sourceInvoicePaymentId > 0L && record.sourceInvoiceId != null)) {
+        "شناسه پرداخت مبدأ گردش چک معتبر نیست یا فاکتور مبدأ ندارد."
+    }
+    require(record.destinationInvoiceId == null || record.destinationInvoiceId > 0L) {
+        "شناسه فاکتور مقصد گردش چک معتبر نیست."
+    }
+    require(record.destinationInvoicePaymentId == null ||
+        (record.destinationInvoicePaymentId > 0L && record.destinationInvoiceId != null)) {
+        "شناسه پرداخت مقصد گردش چک معتبر نیست یا فاکتور مقصد ندارد."
+    }
+    require(record.destinationFinancialTransactionId == null || record.destinationFinancialTransactionId > 0L) {
+        "شناسه تراکنش مقصد گردش چک معتبر نیست."
+    }
+    require(record.reversalFinancialTransactionId == null || record.reversalFinancialTransactionId > 0L) {
+        "شناسه تراکنش معکوس گردش چک معتبر نیست."
+    }
+    require(record.destinationType in setOf(
+        ChequeTransferDestination.MANUAL,
+        ChequeTransferDestination.EXPENSE,
+        ChequeTransferDestination.PURCHASE_INVOICE
+    )) { "نوع مقصد گردش چک در فایل پشتیبان ناشناخته است." }
+    require(record.status in setOf(
+        ChequeTransferStatus.ACTIVE,
+        ChequeTransferStatus.RETURNED_TO_BUSINESS,
+        ChequeTransferStatus.BANK_BOUNCED
+    )) { "وضعیت گردش چک در فایل پشتیبان ناشناخته است." }
+    require(record.amount > 0L) { "مبلغ گردش چک باید بزرگ‌تر از صفر باشد." }
+    require(record.recipientName.isNotBlank()) { "نام گیرنده در گردش چک خالی است." }
+    PersianDateHelper.normalizeAndValidateDate(record.transferredDateShamsi)
+    if (record.returnedDateShamsi.isNotBlank()) {
+        PersianDateHelper.normalizeAndValidateDate(record.returnedDateShamsi)
+    }
+    when (record.destinationType) {
+        ChequeTransferDestination.MANUAL -> require(
+            record.destinationInvoiceId == null &&
+                record.destinationInvoicePaymentId == null &&
+                record.destinationFinancialTransactionId == null
+        ) { "واگذاری مستقل چک نباید به فاکتور یا تراکنش مقصد متصل باشد." }
+        ChequeTransferDestination.EXPENSE -> require(
+            record.destinationInvoiceId == null &&
+                record.destinationInvoicePaymentId == null &&
+                record.destinationFinancialTransactionId != null
+        ) { "گردش چک بابت هزینه باید فقط به تراکنش هزینه معتبر متصل باشد." }
+        ChequeTransferDestination.PURCHASE_INVOICE -> require(
+            record.destinationInvoiceId != null &&
+                record.destinationFinancialTransactionId != null
+        ) { "گردش چک بابت فاکتور خرید باید به فاکتور و تراکنش مقصد متصل باشد." }
+    }
+}
+
 internal data class ChequeTransferRestorePlan(
     val recordsToInsert: List<ChequeTransferRecord>,
     val sourceToLocalId: Map<Long, Long>
@@ -21,6 +79,7 @@ internal fun planChequeTransferRestore(
     incoming: List<ChequeTransferRecord>,
     existing: List<ChequeTransferRecord>
 ): ChequeTransferRestorePlan {
+    incoming.forEach(::validateChequeTransferRestoreRecord)
     require(incoming.all { it.id > 0L }) { "شناسه گردش چک در فایل پشتیبان معتبر نیست؛ بازیابی متوقف شد." }
     require(incoming.map { it.id }.distinct().size == incoming.size) {
         "فایل پشتیبان دارای شناسه تکراری برای گردش چک است؛ بازیابی متوقف شد."
