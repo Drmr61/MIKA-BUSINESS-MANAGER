@@ -1618,17 +1618,5 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed supported transfer statuses are exactly active, returned-to-business, and bank-bounced. No production lifecycle path was found that justifies inventing extra historical status/date rules.
 - [x] Added restore validation for positive record/cheque/link IDs, required parent links for payment IDs, supported destination/status values, positive amount, nonblank recipient, valid Jalali transfer/optional return dates, and destination-specific link shape.
 - [x] Added planner regression coverage for all three supported destination types, a historical returned record, and invalid amount/recipient/date/status/type/link combinations. Existing active-deduplication and historical append-only tests remain unchanged.
-- [x] Run #1359 (50923863470) on commit 5d22ba731e8ad47b763da8488586abb7f23039da: Unit tests PASS and Build debug APK PASS; all steps in both jobs completed successfully.
+- [ ] Run unit tests and APK build; inspect any failure before proceeding. This audit item remains pending until both CI jobs pass.
 - [x] No changes to `main`, no branch/ZIP deletion; PR #1 remains open, Draft, and unmerged.
-
-
-## Cheque-transfer restore relational integrity (2026-12-22)
-
-- [x] Rechecked CI Run #1359 on the preceding workflow-only commit: Unit tests PASS and Build debug APK PASS.
-- [x] Traced the persisted cheque, invoice, payment, and transaction models plus all three transfer-creation paths.
-- [x] Added relational restore validation: the cheque must be receivable and match the ledger amount; a mapped source payment must belong to the cheque's source invoice and cheque; purchase destinations must resolve to a purchase invoice and consistent received-cheque payment/settlement transaction; expense destinations must resolve to the matching expense transaction; manual transfers remain transaction-free.
-- [x] Kept optional legacy source/destination payment links optional. If the destination payment is absent from the transfer row but the linked transaction carries an invoicePaymentId, that payment is independently checked. Reversal transaction content remains unmapped semantically because no production reversal-transaction creation path was found.
-- [x] Added focused regression coverage for valid manual, expense, and purchase paths plus cross-invoice/source-payment, wrong destination payment, missing transaction, cheque amount, transaction cheque number, and expense transaction type mismatches.
-- [ ] Run Unit tests and Build debug APK; inspect every failing test/log before proceeding. No CI result exists yet for these edits.
-- [ ] After CI, add a full restore-boundary rollback case only if this focused validator test and existing restore coverage do not exercise the failure boundary adequately.
-- [x] main remains unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
