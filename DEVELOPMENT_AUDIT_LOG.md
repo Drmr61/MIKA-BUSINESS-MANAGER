@@ -1629,3 +1629,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [ ] Run Unit tests and Build debug APK on the call-site correction; inspect any failure before marking this item complete.
 - [ ] After CI passes, add or confirm a full-backup integration regression proving a mismatched cheque/payment/transaction relation aborts restore atomically (the current direct helper test alone does not prove the restore call path).
 - [x] No changes to main; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
+
+## Correct invalid mixed cheque fixture exposed by relation validation (2026-12-22)
+
+- [x] Inspected CI Run #1363 (50931907684): Build debug APK PASS; Unit tests FAILED with exactly 1 failing test out of 368. The failure was not an APK build failure and not two independent failed jobs.
+- [x] Identified the failing test: test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status (V8IntegrationTest.kt:10309). The restore assertion failed because this fixture attached a cheque-transfer/returned-cheque history to a PAYABLE cheque issued from a cheque book.
+- [x] Kept the production invariant intact: endorsement/transfer validation requires a RECEIVABLE cheque; weakening this to accept PAYABLE cheques would permit an invalid business relationship.
+- [x] Separated the fixture responsibilities: retained the PAYABLE cheque for cheque-book and purchase-payment ID mapping, and added a distinct RECEIVABLE cheque for transfer-ledger and returned-cheque case/event remapping. Corrected its snapshot cheque number to match the received cheque.
+- [ ] Run Unit tests and Build debug APK after the fixture correction; inspect any remaining failure before closing this item.
+- [ ] Add/confirm a full-restore negative integration test that deliberately cross-links a transfer to a wrong cheque/payment/transaction and verifies transaction rollback.
+- [x] No changes to main; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
