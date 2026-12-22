@@ -2514,8 +2514,15 @@ object BackupHelper {
                         .map { it.id }.toSet()
                     val knownPaymentIds = (restoredSnapshot["payments"] as? List<InvoicePayment> ?: emptyList())
                         .map { it.id }.toSet()
-                    val knownTransactionIds = (restoredSnapshot["transactions"] as? List<FinancialTransaction> ?: emptyList())
-                        .map { it.id }.toSet()
+                    val restoredChequesById = (restoredSnapshot["cheques"] as? List<Cheque> ?: emptyList())
+                        .associateBy { it.id }
+                    val restoredInvoicesById = (restoredSnapshot["invoices"] as? List<Invoice> ?: emptyList())
+                        .associateBy { it.id }
+                    val restoredPaymentsById = (restoredSnapshot["payments"] as? List<InvoicePayment> ?: emptyList())
+                        .associateBy { it.id }
+                    val restoredTransactionsById = (restoredSnapshot["transactions"] as? List<FinancialTransaction> ?: emptyList())
+                        .associateBy { it.id }
+                    val knownTransactionIds = restoredTransactionsById.keys
                     for (i in 0 until transferArray.length()) {
                         val obj = transferArray.getJSONObject(i)
                         val chequeId = obj.optLong("chequeId", 0L)
@@ -2569,6 +2576,16 @@ object BackupHelper {
                             createdAt = obj.optLong("createdAt", System.currentTimeMillis())
                         ))
                     }
+                    transfers.forEach { transfer ->
+                        validateChequeTransferRestoreRelations(
+                            transfer,
+                            restoredChequesById,
+                            restoredInvoicesById,
+                            restoredPaymentsById,
+                            restoredTransactionsById
+                        )
+                    }
+
                     val existingTransfers = currentData["cheque_transfers"] as? List<ChequeTransferRecord> ?: emptyList()
                     val existingTransfersById = existingTransfers.associateBy { it.id }
                     // A reused ledger primary key is idempotent only when it represents the
