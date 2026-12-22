@@ -10348,20 +10348,15 @@ class V8IntegrationTest {
                 bankName = "ملت", dueDateShamsi = "1405/11/10",
                 type = ChequeType.RECEIVABLE, customerId = customerId,
                 customerName = "مشتری پرونده چک بین دستگاهی",
-                status = ChequeStatus.TRANSFERRED
+                status = ChequeStatus.PENDING
             )
         )
-        repository.insertChequeTransfersDirect(
-            listOf(
-                ChequeTransferRecord(
-                    id = 8_805L, chequeId = receivedChequeId,
-                    destinationType = ChequeTransferDestination.MANUAL,
-                    recipientName = "گیرنده آزمون", amount = 125_000L,
-                    transferredDateShamsi = "1405/11/01",
-                    status = ChequeTransferStatus.ACTIVE
-                )
-            )
+        // Exercise the real workflow: a new received cheque must first be pending,
+        // then be transferred through the repository so status and ledger stay atomic.
+        repository.transferReceivableCheque(
+            receivedChequeId, "گیرنده آزمون", "1405/11/01"
         )
+        val originalTransferId = db.chequeTransferDao().getAllTransfersDirect().single().id
         val bookAfterClear = db.chequeBookDao().getChequeBookByIdDirect(bookId)!!
         assertEquals("Cheque clearing must not change cheque-book start", 8101L, bookAfterClear.startNumber)
         assertEquals("Cheque clearing must not change cheque-book end", 8110L, bookAfterClear.endNumber)
@@ -10455,7 +10450,7 @@ class V8IntegrationTest {
         val restoredLedger = db.chequeTransferDao().getAllTransfersDirect().single()
         assertEquals(receivedChequeId, restoredLedger.chequeId)
         assertEquals("گیرنده آزمون", restoredLedger.recipientName)
-        assertEquals(8_805L, restoredLedger.id)
+        assertEquals(originalTransferId, restoredLedger.id)
         assertEquals(1, db.chequeTransferDao().getAllTransfersDirect().size)
         @Suppress("UNCHECKED_CAST")
         val restoredCases = repository.getAllDataForBackup()["returned_cheque_cases"] as List<ReturnedChequeCase>
@@ -10467,7 +10462,7 @@ class V8IntegrationTest {
         assertEquals(1, restoredEvents.size)
         assertEquals(receivedChequeId, restoredEvents.single().originalChequeId)
         assertEquals(restoredCases.single().id, restoredEvents.single().caseId)
-        assertEquals(8_805L, restoredEvents.single().sourceTransferRecordId)
+        assertEquals(originalTransferId, restoredEvents.single().sourceTransferRecordId)
         assertNotEquals(992_105L, restoredEvents.single().sourceTransferRecordId)
     }
 
