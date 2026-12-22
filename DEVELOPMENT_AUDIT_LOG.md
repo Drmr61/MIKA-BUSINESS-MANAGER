@@ -1698,3 +1698,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] No production code or tests changed; no CI rerun needed. `main` unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
 
 | 2026-12-22 | Read-only destination accounting trace | NOT_RUN (no code changed) | Confirmed three distinct creation paths and why generic cheque/invoice reversal helpers cannot safely reverse endorsed cheques. Next: inspect event semantics/report filters and existing tests for a defined monetary projection contract. |
+
+
+## Returned-cheque event semantics and report classification audit (2026-12-22)
+
+- [x] Reviewed all returned-cheque event references in `V8IntegrationTest.kt`. Coverage validates restore parsing, cross-device ID mapping, idempotency, append-only event insertion, transaction/event linkage, and reversal-event dependency ordering. These are backup/restore contracts; they do not execute normal business lifecycle operations or assert account/customer/invoice balance effects.
+- [x] Confirmed event constants include `RETURNED_BY_ENDORSER_TO_BUSINESS`, `CUSTOMER_RECEIPT`, `SUPPLIER_SETTLEMENT`, replacement-cheque receipt/clear/bank-return, original-cheque clear, excess disposition, and original-cheque return. The event names alone do not define debit/credit direction or state projection; no production reducer/recalculator was found in the repository paths inspected.
+- [x] Confirmed `ReportsScreen` counts operating expenses by the exact transaction type `هزینه`; bank reversal type `برگشت_وصول_چک` is separate. Therefore an expense-cheque reversal must not be recorded as another `هزینه`, or operating expenses/profit would be overstated. The transaction should be a separately classified reversal with an explicit report treatment.
+- [~] Existing tests do not define how returned-cheque event amounts affect customer/supplier balances, nor whether a return-to-business should reactivate the original cheque or create a separate returned-cheque case while preserving the original `TRANSFERRED` state. No sign or state semantics should be inferred from event names.
+- [ ] Next: inspect the financial aggregation helpers and customer/supplier ledger filtering for treatment of new reversal transaction types, then produce a destination × event × ledger-effect matrix. Keep all transferred-cheque status transitions disabled until that matrix has explicit accounting rules and integration tests.
+- [x] No code or tests changed; no CI rerun required. `main` unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
+
+| 2026-12-22 | Returned-cheque event/report audit | NOT_RUN (no code changed) | Existing event tests are restore/idempotency tests, not accounting lifecycle tests. Report expenses use exact type matching; a reversal must not be misclassified as a second expense. Next: inspect aggregation and party-ledger filters for reversal transaction compatibility. |
