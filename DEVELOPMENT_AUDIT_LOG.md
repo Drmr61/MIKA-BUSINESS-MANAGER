@@ -1710,3 +1710,16 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] No code or tests changed; no CI rerun required. `main` unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
 
 | 2026-12-22 | Returned-cheque event/report audit | NOT_RUN (no code changed) | Existing event tests are restore/idempotency tests, not accounting lifecycle tests. Report expenses use exact type matching; a reversal must not be misclassified as a second expense. Next: inspect aggregation and party-ledger filters for reversal transaction compatibility. |
+
+
+## Cheque reversal reporting and ledger visibility audit (2026-12-22)
+
+- [x] Inspected `BusinessRepository.filterInvoiceChequeHistoryTransactions`, `filterDirectCustomerTransactions`, invoice cheque-history rendering in `CustomersScreen.kt`, `ReportsScreen.kt`, and `FinancialAggregationTest.kt`.
+- [x] Invoice cheque history is an explicit allowlist of six transaction types: customer/supplier receipts, supplier/customer payments, and the two cleared-cheque reversal types. Any new transfer-return/reversal transaction type will be invisible in this invoice history until deliberately added to the allowlist.
+- [x] Customer ledger suppresses transactions whose reference invoice number is already represented by an invoice card. Consequently, a transfer reversal tied to an existing invoice must be surfaced in that invoice's cheque-history list or it can disappear from the customer statement UI.
+- [x] Reports classify expenses using exact `type == "هزینه"`; cheque bank reversals are not included as operating expenses. Existing `FinancialAggregationTest` covers invoice sales/profit and overflow, but has no assertions for cheque reversal/transfer transaction types or their report classification.
+- [~] This establishes a reporting integration requirement for any lifecycle implementation: each new typed event/transaction must be visible exactly once in invoice/customer history, while its cash reversal must not inflate sales, other income, or operating expenses. Tests must cover both visibility and financial aggregation.
+- [ ] Next: inspect the generic dashboard/metrics aggregation and transaction statement rendering for exact type allowlists; then complete the transfer destination × return event × account/customer/report matrix. No code or tests changed.
+- [x] No changes to `main`; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted; no CI rerun required.
+
+| 2026-12-22 | Cheque reversal reporting/ledger audit | NOT_RUN (no code changed) | New transfer reversal types need explicit invoice-history visibility; customer ledger otherwise suppresses invoice-referenced transactions. Existing financial aggregation tests do not cover cheque reversal classification. Next: audit dashboard and statement type filters. |
