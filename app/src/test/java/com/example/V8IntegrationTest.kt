@@ -10419,7 +10419,7 @@ class V8IntegrationTest {
             .put("returned_cheque_cases", JSONArray().put(
                 JSONObject().put("id", 992_106L).put("originalChequeId", sourceReceivedChequeId)
                     .put("customerId", customerId)
-                    .put("originalChequeNumberSnapshot", "8101")
+                    .put("originalChequeNumberSnapshot", "8102")
                     .put("drawerNameSnapshot", "مشتری پرونده چک بین دستگاهی")
                     .put("faceAmount", 125_000L).put("currency", "IRR")
                     .put("openedAt", 1_000L).put("openedDateShamsi", "1405/11/01")
