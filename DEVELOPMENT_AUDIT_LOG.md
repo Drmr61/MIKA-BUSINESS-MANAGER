@@ -1620,3 +1620,12 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Added planner regression coverage for all three supported destination types, a historical returned record, and invalid amount/recipient/date/status/type/link combinations. Existing active-deduplication and historical append-only tests remain unchanged.
 - [ ] Run unit tests and APK build; inspect any failure before proceeding. This audit item remains pending until both CI jobs pass.
 - [x] No changes to `main`, no branch/ZIP deletion; PR #1 remains open, Draft, and unmerged.
+
+## Enforce cheque-transfer relation checks during backup restore (2026-12-22)
+
+- [x] Verified CI Run #1362 (50930744485) for commit d3cdb0f7bab4423e2d53a92b54dd6db16c05ecb1: Unit tests PASS and Build debug APK PASS.
+- [x] Post-CI call-site audit found the restored validateChequeTransferRestoreRelations helper was imported and unit-tested but not invoked by restoreBackupFromJson; the prior patch therefore did not yet enforce cross-entity relationships in real restore operations.
+- [x] Added persisted-row maps for cheques, invoices, invoice payments, and financial transactions from the post-restore snapshot, then invoke the relation validator for every parsed transfer before planning/inserting the transfer ledger.
+- [ ] Run Unit tests and Build debug APK on the call-site correction; inspect any failure before marking this item complete.
+- [ ] After CI passes, add or confirm a full-backup integration regression proving a mismatched cheque/payment/transaction relation aborts restore atomically (the current direct helper test alone does not prove the restore call path).
+- [x] No changes to main; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
