@@ -1856,3 +1856,44 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] No production code, tests, or UI changed. Documentation-only update; no Android CI rerun required. main unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
 
 | 2026-12-22 | Transfer-linked payment mutation/deletion audit | NOT_RUN (no code changed) | Verified finalized invoice edit/cancel, direct payment deletion, cheque deletion, and party deletion all fail closed for transferred-cheque links. No ordinary production deletion bypass found; transfer status lifecycle still has no operational update path. Next: define minimal safe implementation boundary and test-first staging. |
+
+## Minimal implementation boundary and test-first rollout plan (2026-12-22)
+
+- [x] Rechecked current working branch HEAD before this plan: 50939af8d7cffa42856859588786ee379682e352.
+- [x] Consolidated the previous source/destination, supplier-balance, event-schema, reporting, and deletion-safeguard audits. Current code is fail-closed for ordinary edits/deletes; do not weaken those guards to enable cheque return.
+
+### Stage 0 — business policy gate (BLOCKING)
+
+- Define separately for MANUAL, EXPENSE, and PURCHASE_INVOICE whether an endorsed cheque returned by the endorser is a contractual return-to-business event, a bank dishonour, or both as separate sequential events.
+- For PURCHASE_INVOICE, explicitly choose whether the supplier payable reopens on the original invoice, is represented by a separate supplier adjustment, or requires another settlement document. Define whether a replacement cheque can coexist with the original destination payment history.
+- Define whether the customer remains liable after endorsement and what event closes/settles that customer claim. The source receipt itself must remain immutable.
+- Define whether bank-return evidence exists and which account balance, if any, actually changes. Do not infer a bank movement from a counterparty returning a physical cheque.
+- Decide event-to-ledger cardinality: current unique returnedChequeCaseEventId permits one transaction per event, while a transfer reversal may require multiple postings. Either make each posting its own typed event or design/test an explicit one-event-to-many-ledger relation.
+
+### Stage 1 — non-monetary foundations (safe once acceptance criteria are fixed)
+
+- Add repository-level read methods for transfer history by cheque and by destination invoice; keep them read-only and preserve the original transfer rows.
+- Add tests for source/destination identity resolution, duplicate/ambiguous transfer rejection, and correct display ordering without changing cheque status, payments, balances, or transactions.
+- Expose existing transfer history in the cheque circulation UI only after the view model can load exact transfer rows. No status-changing controls in this stage.
+
+### Stage 2 — event and projection contract
+
+- Add a single repository transaction boundary for case creation, typed event append, transfer status projection update, cheque state projection update, and any approved ledger postings.
+- Validate exact source cheque, source invoice/payment, transfer record, destination invoice/payment/transaction, customer/supplier, amounts, event predecessor and idempotency key before the first write.
+- Derive case state from ordered append-only events; update the case projection in the same Room transaction. Replays with identical idempotency payload must not repeat monetary effects.
+- Expand schema only if the approved accounting design requires multiple ledger postings per event or direct destination identity on events; include migration, backup/restore mapping, and migration tests.
+
+### Stage 3 — destination-specific accounting and reporting
+
+- Implement one destination/outcome path at a time, beginning with tests that assert every persisted row and every balance before/after.
+- PURCHASE_INVOICE must reconcile supplier currentBalance, invoice paidAmount/remainingBalance, destination payment identity, settlement transaction, transfer reversal pointer, and source customer receipt preservation.
+- EXPENSE must reverse only the exact expense effect and keep operating-profit classification correct; MANUAL must not invent a supplier payment or bank movement.
+- Add explicit transaction labels/signs, invoice history filters, customer/supplier statement visibility, dashboard/report treatment, and backup/restore coverage before enabling the UI action.
+
+### Stage 4 — rollout gate
+
+- Run the focused new integration tests first, then the full unit/integration suite and debug APK build. Verify atomic rollback at every write boundary and idempotent retry/race behavior.
+- Keep return controls disabled unless all destination paths have a documented accounting policy, passing tests, and visible audit/report history.
+- [x] Current pass remains documentation-only. No production code, tests, or UI changed; no CI rerun required. main unchanged; PR #1 remains Draft/open/unmerged; no ZIP files or branches deleted.
+
+| 2026-12-22 | Minimal implementation boundary and test-first rollout plan | NOT_RUN (no code changed) | Consolidated a staged plan. Business policy and event-to-ledger cardinality are explicit blockers; current deletion/edit guards must remain. Safe next implementation candidate is read-only transfer history plus identity/validation tests, not monetary reversal. |
