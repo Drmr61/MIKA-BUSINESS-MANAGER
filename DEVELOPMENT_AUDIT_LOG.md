@@ -1659,3 +1659,13 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Reviewed `test_restore_rejects_ambiguous_transaction_identity_for_cheque_transfer_and_rolls_back`: ambiguous local transaction identity rejects restore and leaves prior transaction/cheque state unchanged.
 - [x] These tests exercise the real restore transaction boundary, so no duplicate negative integration test was added. The remaining work is to continue the next distinct audit item: transfer-record field invariants and any uncovered production lifecycle edge cases.
 - [x] `main` unchanged; PR #1 remains open, Draft, and unmerged; no ZIP files or branches deleted.
+
+
+## Next audit finding: cheque-transfer ledger lifecycle is write-only (2026-12-22)
+
+- [x] Traced every `chequeTransferDao` call in `BusinessRepository.kt`: production code inserts transfer rows and queries the active row to prevent duplicates; no production call updates an existing transfer row or transitions its status.
+- [x] Confirmed `ChequeTransferStatus.RETURNED_TO_BUSINESS` and `BANK_BOUNCED` are currently referenced by restore validation/planning and tests, but no normal business workflow writes either status. `ChequeTransferDao.updateTransfer` exists but has no production call site.
+- [x] Confirmed cheque status transitions currently disallow any transition out of `ChequeStatus.TRANSFERRED`; the generic status-change handler therefore cannot record a later return/bounce for a transferred cheque. This is a real lifecycle gap, not a restore-validator failure.
+- [ ] Trace the intended business semantics and all effects for returned-to-business versus bank-bounced transferred cheques (including destination invoice/expense reversal, customer/supplier balances, bank transactions, and audit history) before designing a state transition. Do not merely update the transfer status without reversing linked accounting effects atomically.
+- [ ] Add lifecycle integration tests for each supported destination and each allowed terminal outcome only after the accounting reversal rules are fully specified; then run Unit tests and APK build.
+- [x] No production code changed for this finding; no accounting behavior guessed. `main` unchanged; PR #1 remains open, Draft, and unmerged; no ZIP files or branches deleted.
