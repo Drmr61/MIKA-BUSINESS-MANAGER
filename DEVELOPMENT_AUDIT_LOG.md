@@ -1618,7 +1618,7 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Confirmed supported transfer statuses are exactly active, returned-to-business, and bank-bounced. No production lifecycle path was found that justifies inventing extra historical status/date rules.
 - [x] Added restore validation for positive record/cheque/link IDs, required parent links for payment IDs, supported destination/status values, positive amount, nonblank recipient, valid Jalali transfer/optional return dates, and destination-specific link shape.
 - [x] Added planner regression coverage for all three supported destination types, a historical returned record, and invalid amount/recipient/date/status/type/link combinations. Existing active-deduplication and historical append-only tests remain unchanged.
-- [ ] Run unit tests and APK build; inspect any failure before proceeding. This audit item remains pending until both CI jobs pass.
+- [x] CI Run #1368 (50934501980), commit `32ebb15a888e51f1c9ca1386c735d7e8c2056a22`: Unit tests PASS and Build debug APK PASS.
 - [x] No changes to `main`, no branch/ZIP deletion; PR #1 remains open, Draft, and unmerged.
 
 ## Enforce cheque-transfer relation checks during backup restore (2026-12-22)
@@ -1636,7 +1636,7 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Identified the failing test: test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status (V8IntegrationTest.kt:10309). The restore assertion failed because this fixture attached a cheque-transfer/returned-cheque history to a PAYABLE cheque issued from a cheque book.
 - [x] Kept the production invariant intact: endorsement/transfer validation requires a RECEIVABLE cheque; weakening this to accept PAYABLE cheques would permit an invalid business relationship.
 - [x] Separated the fixture responsibilities: retained the PAYABLE cheque for cheque-book and purchase-payment ID mapping, and added a distinct RECEIVABLE cheque for transfer-ledger and returned-cheque case/event remapping. Corrected its snapshot cheque number to match the received cheque.
-- [ ] Run Unit tests and Build debug APK after the fixture correction; inspect any remaining failure before closing this item.
+- [x] CI Run #1368 (50934501980): both Unit tests and Build debug APK PASS after correcting the fixture lifecycle.
 - [ ] Add/confirm a full-restore negative integration test that deliberately cross-links a transfer to a wrong cheque/payment/transaction and verifies transaction rollback.
 - [x] No changes to main; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
 
@@ -1647,6 +1647,15 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [x] Traced the common exception to `BusinessRepository.saveCheque` at line 1781: newly inserted cheques are intentionally required to start in `PENDING`. The test had created its new `RECEIVABLE` cheque directly as `TRANSFERRED`, violating the production lifecycle before backup restore was reached. This was a fixture defect, not evidence that restore validation or production status rules were wrong.
 - [x] Confirmed the real manual endorsement workflow is `transferReceivableCheque`: it validates a pending received cheque, updates its status, creates the transfer ledger row, and writes the audit record in one transaction.
 - [x] Corrected `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status` to create the received cheque as `PENDING`, invoke `transferReceivableCheque`, and capture the generated local transfer ID for the restore mapping assertions. No production validation was weakened.
-- [ ] Run Unit tests and Build debug APK on the corrected lifecycle fixture; inspect the exact new run and logs before marking the fix complete.
-- [ ] After CI passes, add/confirm the separate full-restore negative integration regression proving a mismatched cheque/payment/transaction relation aborts restore atomically.
+- [x] CI Run #1368 (50934501980) on commit `32ebb15a888e51f1c9ca1386c735d7e8c2056a22`: Unit tests PASS and Build debug APK PASS; the corrected lifecycle fixture passes.
+- [x] Confirmed existing full-restore negative integration tests cover rejected cheque-transfer/payment links and ambiguous transaction identity with rollback; see the test names recorded above. Avoided duplicating coverage.
 - [x] No changes to `main`; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
+
+
+## Verify full-restore cheque-transfer rejection coverage (2026-12-22)
+
+- [x] Verified CI Run #1368 (50934501980) for code commit `32ebb15a888e51f1c9ca1386c735d7e8c2056a22`: Unit tests PASS and Build debug APK PASS.
+- [x] Reviewed existing full integration test `test_restore_rejects_cheque_transfer_links_to_payments_skipped_for_existing_invoices`: it invokes `BackupHelper.restoreBackupFromJson` with cheque-transfer source/destination payment links that cannot be restored for existing invoices, expects restore rejection, and asserts no partial payment, cheque, transfer, or transaction rows remain.
+- [x] Reviewed `test_restore_rejects_ambiguous_transaction_identity_for_cheque_transfer_and_rolls_back`: ambiguous local transaction identity rejects restore and leaves prior transaction/cheque state unchanged.
+- [x] These tests exercise the real restore transaction boundary, so no duplicate negative integration test was added. The remaining work is to continue the next distinct audit item: transfer-record field invariants and any uncovered production lifecycle edge cases.
+- [x] `main` unchanged; PR #1 remains open, Draft, and unmerged; no ZIP files or branches deleted.
