@@ -10342,10 +10342,19 @@ class V8IntegrationTest {
         assertEquals("One issued leaf must increment only usedLeaves", 1, bookAfterChequeIssue.usedLeaves)
 
         repository.clearCheque(chequeId, bankId, "1405/11/10")
+        val receivedChequeId = repository.saveCheque(
+            Cheque(
+                chequeNumber = "8102", amount = 125_000L,
+                bankName = "ملت", dueDateShamsi = "1405/11/10",
+                type = ChequeType.RECEIVABLE, customerId = customerId,
+                customerName = "مشتری پرونده چک بین دستگاهی",
+                status = ChequeStatus.TRANSFERRED
+            )
+        )
         repository.insertChequeTransfersDirect(
             listOf(
                 ChequeTransferRecord(
-                    id = 8_805L, chequeId = chequeId,
+                    id = 8_805L, chequeId = receivedChequeId,
                     destinationType = ChequeTransferDestination.MANUAL,
                     recipientName = "گیرنده آزمون", amount = 125_000L,
                     transferredDateShamsi = "1405/11/01",
@@ -10360,6 +10369,7 @@ class V8IntegrationTest {
         val sourceBookId = 992_101L
         val sourceChequeId = 992_102L
         val sourceInvoiceId = 992_103L
+        val sourceReceivedChequeId = 992_108L
         val backup = JSONObject()
             .put("accounts", JSONArray().put(
                 JSONObject().put("id", 992_100L).put("title", "حساب دسته‌چک بین دستگاهی")
@@ -10386,6 +10396,12 @@ class V8IntegrationTest {
                     .put("depositedBankAccountId", 992_100L)
                     .put("chequeBookId", sourceBookId).put("status", ChequeStatus.PENDING)
                     .put("invoiceNumber", "CHEQUE-CROSS-INVOICE-01").put("invoiceId", sourceInvoiceId)
+            ).put(
+                JSONObject().put("id", sourceReceivedChequeId).put("chequeNumber", "8102")
+                    .put("amount", 125_000L).put("bankName", "ملت").put("dueDateShamsi", "1405/11/10")
+                    .put("type", ChequeType.RECEIVABLE).put("customerId", customerId)
+                    .put("customerName", "مشتری پرونده چک بین دستگاهی")
+                    .put("status", ChequeStatus.TRANSFERRED)
             ))
             .put("payments", JSONArray().put(
                 JSONObject().put("id", 992_104L).put("invoiceId", sourceInvoiceId)
@@ -10394,14 +10410,14 @@ class V8IntegrationTest {
                     .put("trackingNumber", "8101")
             ))
             .put("cheque_transfers", JSONArray().put(
-                JSONObject().put("id", 992_105L).put("chequeId", sourceChequeId)
+                JSONObject().put("id", 992_105L).put("chequeId", sourceReceivedChequeId)
                     .put("destinationType", "واگذاری_مستقل").put("recipientName", "گیرنده آزمون")
                     .put("amount", 125_000L).put("transferredDateShamsi", "1405/11/01")
                     .put("status", "فعال")
             ))
             .put("version", 6).put("schemaVersion", 6)
             .put("returned_cheque_cases", JSONArray().put(
-                JSONObject().put("id", 992_106L).put("originalChequeId", sourceChequeId)
+                JSONObject().put("id", 992_106L).put("originalChequeId", sourceReceivedChequeId)
                     .put("customerId", customerId)
                     .put("originalChequeNumberSnapshot", "8101")
                     .put("drawerNameSnapshot", "مشتری پرونده چک بین دستگاهی")
@@ -10416,7 +10432,7 @@ class V8IntegrationTest {
                     .put("amount", 5_000L).put("effectiveAt", 1_010L)
                     .put("effectiveDateShamsi", "1405/11/02").put("createdAt", 1_011L)
                     .put("idempotencyKey", "cross-device-returned-cheque-remap")
-                    .put("originalChequeId", sourceChequeId)
+                    .put("originalChequeId", sourceReceivedChequeId)
                     .put("sourceTransferRecordId", 992_105L)
                     .put("actor", "integration-test").put("source", "backup-remap")
             ))
@@ -10431,13 +10447,13 @@ class V8IntegrationTest {
         val preservedCheque = db.chequeDao().getChequeByIdDirect(chequeId)!!
         assertEquals(ChequeStatus.CLEARED, preservedCheque.status)
         assertEquals(bookId, preservedCheque.chequeBookId)
-        assertEquals(1, db.chequeDao().getAllChequesDirect().size)
+        assertEquals(2, db.chequeDao().getAllChequesDirect().size)
         assertEquals(1, db.chequeBookDao().getAllChequeBooksDirect().size)
         val restoredInvoice = db.invoiceDao().getInvoiceByNumberDirect("CHEQUE-CROSS-INVOICE-01")!!
         val restoredPayment = db.invoiceDao().getPaymentsForInvoiceDirect(restoredInvoice.id).single()
         assertEquals(chequeId, restoredPayment.chequeId)
         val restoredLedger = db.chequeTransferDao().getAllTransfersDirect().single()
-        assertEquals(chequeId, restoredLedger.chequeId)
+        assertEquals(receivedChequeId, restoredLedger.chequeId)
         assertEquals("گیرنده آزمون", restoredLedger.recipientName)
         assertEquals(8_805L, restoredLedger.id)
         assertEquals(1, db.chequeTransferDao().getAllTransfersDirect().size)
@@ -10446,10 +10462,10 @@ class V8IntegrationTest {
         @Suppress("UNCHECKED_CAST")
         val restoredEvents = repository.getAllDataForBackup()["returned_cheque_case_events"] as List<ReturnedChequeCaseEvent>
         assertEquals(1, restoredCases.size)
-        assertEquals(chequeId, restoredCases.single().originalChequeId)
+        assertEquals(receivedChequeId, restoredCases.single().originalChequeId)
         assertEquals(customerId, restoredCases.single().customerId)
         assertEquals(1, restoredEvents.size)
-        assertEquals(chequeId, restoredEvents.single().originalChequeId)
+        assertEquals(receivedChequeId, restoredEvents.single().originalChequeId)
         assertEquals(restoredCases.single().id, restoredEvents.single().caseId)
         assertEquals(8_805L, restoredEvents.single().sourceTransferRecordId)
         assertNotEquals(992_105L, restoredEvents.single().sourceTransferRecordId)
