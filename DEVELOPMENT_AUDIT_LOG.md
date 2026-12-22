@@ -1639,3 +1639,14 @@ A preliminary read-only pass reviewed automatic date-separator formatting and Ja
 - [ ] Run Unit tests and Build debug APK after the fixture correction; inspect any remaining failure before closing this item.
 - [ ] Add/confirm a full-restore negative integration test that deliberately cross-links a transfer to a wrong cheque/payment/transaction and verifies transaction rollback.
 - [x] No changes to main; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
+
+
+## Correct received-cheque fixture lifecycle and inspect repeated CI failures (2026-12-22)
+
+- [x] Inspected the three consecutive failed CI runs #1365 (50933197170), #1366 (50933228490), and #1367 (50933245800). In all three, Build debug APK passed and Unit tests failed on the same single integration test; 368 tests ran and exactly one failed.
+- [x] Traced the common exception to `BusinessRepository.saveCheque` at line 1781: newly inserted cheques are intentionally required to start in `PENDING`. The test had created its new `RECEIVABLE` cheque directly as `TRANSFERRED`, violating the production lifecycle before backup restore was reached. This was a fixture defect, not evidence that restore validation or production status rules were wrong.
+- [x] Confirmed the real manual endorsement workflow is `transferReceivableCheque`: it validates a pending received cheque, updates its status, creates the transfer ledger row, and writes the audit record in one transaction.
+- [x] Corrected `test_restore_maps_cross_device_cheque_and_book_ids_and_preserves_local_cheque_status` to create the received cheque as `PENDING`, invoke `transferReceivableCheque`, and capture the generated local transfer ID for the restore mapping assertions. No production validation was weakened.
+- [ ] Run Unit tests and Build debug APK on the corrected lifecycle fixture; inspect the exact new run and logs before marking the fix complete.
+- [ ] After CI passes, add/confirm the separate full-restore negative integration regression proving a mismatched cheque/payment/transaction relation aborts restore atomically.
+- [x] No changes to `main`; PR #1 remains open, Draft, and unmerged. No ZIP files or branches deleted.
