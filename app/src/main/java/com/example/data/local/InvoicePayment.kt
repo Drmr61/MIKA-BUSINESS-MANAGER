@@ -10,6 +10,7 @@ object PaymentMethod {
     const val POS = "کارتخوان"
     const val TRANSFER = "حواله_بانکی"
     const val CHEQUE = "چک"
+    const val RECEIVED_CHEQUE = "چک_دریافتی"
 }
 
 @Entity(
